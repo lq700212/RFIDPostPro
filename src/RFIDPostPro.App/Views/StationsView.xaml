@@ -1,0 +1,270 @@
+﻿<UserControl x:Class="RFIDPostPro.App.Views.StationsView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:StationsViewModel}"
+        d:DesignWidth="1440" d:DesignHeight="798">
+
+  <UserControl.Resources>
+    <Style x:Key="BandHeader" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeplineBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="20,10" />
+    </Style>
+  </UserControl.Resources>
+
+  <Grid Background="{DynamicResource BgBrush}">
+    <Grid Margin="20" Visibility="{Binding IsEmpty, Converter={StaticResource InverseBool}}">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <!-- 顶部摘要条 -->
+      <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
+              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+              CornerRadius="{DynamicResource CardCornerRadius}"
+              Padding="16,10" Margin="0,0,0,14">
+        <Grid>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="{Binding MappedText}" FontSize="13"
+                       Foreground="{DynamicResource MutedBrush}" />
+
+            <ctrl:ChipPresenter Text="全部启用"
+                                Tone="Ok"
+                                ChipHeight="24"
+                                ChipPadding="9,0"
+                                ChipFontSize="12"
+                                Margin="14,0,0,0"
+                                Visibility="{Binding HasUnmapped, Converter={StaticResource InverseBool}}" />
+
+            <ctrl:ChipPresenter Text="存在未映射天线"
+                                Tone="Warn"
+                                ChipHeight="24"
+                                ChipPadding="9,0"
+                                ChipFontSize="12"
+                                Margin="14,0,0,0"
+                                Visibility="{Binding HasUnmapped, Converter={StaticResource BoolToVis}}" />
+          </StackPanel>
+
+          <TextBlock Text="工位号可以不连续" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     HorizontalAlignment="Right" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- 映射表 -->
+      <Border Grid.Row="1" Background="{DynamicResource PanelBrush}"
+              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+              CornerRadius="{DynamicResource CardCornerRadius}"
+              ClipToBounds="True">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <Border Grid.Row="0" Style="{StaticResource BandHeader}">
+            <Grid>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="24" Height="24" CornerRadius="8"
+                        Background="{DynamicResource PrimaryDimBrush}">
+                  <TextBlock Text="⊞" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="映射表" FontSize="15.5" FontWeight="Bold"
+                           Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="按设备分组" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           Margin="9,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                          VerticalAlignment="Center">
+                <Button Content="编辑映射" Style="{StaticResource AppPrimaryButton}"
+                        Height="32" Padding="13,0" FontSize="13.5"
+                        Command="{Binding AddMappingCommand}" />
+                <Button Content="校验" Style="{StaticResource AppSmallButton}"
+                        Margin="8,0,0,0" Command="{Binding ValidateCommand}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- 表头 -->
+          <Border Grid.Row="1" Background="{DynamicResource TheadBgBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                  Height="42" VerticalAlignment="Top">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="56" />
+                <ColumnDefinition Width="100" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="70" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="天线" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" HorizontalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="工位号" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" Margin="14,0,0,0" />
+              <TextBlock Grid.Column="2" Text="工位名称" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" Margin="14,0,0,0" />
+              <TextBlock Grid.Column="3" Text="启用" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled" Margin="0,42,0,0">
+            <ItemsControl ItemsSource="{Binding Groups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:StationGroupViewModel}">
+                  <StackPanel>
+                    <!-- 设备分组行 -->
+                    <Border Height="34" Background="{DynamicResource Panel2Brush}"
+                            BorderBrush="{DynamicResource SeplineBrush}"
+                            BorderThickness="0,0,0,1">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                  Margin="14,0,0,0">
+                        <TextBlock Text="{Binding DeviceName}" FontSize="13.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="{Binding CountText}" FontSize="12" Margin="8,0,0,0"
+                                   VerticalAlignment="Center">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasUnmapped}" Value="True">
+                                  <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                      </StackPanel>
+                    </Border>
+
+                    <!-- 天线行 -->
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:MappingRowViewModel}">
+                          <Border Height="40" BorderBrush="{DynamicResource SeplineBrush}"
+                                  BorderThickness="0,0,0,1">
+                            <Border.Style>
+                              <Style TargetType="Border">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Style.Triggers>
+                                  <DataTrigger Binding="{Binding IsMapped}" Value="False">
+                                    <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
+                                  </DataTrigger>
+                                  <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource RowHoverBrush}" />
+                                  </Trigger>
+                                </Style.Triggers>
+                              </Style>
+                            </Border.Style>
+
+                            <Grid>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="56" />
+                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="70" />
+                              </Grid.ColumnDefinitions>
+
+                              <TextBlock Grid.Column="0" Text="{Binding AntennaText}"
+                                         FontSize="14" FontFamily="{DynamicResource Fn.MonoFont}"
+                                         Foreground="{DynamicResource MutedBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                              <TextBlock Grid.Column="1" Text="{Binding StationId}"
+                                         FontSize="14" FontFamily="{DynamicResource Fn.MonoFont}"
+                                         VerticalAlignment="Center" Margin="14,0,0,0">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding IsMapped}" Value="False">
+                                        <Setter Property="Text" Value="—" />
+                                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
+
+                              <TextBlock Grid.Column="2" Text="{Binding StationName}"
+                                         FontSize="15" VerticalAlignment="Center"
+                                         Margin="14,0,0,0">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding IsMapped}" Value="False">
+                                        <Setter Property="Text" Value="未映射" />
+                                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                                        <Setter Property="FontSize" Value="13" />
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
+
+                              <CheckBox Grid.Column="3" Style="{StaticResource AppSwitch}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        IsChecked="{Binding Enabled, Mode=TwoWay}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Border Grid.Row="2" Background="{DynamicResource Panel2Brush}"
+                  BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
+                  Padding="16,9">
+            <Grid>
+              <TextBlock Text="{Binding MappedText}" FontSize="13"
+                         Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="未映射的天线读到标签也不会上报（没有工位号）" FontSize="13"
+                         Foreground="{DynamicResource MutedBrush}"
+                         HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- 空态 -->
+    <Border Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Text="⊞" FontSize="38" Opacity="0.35"
+                   Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
+        <TextBlock Text="还没有映射" FontSize="19" FontWeight="SemiBold"
+                   Foreground="{DynamicResource FgBrush}" HorizontalAlignment="Center"
+                   Margin="0,10,0,0" />
+        <TextBlock Text="先添加读写器" FontSize="13"
+                   Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"
+                   Margin="0,6,0,0" />
+        <Button Content="添加" Style="{StaticResource AppPrimaryButton}"
+                Height="32" Padding="13,0" FontSize="13.5"
+                HorizontalAlignment="Center" Margin="0,16,0,0"
+                Command="{Binding AddMappingCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

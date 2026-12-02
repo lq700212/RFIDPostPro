@@ -1,0 +1,5 @@
+{
+  "allowRules": ["KX004", "KX005"],
+  "ignore": ["**/bin/**", "**/obj/**", "**/ThirdParty/**"],
+  "note": "RFIDPostPro 走方案 E 自有键板，不合并 Kaleidoscope.UI 的 Kx/Fresh 样式族（合并会串色，见 AGENTS.md 复用矩阵）。KX004/KX005 命中的是本项目自绘的 AppSwitch 与 RadioButton 卡片样式，库内对应物依赖 Brush.Shell.* 键板，故不适用；行为/结构类资产（ChromeDialogWindow、ChromeBorderlessWindow、KxCapsuleBorder、库转换器、三个顶栏语义按钮）已按库实现复用。"
+}

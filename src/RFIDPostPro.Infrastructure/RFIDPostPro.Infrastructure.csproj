@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    RFIDPostPro.Infrastructure 基础设施层（通讯实现 + 持久化 + 日志）
+
+    【职责】
+      · Tcp/      TimeoutConnector（手动超时连接）、ReaderClient、MesClient
+      · Storage/  DedupStore（去重表）、PendingQueue（待发队列）、JsonConfigRepository
+      · Logging/  DailyFileLogger（按天分文件）
+      · Protocols/ ReaderChecksumPluginLoader（校验插件装配）
+
+    【与 Kaleidoscope 的关系（重要）】
+      本工程 ProjectReference ThirdParty/Kaleidoscope（net472 老式 csproj）。
+      复用的是它<b>经过现场验证的底层能力</b>：
+        · Utils/TcpKeepAlive —— 短间隔 KeepAlive（静默断连检测的关键）
+        · Utils/LogHelper    —— 统一日志出口（LogAction 注入本项目的 DailyFileLogger）
+      不复用的是它的"设备语义"层（PLC/相机/扫码枪），因为 RFID 读写器是
+      二进制帧协议，与那些设备不同类——硬套它们的基类反而会引入不必要约束。
+      但<b>连接纪律</b>（BeginConnect + WaitOne 手动超时 / 失败即断连标记 /
+      锁串行化 / Dispose 限时抢锁）完全照抄库里的 DeviceServiceBase + TcpChannel
+      口径，这是现场血泪，不是风格偏好。
+
+    【依赖】net472 + System.Text.Json（NuGet，配置读写）
+    ========================================================================= -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>RFIDPostPro.Infrastructure</RootNamespace>
+    <AssemblyName>RFIDPostPro.Infrastructure</AssemblyName>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 配置读写：System.Text.Json 在 net472 上可正常工作（netstandard2.0 产物） -->
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
+    <!-- 通讯库 submodule：只取 Utils 层能力（TcpKeepAlive / LogHelper） -->
+    <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj" />
+  </ItemGroup>
+
+</Project>

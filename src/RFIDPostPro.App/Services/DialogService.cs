@@ -1,0 +1,259 @@
+using System;
+using System.Windows;
+using RFIDPostPro.App.ViewModels;
+using RFIDPostPro.App.Views;
+
+namespace RFIDPostPro.App.Services
+{
+    /// <summary>
+    /// 弹窗服务：VM 不直接 new Window（MVVM 分层的硬要求）。
+    ///
+    /// <para>
+    /// 【为什么要这层】<br/>
+    /// VM 里 <c>new SomeWindow()</c> 会让 VM 依赖 WPF 窗体，单元测试就跑不起来，
+    /// 且窗体与 VM 形成双向依赖。这里用一个静态服务类把"开窗"收口，
+    /// VM 只调 <c>DialogService.ShowXxx(vm)</c>，完全不知道窗体类型。
+    /// </para>
+    ///
+    /// <para>
+    /// 【Owner 的处理】<br/>
+    /// 所有弹窗都把 Owner 设为当前主窗——这样弹窗会跟随主窗最小化、
+    /// 居中在主窗上，且不会跑到主窗后面去（现场"弹窗找不到了"的经典原因）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【线程】必须在 UI 线程调用（VM 命令天然在 UI 线程）。
+    /// </para>
+    /// </summary>
+    public static class DialogService
+    {
+        /// <summary>
+        /// 通用消息框。
+        /// <para>
+        /// 【为什么不用系统 MessageBox】首轮目检发现系统框是纯白原生样式，
+        /// 与深色主题完全割裂（现场会误以为是别的软件弹的）。改走自绘
+        /// <see cref="MessageDialog"/>，圆角与主题色跟随方案 E。
+        /// </para>
+        /// </summary>
+        public static void ShowMessage(string title, string message)
+        {
+            ShowMessage(title, message, MessageBoxImage.Information);
+        }
+
+        /// <summary>带语义图标的消息框（信息 / 警告 / 错误）。</summary>
+        public static void ShowMessage(string title, string message, MessageBoxImage icon)
+        {
+            MessageDialog.Show(title, message, icon, GetOwner());
+        }
+
+        /// <summary>
+        /// 危险操作二次确认（设计稿 dlg-confirm-clear）。
+        /// 返回 true = 用户确认。
+        /// </summary>
+        public static bool? ShowConfirmClear(string title, string message)
+        {
+            ConfirmDialogViewModel vm = new ConfirmDialogViewModel(title, message);
+            ConfirmDialog dialog = new ConfirmDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>添加/编辑读写器弹窗。</summary>
+        public static bool? ShowDeviceEditor(DeviceEditorViewModel vm)
+        {
+            if (vm == null) return false;
+
+            DeviceEditorDialog dialog = new DeviceEditorDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>设备详情弹窗。</summary>
+        public static bool? ShowDeviceDetail(DeviceDetailViewModel vm)
+        {
+            if (vm == null) return false;
+
+            DeviceDetailDialog dialog = new DeviceDetailDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>添加工位映射弹窗。</summary>
+        public static bool? ShowMappingEditor(MappingEditorViewModel vm)
+        {
+            if (vm == null) return false;
+
+            MappingEditorDialog dialog = new MappingEditorDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>导出数据弹窗（返回 true = 确认导出）。</summary>
+        public static bool? ShowExportDialog(int recordCount)
+        {
+            ExportDialogViewModel vm = new ExportDialogViewModel(recordCount);
+            ExportDialog dialog = new ExportDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>
+        /// 软件激活弹窗（返回 true = 本次打开期间激活成功过）。
+        /// <para>
+        /// 【为什么要回传结果】设置页那张授权卡要即时刷新状态与设备码，
+        /// 用户在弹窗里激活成功后关窗，卡片必须立刻从"试用中"变成"已激活"，
+        /// 不能让人以为"没生效"再点一次。
+        /// </para>
+        /// </summary>
+        public static bool? ShowActivate(Action onActivated)
+        {
+            ActivateViewModel vm = new ActivateViewModel(onActivated);
+            ActivateDialog dialog = new ActivateDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>MES 服务器弹窗（设计稿 dlg-mes）。</summary>
+        public static bool? ShowMes(SettingsViewModel vm)
+        {
+            if (vm == null) return false;
+
+            MesDialog dialog = new MesDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>日志与数据弹窗（设计稿 dlg-logsdata）。</summary>
+        public static bool? ShowLogsData(SettingsViewModel vm)
+        {
+            if (vm == null) return false;
+
+            LogsDataDialog dialog = new LogsDataDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>关于软件弹窗（设计稿 dlg-about）。</summary>
+        public static bool? ShowAbout(MainViewModel vm)
+        {
+            if (vm == null) return false;
+
+            AboutDialog dialog = new AboutDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        // =====================================================================
+        // 账号（登录 / 账号中心 / 用户管理）
+        // =====================================================================
+
+        /// <summary>
+        /// 登录弹窗。返回 true = 登录成功，<paramref name="user"/> 为命中的账号。
+        /// <para>
+        /// 【为什么用 out 而不是返回值】弹窗的 DialogResult 只有 true/false/null 三态，
+        /// 登录成功还要把"登录的是谁"带回 MainViewModel（顶栏要显示账号名与角色），
+        /// 所以结果通过 out 参数带出；取消/关闭时 user 为 null。
+        /// </para>
+        /// </summary>
+        public static bool? ShowLogin(Infrastructure.Security.UserAccountStore store,
+                                      out Domain.Entities.UserAccount user)
+        {
+            user = null;
+            if (store == null) return false;
+
+            LoginViewModel vm = new LoginViewModel(store);
+            LoginDialog dialog = new LoginDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            bool? result = dialog.ShowDialog();
+            if (result == true) user = vm.LoggedInUser;
+            return result;
+        }
+
+        /// <summary>
+        /// 账号中心弹窗（已登录时点顶栏人物按钮）。
+        /// 返回 true = 用户点了"退出登录"（调用方要清空当前登录态）。
+        /// </summary>
+        public static bool ShowAccount(Infrastructure.Security.UserAccountStore store,
+                                       Domain.Entities.UserAccount user)
+        {
+            if (store == null || user == null) return false;
+
+            AccountViewModel vm = new AccountViewModel(store, user);
+            AccountDialog dialog = new AccountDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            dialog.ShowDialog();
+            return vm.LoggedOut;
+        }
+
+        /// <summary>
+        /// 用户管理弹窗（仅 dev 可进；入口在账号中心）。
+        /// <paramref name="ownerDialog"/> 为账号中心本身，保证弹窗叠在它上面而不是主窗。
+        /// </summary>
+        public static bool? ShowUserManager(Infrastructure.Security.UserAccountStore store,
+                                            Window ownerDialog = null)
+        {
+            if (store == null) return false;
+
+            UserManagerViewModel vm = new UserManagerViewModel(store);
+            UserManagerDialog dialog = new UserManagerDialog();
+            dialog.DataContext = vm;
+
+            Window owner = ownerDialog ?? GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
+        /// <summary>取当前主窗作为弹窗 Owner。</summary>
+        private static Window GetOwner()
+        {
+            Application app = Application.Current;
+            if (app == null) return null;
+            return app.MainWindow;
+        }
+    }
+}

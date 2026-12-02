@@ -1,0 +1,642 @@
+using System;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows.Input;
+using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Business;
+
+namespace RFIDPostPro.App.ViewModels
+{
+    /// <summary>
+    /// 主窗 VM：页面导航 + 顶栏状态 + 页脚指标 + 全局事件汇聚。
+    ///
+    /// <para>
+    /// 【职责边界】<br/>
+    /// 本类<b>不做业务</b>，只做三件事：<br/>
+    /// ① 页面切换（8 个页面的可见性由它控制）；<br/>
+    /// ② 顶栏/页脚的状态汇总（采集中/异常设备/队列/运行时长）；<br/>
+    /// ③ 把 AppHost 的后台事件转发给各子页 VM（各子页自己订自己的数据）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【页面只实例化当前页】<br/>
+    /// MainWindow 用 ContentControl + DataTemplate 切换，旧页会释放；
+    /// 日志已不是独立页面——首屏右下常驻实时日志，历史数据查询只保留
+    /// 顶栏"数据查询"一个入口（原"最近读取"卡片的"查询全部"链接已删）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【顶栏状态的计算口径】<br/>
+    /// "采集中"看 <see cref="AppHost.IsRunning"/>；
+    /// "异常设备"= 已配置但当前未连接的设备数（>0 才显示胶囊）。
+    /// 注意：未启用的设备不算异常（配置里明确关掉的，不该报错）。
+    /// </para>
+    /// </summary>
+    public class MainViewModel : ViewModelBase
+    {
+        private readonly AppHost _host;
+        private readonly DateTime _startedAt = DateTime.Now;
+
+        // ---------- 顶栏状态 ----------
+        private string _appTitle = "RFID 数据采集";
+        private string _lineNameText = "";
+        private string _companyName = "华际光电";
+        private string _collectingText = "已停止";
+        private string _collectingTone = "Plain";
+        private string _collectingToolTip = "采集已停止";
+        private int _abnormalDeviceCount;
+        private string _abnormalDeviceText;
+        private UserAccount _currentUser;
+
+        // ---------- 页脚 ----------
+        private string _footRunText = "";
+        private string _footQueueText = "队列 0";
+        private string _footVersionText = "v0.0.1";
+
+        // ---------- 子页 VM ----------
+        public MainOverviewViewModel Overview { get; private set; }
+        public DevicesViewModel Devices { get; private set; }
+        public StationsViewModel Stations { get; private set; }
+        public RecordsViewModel Records { get; private set; }
+        public LogsViewModel Logs { get; private set; }
+        public DiagnosticsViewModel Diagnostics { get; private set; }
+        public SettingsViewModel Settings { get; private set; }
+        public HelpViewModel Help { get; private set; }
+
+        // ---------- 命令 ----------
+        public ICommand ToggleThemeCommand { get; private set; }
+        public ICommand ToggleCollectingCommand { get; private set; }
+        public ICommand GoMainCommand { get; private set; }
+        public ICommand GoDevicesCommand { get; private set; }
+        public ICommand GoStationsCommand { get; private set; }
+        public ICommand GoRecordsCommand { get; private set; }
+        public ICommand GoDiagnosticsCommand { get; private set; }
+        public ICommand GoHelpCommand { get; private set; }
+        public ICommand OpenActivateCommand { get; private set; }
+        public ICommand OpenMesCommand { get; private set; }
+        public ICommand OpenLogsDataCommand { get; private set; }
+        public ICommand OpenAboutCommand { get; private set; }
+        public ICommand AccountCommand { get; private set; }
+
+        public MainViewModel(AppHost host)
+        {
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            _host = host;
+
+            // 子页 VM（顺序无所谓，但 Overview 依赖 Devices 的在线状态，所以先建 Devices）
+            Devices = new DevicesViewModel(host, this);
+            Overview = new MainOverviewViewModel(host, this);
+            Stations = new StationsViewModel(host, this);
+            Records = new RecordsViewModel(host, this);
+            Logs = new LogsViewModel(host, this);
+            Diagnostics = new DiagnosticsViewModel(host, this);
+            Settings = new SettingsViewModel(host, this);
+            Help = new HelpViewModel();
+
+            ToggleThemeCommand = new RelayCommand(ToggleTheme);
+            ToggleCollectingCommand = new RelayCommand(ToggleCollecting);
+            GoMainCommand = new RelayCommand(() => SelectedPage = AppPage.Main);
+            GoDevicesCommand = new RelayCommand(() => SelectedPage = AppPage.Devices);
+            GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
+            GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
+            GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
+            GoHelpCommand = new RelayCommand(() => SelectedPage = AppPage.Help);
+            OpenActivateCommand = new RelayCommand(() =>
+            {
+                DialogService.ShowActivate(Settings.RefreshLicense);
+                Settings.RefreshLicense();
+            });
+            OpenMesCommand = new RelayCommand(() =>
+            {
+                Settings.RefreshFromHost();
+                DialogService.ShowMes(Settings);
+            });
+            OpenLogsDataCommand = new RelayCommand(() =>
+            {
+                Settings.RefreshFromHost();
+                DialogService.ShowLogsData(Settings);
+            });
+            OpenAboutCommand = new RelayCommand(() => DialogService.ShowAbout(this));
+            AccountCommand = new RelayCommand(OpenAccount);
+
+            // 标题取配置里的公司名/产线名（按客户交付只改配置）
+            if (host.Settings != null && host.Settings.Ui != null)
+            {
+                string line = host.Settings.Ui.LineName;
+                CompanyName = host.Settings.Ui.CompanyName;
+                LineNameText = line;
+                AppTitle = string.IsNullOrWhiteSpace(line) ? "RFID 数据采集" : "RFID 数据采集";
+            }
+
+            // 订阅全局事件（后台线程 → 封送 UI）
+            host.ReaderStateChanged += (s, e) => UiInvoke(RefreshTopBar);
+            host.MesStateChanged += (s, e) => UiInvoke(RefreshTopBar);
+            host.RecordProduced += (s, r) => UiInvoke(RefreshFoot);
+            host.RecordUpdated += (s, r) => UiInvoke(RefreshFoot);
+            host.Notice += OnHostNotice;
+
+            // 运行时长定时刷新（1 秒一次，够用且不浪费）
+            System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
+            timer.Interval = TimeSpan.FromSeconds(1);
+            timer.Tick += (s, e) => RefreshFoot();
+            timer.Start();
+
+            RefreshThemeText();
+            ThemeService.Changed += (s, e) => UiInvoke(() =>
+            {
+                RefreshThemeText();
+                RefreshTopBar();
+            });
+            RefreshTopBar();
+            RefreshFoot();
+        }
+
+        // ================= 页面导航 =================
+
+        /// <summary>页面枚举（内部用，界面通过 IsXxxSelected 绑定）。</summary>
+        private enum AppPage
+        {
+            Main, Devices, Stations, Records, Diagnostics, Help
+        }
+
+        private AppPage _selectedPage = AppPage.Main;
+
+        /// <summary>切换页面（所有 IsXxxSelected 都从它派生）。</summary>
+        private AppPage SelectedPage
+        {
+            get { return _selectedPage; }
+            set
+            {
+                if (_selectedPage == value) return;
+                _selectedPage = value;
+
+                // 八个属性一起通知：RadioButton 的 IsChecked 是双向绑定，
+                // 不通知的话点另一个按钮时上一个按钮不会自动取消选中
+                RaiseAll(
+                    nameof(IsMainPageSelected), nameof(IsDevicesPageSelected),
+                    nameof(IsStationsPageSelected), nameof(IsRecordsPageSelected),
+                    nameof(IsDiagnosticsPageSelected),
+                    nameof(IsHelpPageSelected),
+                    nameof(CurrentPageContent));
+            }
+        }
+
+        /// <summary>
+        /// 当前页面内容（MainWindow 的 ContentControl 绑定它，靠 DataTemplate 选视图）。
+        /// <para>
+        /// 【为什么不是八个 View 常驻】早期版本在 MainWindow.xaml 里并排写了 8 个 View
+        /// 用 Visibility 切换——8 个页面全部挂在视觉树上，即使不可见也参与布局与
+        /// 无障碍树构建。目检时发现同一个"+ 添加"按钮在无障碍树里出现 8 次，
+        /// 自动化工具无法唯一定位；而且不可见页面的事件订阅、动画都在空转。
+        /// 现在改成 ContentControl + DataTemplate：只实例化当前页，切页时旧页释放。
+        /// </para>
+        /// </summary>
+        public object CurrentPageContent
+        {
+            get
+            {
+                switch (_selectedPage)
+                {
+                    case AppPage.Devices: return Devices;
+                    case AppPage.Stations: return Stations;
+                    case AppPage.Records: return Records;
+                    case AppPage.Diagnostics: return Diagnostics;
+                    case AppPage.Help: return Help;
+                    default: return Overview;
+                }
+            }
+        }
+
+        public bool IsMainPageSelected
+        {
+            get { return _selectedPage == AppPage.Main; }
+            set { if (value) SelectedPage = AppPage.Main; }
+        }
+
+        public bool IsDevicesPageSelected
+        {
+            get { return _selectedPage == AppPage.Devices; }
+            set { if (value) SelectedPage = AppPage.Devices; }
+        }
+
+        public bool IsStationsPageSelected
+        {
+            get { return _selectedPage == AppPage.Stations; }
+            set { if (value) SelectedPage = AppPage.Stations; }
+        }
+
+        public bool IsRecordsPageSelected
+        {
+            get { return _selectedPage == AppPage.Records; }
+            set { if (value) SelectedPage = AppPage.Records; }
+        }
+
+        public bool IsDiagnosticsPageSelected
+        {
+            get { return _selectedPage == AppPage.Diagnostics; }
+            set { if (value) SelectedPage = AppPage.Diagnostics; }
+        }
+
+        public bool IsHelpPageSelected
+        {
+            get { return _selectedPage == AppPage.Help; }
+            set { if (value) SelectedPage = AppPage.Help; }
+        }
+
+        // ================= 顶栏 =================
+
+        /// <summary>
+        /// 当前登录账号（未登录为 null）。
+        /// <para>
+        /// 【为什么不做强制登录】这是产线工控机，采集/上报必须在无人值守时也能跑；
+        /// 强制登录会在开机自启时把采集卡在登录框后面。登录只用于账号管理类操作，
+        /// 不影响采集主流程。
+        /// </para>
+        /// </summary>
+        public UserAccount CurrentUser { get { return _currentUser; } }
+
+        /// <summary>是否已登录（顶栏人物按钮高亮、账号名显示用）。</summary>
+        public bool IsLoggedIn { get { return _currentUser != null; } }
+
+        /// <summary>当前账号是否最高权限（账号中心的"用户管理"入口按它显隐）。</summary>
+        public bool IsDeveloper
+        {
+            get { return _currentUser != null && _currentUser.Role == UserRole.Developer; }
+        }
+
+        /// <summary>顶栏显示的账号名（未登录空串，控件自行折叠）。</summary>
+        public string AccountNameText
+        {
+            get { return _currentUser == null ? "" : (_currentUser.Name ?? "").Trim(); }
+        }
+
+        /// <summary>顶栏角色文字（如"最高权限"）。</summary>
+        public string AccountRoleText
+        {
+            get { return _currentUser == null ? "" : Infrastructure.Security.UserAccountStore.RoleText(_currentUser.Role); }
+        }
+
+        /// <summary>人物按钮的悬停提示：未登录引导登录，已登录显示身份。</summary>
+        public string AccountToolTip
+        {
+            get
+            {
+                if (_currentUser == null) return "登录（账号管理）";
+                return "账号：" + AccountNameText + "（" + AccountRoleText + "）";
+            }
+        }
+
+        /// <summary>
+        /// 顶栏人物按钮：未登录 → 登录框；已登录 → 账号中心。
+        /// 账号中心里点"退出登录"会带回 LoggedOut，这里负责清登录态并写一条日志。
+        /// </summary>
+        private void OpenAccount()
+        {
+            if (_host.Accounts == null)
+            {
+                DialogService.ShowMessage("账号", "账号仓储未初始化，请重启程序。");
+                return;
+            }
+
+            if (_currentUser == null)
+            {
+                UserAccount user;
+                bool? ok = DialogService.ShowLogin(_host.Accounts, out user);
+                if (ok != true || user == null) return;
+
+                SetCurrentUser(user);
+                Logs?.AppendNotice("已登录：" + AccountNameText + "（" + AccountRoleText + "）");
+                return;
+            }
+
+            string name = AccountNameText;
+            bool loggedOut = DialogService.ShowAccount(_host.Accounts, _currentUser);
+            if (!loggedOut) return;
+
+            SetCurrentUser(null);
+            Logs?.AppendNotice("已退出登录：" + name);
+        }
+
+        /// <summary>更新当前登录账号并通知所有相关属性。</summary>
+        private void SetCurrentUser(UserAccount user)
+        {
+            _currentUser = user;
+            RaiseAll(nameof(CurrentUser), nameof(IsLoggedIn), nameof(IsDeveloper),
+                     nameof(AccountNameText), nameof(AccountRoleText), nameof(AccountToolTip));
+        }
+
+        public string AppTitle
+        {
+            get { return _appTitle; }
+            private set { Set(ref _appTitle, value); }
+        }
+
+        /// <summary>顶栏标题右侧的产线名（如 "2# 总装线"）。</summary>
+        public string LineNameText
+        {
+            get { return _lineNameText; }
+            private set { Set(ref _lineNameText, value); }
+        }
+
+        /// <summary>公司名（关于弹窗）。</summary>
+        public string CompanyName
+        {
+            get { return _companyName; }
+            private set { Set(ref _companyName, value); }
+        }
+
+        /// <summary>版本号（页脚 / 关于弹窗共用，读程序集版本）。</summary>
+        public string VersionText
+        {
+            get
+            {
+                try
+                {
+                    return "v" + System.Reflection.Assembly.GetExecutingAssembly()
+                        .GetName().Version.ToString(3);
+                }
+                catch
+                {
+                    return "v0.0.1";
+                }
+            }
+        }
+
+        /// <summary>设备规模摘要（关于弹窗）。</summary>
+        public string DeviceSummaryText
+        {
+            get
+            {
+                int devices = 0, antennas = 0;
+                if (_host.Settings != null && _host.Settings.Reader != null)
+                {
+                    for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                    {
+                        ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                        if (cfg == null || !cfg.Enabled) continue;
+                        devices++;
+                        antennas += cfg.Antennas == null ? 0 : cfg.Antennas.Count;
+                    }
+                }
+                return devices + " 台读写器 · " + antennas + " 个天线口";
+            }
+        }
+
+        /// <summary>工位摘要（关于弹窗）。</summary>
+        public string StationSummaryText
+        {
+            get
+            {
+                int count = 0;
+                string first = null, last = null;
+                if (_host.Settings != null && _host.Settings.Stations != null)
+                {
+                    for (int i = 0; i < _host.Settings.Stations.Count; i++)
+                    {
+                        Station st = _host.Settings.Stations[i];
+                        if (st == null || !st.Enabled) continue;
+                        if (first == null) first = st.StationId;
+                        last = st.StationId;
+                        count++;
+                    }
+                }
+                if (count == 0) return "未配置";
+                return count + " 个（" + first + "~" + last + "）";
+            }
+        }
+
+        public string CollectingToolTip
+        {
+            get { return _collectingToolTip; }
+            private set { Set(ref _collectingToolTip, value); }
+        }
+
+        public string CollectingText
+        {
+            get { return _collectingText; }
+            private set { Set(ref _collectingText, value); }
+        }
+
+        /// <summary>采集胶囊语义色（ChipPresenter.Tone）：运行中=Ok、已暂停=Plain。</summary>
+        public string CollectingTone
+        {
+            get { return _collectingTone; }
+            private set { Set(ref _collectingTone, value); }
+        }
+
+        /// <summary>是否有异常设备（有才显示顶栏提示胶囊）。</summary>
+        public bool HasAbnormalDevice
+        {
+            get { return _abnormalDeviceCount > 0; }
+        }
+
+        public string AbnormalDeviceText
+        {
+            get { return _abnormalDeviceText; }
+            private set { Set(ref _abnormalDeviceText, value); }
+        }
+
+        /// <summary>
+        /// 当前是否深色主题。驱动顶栏日夜开关（KxThemeSwitchButton 双向绑定）。
+        /// <para>
+        /// 【为什么 setter 要切主题】控件在动画中途翻转 IsDarkTheme，TwoWay 绑定把新值
+        /// 写回这里；这里必须真的换字典，否则按钮动画走完、界面还是旧主题。
+        /// getter 直接读 ThemeService，不缓存第二份状态——避免两处状态不同步。
+        /// </para>
+        /// </summary>
+        public bool IsDarkTheme
+        {
+            get { return ThemeService.IsDark; }
+            set
+            {
+                if (value == ThemeService.IsDark) return;
+                ApplyTheme(value);
+            }
+        }
+
+        public string ThemeToolTip { get; private set; }
+
+        // ================= 页脚 =================
+
+        public string FootRunText
+        {
+            get { return _footRunText; }
+            private set { Set(ref _footRunText, value); }
+        }
+
+        public string FootQueueText
+        {
+            get { return _footQueueText; }
+            private set { Set(ref _footQueueText, value); }
+        }
+
+        public string FootVersionText
+        {
+            get { return _footVersionText; }
+            private set { Set(ref _footVersionText, value); }
+        }
+
+        // ================= 生命周期 =================
+
+        /// <summary>启动采集（App 在窗口 Loaded 后调）。</summary>
+        public void StartCollecting()
+        {
+            _host.Start();
+            RefreshTopBar();
+            RefreshFoot();
+        }
+
+        /// <summary>退出时保存（配置 + 队列快照）。</summary>
+        public void SaveOnExit()
+        {
+            try
+            {
+                _host.Stop();
+                _host.SaveConfigOnly();
+            }
+            catch { }
+        }
+
+        // ================= 内部刷新 =================
+
+        private void RefreshTopBar()
+        {
+            bool running = _host.IsRunning;
+            CollectingText = running ? "采集中" : "已停止";
+            CollectingToolTip = running ? "点击暂停采集" : "点击开始采集";
+
+            CollectingTone = running ? "Ok" : "Plain";
+
+            // 统计异常设备：已启用但未连接
+            int abnormal = 0;
+            string firstName = null;
+            if (_host.Settings != null && _host.Settings.Reader != null)
+            {
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null || !cfg.Enabled) continue;
+
+                    var client = _host.FindReaderClient(cfg.Id);
+                    bool connected = client != null && client.IsConnected;
+                    if (!connected)
+                    {
+                        abnormal++;
+                        if (firstName == null) firstName = cfg.Name;
+                    }
+                }
+            }
+
+            _abnormalDeviceCount = abnormal;
+            AbnormalDeviceText = abnormal == 1
+                ? firstName + " 断线"
+                : (abnormal > 1 ? abnormal + " 台设备断线" : "");
+
+            RaiseAll(nameof(HasAbnormalDevice), nameof(AbnormalDeviceText));
+        }
+
+        private void RefreshFoot()
+        {
+            TimeSpan span = DateTime.Now - _startedAt;
+            FootRunText = string.Format("运行中 · {0}h {1:D2}m", (int)span.TotalHours, span.Minutes);
+
+            int queue = _host.Pending == null ? 0 : _host.Pending.Count;
+            long dropped = _host.Pending == null ? 0 : _host.Pending.DroppedCount;
+            FootQueueText = dropped > 0
+                ? string.Format("队列 {0}（丢 {1}）", queue, dropped)
+                : "队列 " + queue;
+
+            try
+            {
+                FootVersionText = VersionText;
+            }
+            catch
+            {
+                FootVersionText = "v0.0.1";
+            }
+        }
+
+        /// <summary>
+        /// 顶栏采集按钮：点一下暂停 / 再点开始（设计稿 data-run-toggle 的行为）。
+        /// <para>暂停后设备仍保持连接，只是停止轮询与上报；再点立即恢复。</para>
+        /// </summary>
+        private void ToggleCollecting()
+        {
+            try
+            {
+                if (_host.IsRunning)
+                {
+                    _host.Stop();
+                    Logs?.AppendNotice("已暂停采集");
+                }
+                else
+                {
+                    _host.Start();
+                    Logs?.AppendNotice("已恢复采集");
+                }
+            }
+            catch (Exception ex)
+            {
+                DialogService.ShowMessage("采集开关", "切换采集状态失败：" + ex.Message);
+            }
+
+            RefreshTopBar();
+            RefreshFoot();
+        }
+
+        private void RefreshThemeText()
+        {
+            ThemeToolTip = ThemeService.IsDark ? "切换到浅色主题 (Ctrl+D)" : "切换到深色主题 (Ctrl+D)";
+            RaiseAll(nameof(IsDarkTheme), nameof(ThemeToolTip));
+            RefreshTopBar();     // 主题变了，语义色画刷要重取
+        }
+
+        private void ToggleTheme()
+        {
+            ApplyTheme(!ThemeService.IsDark);
+        }
+
+        /// <summary>
+        /// 设置保存后刷新顶栏品牌信息（公司名 / 产线名 / 关于弹窗摘要）。
+        /// </summary>
+        public void RefreshBranding()
+        {
+            if (_host.Settings != null && _host.Settings.Ui != null)
+            {
+                CompanyName = string.IsNullOrWhiteSpace(_host.Settings.Ui.CompanyName)
+                    ? "华际光电"
+                    : _host.Settings.Ui.CompanyName;
+                LineNameText = _host.Settings.Ui.LineName ?? "";
+            }
+
+            RaiseAll(nameof(CompanyName), nameof(LineNameText),
+                     nameof(DeviceSummaryText), nameof(StationSummaryText));
+        }
+
+        /// <summary>
+        /// 应用主题并落盘（顶栏开关与 Ctrl+D 快捷键共用）。
+        /// <para>主题状态唯一来源是 ThemeService；这里只负责换字典 + 写配置 + 刷新文案。</para>
+        /// </summary>
+        private void ApplyTheme(bool dark)
+        {
+            ThemeService.Apply(dark);
+
+            // 写回配置并保存（下次启动保持）
+            if (_host.Settings != null && _host.Settings.Ui != null)
+            {
+                _host.Settings.Ui.Theme = dark ? "dark" : "light";
+                _host.SaveConfigOnly();
+            }
+
+            RefreshThemeText();
+            Settings?.RefreshFromHost();
+        }
+
+        private void OnHostNotice(object sender, string message)
+        {
+            // 通知统一进日志页（已在 Logger 里），这里只做 UI 侧不需要额外动作
+            UiInvoke(() => Logs?.AppendNotice(message));
+        }
+    }
+}

@@ -1,0 +1,3678 @@
+<!DOCTYPE html>
+<!-- data-stack 决定"落地映射"以哪套技术栈为主：winforms | wpf
+     两套映射同时内置在规范视图里，data-stack 只决定哪张卡片高亮为目标栈。 -->
+<html lang="zh-CN" data-variant="e" data-scheme="dark" data-motion="on" data-state="default" data-stack="wpf">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RFID 产线数据采集上位机 · UI 设计稿工作台 v2（顶栏导航）</title>
+<!-- 生成信息：2026-12-01 改版 v2（顶栏导航 + 主界面重排）· galaxy 组件库：E:\Project\galaxy -->
+<!--
+  ============================================================================
+  UI 设计稿工作台模板（ui-mockup-studio）
+  ============================================================================
+  这不是一张静态图，而是一个可点击、可切换、可演示跳转与动效的设计工作台。
+
+  结构约定（改稿只动这三处）：
+    1) <section class="page" data-page="唯一id"> … </section>   一屏界面 = 一个 section
+    2) <div class="dlg-modal" data-dialog="唯一id"> … </div>    一个弹窗 = 一个 dlg-modal
+    3) <button data-go="页面id"> / <button data-open="弹窗id">  跳转与弹窗全部用 data 属性声明
+
+  跳转关系图和总览缩略图由 JS 自动从 data-go / data-open 生成，不用手画。
+  方案 E 已选定（单方案）：只保留 html[data-variant="e"] 一组 CSS 变量，页面 DOM 只写一次。
+  9 基因：色相/明暗/圆角/密度/质感/字体/强调/壳层构图(--shell)/动效性格(--dur·--ease)。
+  字号与图标按"车间大屏远距离可读"校准，见「11. 方案 E 尺寸校准」。
+  明暗主题独立于方案（html[data-scheme="dark"|"light"]），两套底色都按方案 E 校准。
+
+  新增页面：复制一个 <section class="page">，改 data-page / data-title / data-group，
+  左栏导航、总览、流程节点、检查脚本会自动收录，不需要改 JS。
+  ============================================================================
+-->
+<style>
+/* ==========================================================================
+   0. Reset 与设计稿外壳（外壳自身不跟随界面换肤，始终是中性深色工作台）
+   ========================================================================== */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:#0a0e14;color:#dbe4f0;
+  font-family:"Microsoft YaHei UI","微软雅黑",Inter,system-ui,sans-serif;
+  font-size:13px;line-height:1.5;overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input,select{font:inherit;color:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2a3648;border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ==========================================================================
+   1. 方案 E Token：单套设计语言 × 明暗正交
+   --------------------------------------------------------------------------
+   方案个性 = 主色 / 圆角 / 密度 / 阴影 / 字体 / 壳层构图 / 动效性格（9 基因，见下）
+   明暗基础 = 背景 / 面板 / 边框 / 文字 / 输入框
+   任何页面只用 var(--xxx)，禁止写死色值 —— 换肤时只改这一处。
+   ========================================================================== */
+
+/* —— 明暗基础层 —— */
+html[data-scheme="dark"]{
+  --bg:#0b1526;--panel:#101a2e;--panel2:#15233c;--bar:#0f182a;
+  --border:#22314f;--sepline:#2a3c5e;--fg:#e8eff9;--muted:#8ea6c5;
+  --input:#0d1729;--rowalt:#12203a;--rowhover:#182a48;--theadbg:#152238;--theadfg:#9fb6d4;
+  --shadow:0 14px 44px rgba(0,0,0,.55);
+  --grid:rgba(126,150,190,.10);
+  --ok:#10b981;--warn:#f59e0b;--ng:#ef4444;
+  --okdim:rgba(16,185,129,.14);--warndim:rgba(245,158,11,.13);--ngdim:rgba(239,68,68,.13);
+  --okglow:0 0 14px rgba(16,185,129,.5);--warnglow:0 0 12px rgba(245,158,11,.45);
+  --ngglow:0 0 12px rgba(239,68,68,.4);
+  --oncolor:#fff;--tippanel:#1a2331;
+  /* 卡片：深色下靠"顶缘 1px 高光 + 极淡浮起阴影"建立层次，不用重投影 */
+  --card-hi:rgba(255,255,255,.055);--card-lift:0 10px 26px rgba(0,0,0,.42);
+  --card-hover-border:#31456b;--card-well:#0c1524;
+  --glass-bg:rgba(16,26,46,.78);--glass-line:rgba(34,49,79,.7);
+  --card-line:#26364f;
+}
+html[data-scheme="light"]{
+  --bg:#f6f7fb;--panel:#ffffff;--panel2:#fafbff;--bar:#ffffff;
+  --border:#e3e6ef;--sepline:#e8ebf3;--fg:#1c2333;--muted:#6b7690;
+  --input:#ffffff;--rowalt:#fafbfe;--rowhover:#f1f4fb;--theadbg:#f2f4fa;--theadfg:#5d6880;
+  --shadow:0 12px 36px rgba(60,72,110,.16);
+  --grid:rgba(80,100,160,.10);
+  --ok:#0b7a55;--warn:#b45309;--ng:#cf4343;
+  --okdim:#e6f7ef;--warndim:#fdf3e2;--ngdim:#fdeeee;
+  --okglow:none;--warnglow:none;--ngglow:none;
+  --oncolor:#fff;--tippanel:#ffffff;
+  --card-hi:rgba(255,255,255,.95);--card-lift:0 10px 24px rgba(60,72,110,.13);
+  --card-hover-border:#c9d3e6;--card-well:#f7f9fd;
+  --glass-bg:rgba(255,255,255,.82);--glass-line:rgba(227,230,239,.8);
+  /* 浅色下 1px 边框必须比 --border 深半档才看得出"卡片有边"，否则白卡漂在白底上 */
+  --card-line:#dbe0ea;
+}
+/* 卡片派生尺寸：只依赖 --radius/--pad/--gap，换方案自动跟。
+   卡内嵌套一律用 --card-r-sm（小 4px），避免"同心圆角曲率不合"的脏边观感。 */
+html{
+  --card-r:var(--radius);--card-pad:var(--pad);--card-gap:var(--gap);
+  --card-r-sm:calc(var(--radius) - 4px);
+}
+
+/* —— 方案 E 已选定（单方案工作台）——
+   9 基因：色相家族 / 明暗 / 圆角形态 / 密度留白 / 质感手法 / 字体 /
+   强调手法 / 壳层构图（--shell）/ 动效性格（--dur-*·--ease-*）——
+   后续所有页面只按这一套 Token 落地，不再保留 A~D 备选。 */
+
+/* —— E 中控大屏：深紫罗兰 + 霓虹青，给车间大屏/值班室远距离观看
+      基因：紫罗兰 275° / 发光边 / 雅黑 / 图标窄栏
+      尺寸：按"远距离可读"校准 —— 基础字号 15px（常规工控 13px 偏小），
+      图标 / 行高 / 按钮同步放大，明细见「11. 方案 E 尺寸校准」 —— */
+html[data-variant="e"]{
+  --primary:#a78bfa;--primary2:#22d3ee;--primarydim:rgba(167,139,250,.14);
+  --primaryglow:rgba(167,139,250,.42);
+  --titlegrad:linear-gradient(135deg,#4c1d95,#22d3ee);
+  --badgegrad:linear-gradient(135deg,#8b5cf6,#22d3ee);
+  --radius:12px;--btnradius:10px;--gap:16px;--pad:18px;--fs:15px;
+  --accent:#22d3ee;
+  --font:"Microsoft YaHei UI","微软雅黑",Inter,system-ui,sans-serif;
+  --shell:iconrail;
+  --dur-page:.38s;--dur-dlg:.3s;
+  --ease-page:cubic-bezier(.3,.8,.3,1);--ease-dlg:cubic-bezier(.3,.9,.3,1.1);
+}
+/* 明暗底色微调（方案 E 气质：深色近黑紫，浅色带一点冷紫） */
+html[data-variant="e"][data-scheme="dark"]{--bg:#08080f;--panel:#0e0e1a;--panel2:#131322;--bar:#0a0a13;--border:#282a45}
+html[data-variant="e"][data-scheme="light"]{--bg:#f8f8fd;--panel:#ffffff;--border:#e4e4f0}
+
+/* —— E 的卡片质感：品红高光 + 霓虹发光 —— */
+html[data-variant="e"][data-scheme="dark"]{--card-hi:rgba(232,121,249,.16);--card-lift:0 0 26px rgba(232,121,249,.14);--card-hover-border:#4d2b5e}
+html[data-variant="e"][data-scheme="light"]{--card-hi:rgba(255,255,255,.95);--card-lift:0 10px 24px rgba(160,80,190,.14)}
+
+/* —— E 的壳层构图：图标窄栏（图标保留、文字隐藏，悬停看 title）——
+   栏宽 / 项宽 / 图标字号按放大后的尺寸校准，不再是 56/42/14 */
+html[data-variant="e"] .app-nav{width:68px;flex:0 0 68px;padding:12px 7px;align-items:center;overflow:hidden;gap:4px}
+html[data-variant="e"] .nav-i{width:54px;height:48px;justify-content:center;padding:0;font-size:0;overflow:hidden}
+html[data-variant="e"] .nav-i > span:first-child{font-size:19px}
+html[data-variant="e"] .nav-i .n{display:none}
+html[data-variant="e"] .nav-i::after{content:attr(data-tip);font-size:0}
+
+/* ==========================================================================
+   2. 外壳布局：顶栏 / 左栏导航 / 舞台 / 右栏说明
+   ========================================================================== */
+.studio{
+  height:100vh;display:grid;
+  grid-template-rows:54px 1fr;
+  grid-template-columns:240px minmax(0,1fr) 288px;
+  grid-template-areas:"top top top" "side stage insp";
+}
+/* —— 顶栏 —— */
+.tb{
+  grid-area:top;display:flex;align-items:center;gap:14px;padding:0 16px;
+  background:#0d131c;border-bottom:1px solid #1e2836;z-index:60;
+}
+.tb-brand{display:flex;align-items:center;gap:9px;min-width:0}
+.tb-logo{
+  width:28px;height:28px;border-radius:8px;flex:0 0 auto;
+  background:linear-gradient(135deg,#3e8bff,#22d3ee);
+  display:grid;place-items:center;font-size:13px;color:#fff;font-weight:800;
+}
+.tb-name{font-size:14px;font-weight:700;color:#eef4fc;white-space:nowrap}
+.tb-sub{font-size:11px;color:#6f8199;white-space:nowrap;margin-left:-4px}
+.tb-sep{width:1px;height:22px;background:#1f2a39;flex:0 0 auto}
+.tb-group{display:flex;align-items:center;gap:4px;background:#111925;border:1px solid #1d2735;border-radius:8px;padding:3px}
+.tb-group > button{
+  height:26px;padding:0 10px;border-radius:6px;font-size:12px;color:#93a5bc;
+  transition:all .16s;white-space:nowrap;
+}
+.tb-group > button:hover{color:#e6effb;background:#1a2534}
+.tb-group > button.on{background:#22314a;color:#cfe4ff;box-shadow:inset 0 0 0 1px #35507a}
+.tb-sp{flex:1}
+.tb-badge{
+  height:28px;display:inline-flex;align-items:center;padding:0 11px;border-radius:7px;
+  font-size:12px;font-weight:700;color:#cfe4ff;letter-spacing:.2px;
+  background:linear-gradient(135deg,rgba(139,92,246,.22),rgba(34,211,238,.16));
+  border:1px solid #35507a;white-space:nowrap;
+}
+.tb-mini{height:28px;padding:0 9px;border-radius:7px;font-size:12px;color:#93a5bc;border:1px solid #1d2735;background:#111925}
+.tb-mini:hover{color:#fff;border-color:#2c3d52}
+.tb-mini.on{color:#cfe4ff;border-color:#35507a;background:#1b2940}
+
+/* —— 左栏 —— */
+.sb{
+  grid-area:side;background:#0b1017;border-right:1px solid #1a2330;
+  display:flex;flex-direction:column;min-height:0;
+}
+.sb-head{padding:11px 12px 8px;border-bottom:1px solid #161e29}
+.sb-search{
+  width:100%;height:30px;border-radius:7px;background:#111925;border:1px solid #1d2735;
+  color:#dbe4f0;padding:0 10px;font-size:12px;outline:none;
+}
+.sb-search:focus{border-color:#35507a;box-shadow:0 0 0 3px rgba(62,139,255,.12)}
+.sb-search::placeholder{color:#5b6b80}
+.sb-list{flex:1;overflow:auto;padding:8px 8px 20px}
+.sb-group{
+  display:flex;align-items:center;gap:6px;padding:8px 6px 5px;
+  font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#5f7188;
+  text-transform:uppercase;user-select:none;
+}
+.sb-group .n{margin-left:auto;font-weight:600;color:#41506a}
+.sb-item{
+  display:flex;align-items:center;gap:7px;width:100%;text-align:left;
+  padding:6px 8px;border-radius:6px;font-size:12.5px;color:#a9bacc;
+  transition:all .14s;border-left:2px solid transparent;
+}
+.sb-item:hover{background:#131c28;color:#e8f2ff}
+.sb-item.on{background:#17243a;color:#dbeaff;border-left-color:#3e8bff}
+.sb-item .ic{width:15px;text-align:center;font-size:11px;opacity:.9;flex:0 0 auto}
+.sb-item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-item .sz{font-size:9.5px;color:#4f6079;font-family:Consolas,monospace;flex:0 0 auto}
+.sb-item.is-dlg .ic{color:#c084fc}
+.sb-empty{padding:18px 10px;color:#4d5c70;font-size:12px;text-align:center}
+
+/* —— 舞台 —— */
+.stagewrap{grid-area:stage;display:flex;flex-direction:column;min-width:0;min-height:0;background:#070b11}
+.stagebar{
+  height:38px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 14px;
+  border-bottom:1px solid #151d28;background:#0a0f16;
+}
+.crumb{font-size:12px;color:#67788e;display:flex;align-items:center;gap:7px;min-width:0}
+.crumb b{color:#cfe0f3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb .dim{color:#3f4d60}
+.stagebar .sp{flex:1}
+.statebtns{display:flex;gap:3px;background:#111925;border:1px solid #1c2634;border-radius:6px;padding:2px}
+.statebtns button{height:22px;padding:0 8px;border-radius:4px;font-size:11px;color:#8b9db4}
+.statebtns button.on{background:#22314a;color:#cfe4ff}
+.zoombox{display:flex;align-items:center;gap:2px;background:#111925;border:1px solid #1c2634;border-radius:6px;padding:2px}
+.zoombox button{width:22px;height:22px;border-radius:4px;color:#8b9db4;font-size:13px;line-height:1}
+.zoombox button:hover{background:#1c2839;color:#fff}
+.zoombox span{min-width:42px;text-align:center;font-size:11px;color:#8b9db4;font-family:Consolas,monospace}
+.stage{
+  flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;
+  padding:22px;scroll-behavior:smooth;
+  background-image:radial-gradient(#141d29 1px,transparent 1px);background-size:22px 22px;
+}
+.stage.no-anim{scroll-behavior:auto}
+
+/* —— 页面容器：尺寸由 data-w/data-h 决定，缩放用 CSS zoom（不影响点击命中） —— */
+.page{
+  display:none;flex:0 0 auto;width:var(--pw,1440px);height:var(--ph,900px);
+  background:var(--bg);color:var(--fg);
+  border:1px solid var(--border);border-radius:12px;overflow:hidden;
+  box-shadow:0 22px 70px rgba(0,0,0,.55);
+  zoom:var(--zoom,1);
+  font-size:var(--fs);
+}
+/* 状态块：默认全隐藏，由 JS 按 html[data-state] 显示当前页对应块 */
+.state-block{display:none}
+.page.active{display:block;animation:sPageIn var(--dur-page,.34s) var(--ease-page,cubic-bezier(.22,.9,.28,1))}
+html[data-motion="off"] .page.active{animation:none}
+
+/* —— 右栏说明 —— */
+.insp{
+  grid-area:insp;background:#0b1017;border-left:1px solid #1a2330;
+  display:flex;flex-direction:column;min-height:0;
+}
+.insp-scroll{flex:1;overflow:auto;padding:14px 14px 28px}
+.insp-kicker{font-size:10px;letter-spacing:1px;color:#526279;text-transform:uppercase;font-weight:700}
+.insp-title{font-size:17px;font-weight:700;color:#f0f6ff;margin:3px 0 4px}
+.insp-meta{font-size:11px;color:#66788f;font-family:Consolas,monospace}
+.insp-sec{margin-top:17px}
+.insp-sec h5{
+  font-size:10.5px;letter-spacing:.8px;color:#5c6f88;text-transform:uppercase;
+  margin-bottom:7px;font-weight:700;
+}
+.insp-sec p{font-size:12px;color:#a3b4c8;line-height:1.75}
+.insp-sec ul{list-style:none;display:flex;flex-direction:column;gap:6px}
+.insp-sec li{
+  font-size:12px;color:#a9bacc;line-height:1.7;padding-left:13px;position:relative;
+}
+.insp-sec li::before{content:"›";position:absolute;left:2px;color:#3e8bff;font-weight:700}
+.insp-chips{display:flex;flex-wrap:wrap;gap:5px}
+.insp-chip{
+  font-size:10.5px;padding:2px 8px;border-radius:99px;background:#131c28;
+  border:1px solid #1f2b3a;color:#8fa3ba;font-family:Consolas,monospace;
+}
+.insp-jump{
+  display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:7px;
+  background:#111925;border:1px solid #1c2634;font-size:12px;color:#9fb2c9;
+  width:100%;text-align:left;margin-bottom:5px;transition:all .15s;
+}
+.insp-jump:hover{border-color:#35507a;background:#17243a;color:#dbeaff}
+.insp-jump .to{margin-left:auto;color:#3e8bff;font-family:Consolas,monospace;font-size:11px}
+
+/* ==========================================================================
+   3. mockup 控件库（页面内部只用这些，配合 Token 自动换肤）
+   ========================================================================== */
+.app{width:var(--pw);height:var(--ph);display:flex;flex-direction:column;background:var(--bg);color:var(--fg);overflow:hidden;font-family:var(--font,"Microsoft YaHei UI","微软雅黑",Inter,system-ui,sans-serif)}
+.app-bar{
+  height:54px;flex:0 0 auto;display:flex;align-items:center;gap:11px;padding:0 16px;
+  background:var(--bar);border-bottom:1px solid var(--border);
+}
+.app-logo{
+  width:32px;height:32px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;
+  background:var(--badgegrad);color:#fff;font-size:16px;font-weight:800;
+}
+.app-title{font-size:16.5px;font-weight:700;white-space:nowrap}
+.app-title span{font-size:11.5px;font-weight:400;color:var(--muted);margin-left:7px;letter-spacing:.4px}
+.app-status{display:flex;gap:5px;margin-left:12px;flex-wrap:wrap}
+.app-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.plno{font-size:12.5px;color:var(--muted);font-family:Consolas,monospace;margin-right:4px}
+.app-body{flex:1;min-height:0;display:flex}
+.app-nav{
+  width:150px;flex:0 0 auto;background:var(--panel);border-right:1px solid var(--border);
+  padding:12px 8px;display:flex;flex-direction:column;gap:3px;
+}
+.nav-i{
+  display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:calc(var(--btnradius) - 1px);
+  font-size:13.5px;color:var(--muted);cursor:pointer;transition:all .14s;
+}
+.nav-i:hover{background:var(--rowhover);color:var(--fg)}
+.nav-i.active{background:var(--primarydim);color:var(--primary);font-weight:600}
+.nav-i .n{margin-left:auto;font-size:11.5px;opacity:.75}
+/* min-height:0 必须写：主区是纵向 flex 的子项，默认 min-height:auto 会被内容撑高，
+   内容一多就把页脚顶出 .app（.app 是 overflow:hidden，表现就是页脚整条消失） */
+.app-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;padding:var(--pad);gap:var(--gap);overflow:hidden}
+.app-foot{
+  height:36px;flex:0 0 auto;display:flex;align-items:center;gap:16px;padding:0 16px;
+  background:var(--bar);border-top:1px solid var(--border);font-size:12px;color:var(--muted);
+}
+
+/* —— 按钮 —— */
+.btn{
+  height:36px;padding:0 16px;border-radius:var(--btnradius);font-size:13.5px;font-weight:600;
+  background:var(--primary);color:var(--oncolor);border:1px solid transparent;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:all .16s;white-space:nowrap;
+}
+.btn:hover{filter:brightness(1.1);box-shadow:0 4px 14px var(--primaryglow)}
+.btn:active{transform:translateY(1px)}
+.btn.ghost{background:transparent;border-color:var(--border);color:var(--fg);font-weight:500}
+.btn.ghost:hover{background:var(--rowhover);border-color:var(--primary);color:var(--primary);box-shadow:none}
+.btn.primary{background:var(--badgegrad)}
+.btn.sm{height:30px;padding:0 12px;font-size:12.5px}
+.btn.disabled{opacity:.45;pointer-events:none}
+.icon-btn{
+  width:34px;height:34px;border-radius:var(--btnradius);display:grid;place-items:center;
+  color:var(--muted);font-size:16px;transition:all .14s;
+}
+.icon-btn:hover{background:var(--rowhover);color:var(--fg)}
+
+/* 状态块撑满主区（数据查询这类「筛选 + KPI + 大表」的页面用） */
+.sb-fill{flex:1;min-height:0;flex-direction:column;gap:var(--gap)}
+
+/* —— 状态胶囊 —— */
+.st{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:99px;
+  font-size:12px;font-weight:600;white-space:nowrap;
+}
+.st .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.st.ok{background:var(--okdim);color:var(--ok)}
+.st.warn{background:var(--warndim);color:var(--warn)}
+.st.ng{background:var(--ngdim);color:var(--ng)}
+.st.info{background:var(--primarydim);color:var(--primary)}
+.st.plain{background:var(--rowalt);color:var(--muted)}
+
+/* —— 卡片 / 磁贴 ——
+   卡片是容器不是装饰：层次 = 底色差 + 1px 描边 + 顶缘 1px 高光；重阴影只留给浮层弹窗。
+   三段结构：.card-h 头部 / 卡身（直接写内容）/ .card-f 卡脚（负 margin 通栏贴底）。
+   一张卡只允许出现一个语义色（左缘告警条、关键数字、徽标三者只选一），否则页面必花。
+   卡套卡一律降级为 .card.inset（浅底分区、去掉描边），禁止双描边 + 双圆角叠在一起。 */
+.card{
+  position:relative;background:var(--panel);border:1px solid var(--card-line);
+  border-radius:var(--card-r);padding:var(--card-pad);
+  box-shadow:inset 0 1px 0 var(--card-hi);
+}
+.card.col{display:flex;flex-direction:column;min-height:0;min-width:0}
+.card.pad0{padding:0;overflow:hidden}
+.card.hoverable{transition:border-color .16s,box-shadow .16s,transform .16s}
+.card.hoverable:hover{
+  border-color:var(--card-hover-border);transform:translateY(-1px);
+  box-shadow:inset 0 1px 0 var(--card-hi),var(--card-lift);
+}
+.card.sel{border-color:var(--primary);box-shadow:inset 0 1px 0 var(--card-hi),0 0 0 3px var(--primarydim)}
+.card.top::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:3px;
+  border-radius:var(--card-r) var(--card-r) 0 0;background:var(--badgegrad);
+}
+/* .card.focus 是 .card.top 的旧名，保留兼容；新稿统一用 .card.top */
+.card.focus::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;
+  border-radius:var(--card-r) var(--card-r) 0 0;background:var(--badgegrad);
+}
+.card.top.ok::before{background:var(--ok)}
+.card.top.warn::before{background:var(--warn)}
+.card.top.ng::before{background:var(--ng)}
+/* .card.alert 是 .card.rail.ng 的旧名，保留兼容；新稿统一用 .card.rail.ng */
+.card.alert{border-left:3px solid var(--ng);padding-left:calc(var(--card-pad) - 2px)}
+.card.alert .card-h b{color:var(--ng)}
+.card.inset{
+  background:var(--card-well);border-color:transparent;box-shadow:none;
+  border-radius:var(--card-r-sm);padding:12px;
+}
+.card-h{display:flex;align-items:center;gap:9px;margin-bottom:14px;min-width:0;flex:0 0 auto}
+.card-h .ci{
+  width:24px;height:24px;border-radius:calc(var(--card-r-sm) - 1px);flex:0 0 auto;
+  display:grid;place-items:center;font-size:13px;
+  background:var(--primarydim);color:var(--primary);
+}
+.card-h b{font-size:14.5px;font-weight:700;letter-spacing:.2px;white-space:nowrap}
+.card-h .sub{font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-h .sp{flex:1}
+.card-h.line{padding-bottom:9px;border-bottom:1px solid var(--sepline)}
+/* 通栏卡头（band）：整宽带底 + 分隔线，配 .card.pad0 的分区卡（列表/表格/网格）。
+   命名避开 .bar —— 项目里 .bar 通常是进度条，两者同名会被 height 互相打架。 */
+.card-h.band{
+  padding:11px var(--card-pad);margin:0;
+  border-bottom:1px solid var(--sepline);background:var(--panel2);
+  border-radius:var(--card-r) var(--card-r) 0 0;
+}
+.card-b{flex:1;min-height:0;display:flex;flex-direction:column;gap:9px}
+.card-f{
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;
+  margin:12px calc(var(--card-pad) * -1) calc(var(--card-pad) * -1);
+  padding:9px var(--card-pad);border-top:1px solid var(--sepline);
+  background:var(--panel2);border-radius:0 0 var(--card-r) var(--card-r);
+  font-size:12px;color:var(--muted);
+}
+.card.pad0 .card-f{margin:0;border-radius:0}
+.card-f .sp{flex:1}
+/* 卡内行列表：比表格轻，用于"最近 5 条 / 设备清单"这类 3~8 行短列表。
+   行高固定 30px、左右内边距 = --card-pad，与卡头/卡脚同一左缘（少 2px 就会看出错位）。 */
+.rows{display:flex;flex-direction:column;min-height:0}
+.rows .r{display:flex;align-items:center;gap:10px;height:42px;padding:0 var(--card-pad);border-bottom:1px solid var(--sepline);font-size:14px;min-width:0}
+.rows .r:last-child{border-bottom:none}
+.rows .r:hover{background:var(--rowhover)}
+.rows .r .ri{width:22px;height:22px;border-radius:6px;flex:0 0 auto;display:grid;place-items:center;font-size:12px;background:var(--rowalt);color:var(--muted)}
+.rows .r .rm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rows .r .rv{font-family:Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+
+/* —— 卡片语言变体库（按职责选，不按喜好选）——
+   同一页面最多同时出现 3 种卡片语言：容器/指标同族算一种，告警算一种，内嵌分区不算独立语言。
+   每个变体只动一个维度（边/顶线/密度/材质/大数字），颜色全部走 Token，换底色不会串味。 */
+.card.tight{padding:calc(var(--card-pad) - 4px)}
+.card.tight .card-h{margin-bottom:9px}
+.card.rail{border-left:3px solid var(--primary);padding-left:calc(var(--card-pad) - 2px)}
+.card.rail.ok{border-left-color:var(--ok)}
+.card.rail.warn{border-left-color:var(--warn)}
+.card.rail.ng{border-left-color:var(--ng)}
+.card.rail.ng .card-h b{color:var(--ng)}
+/* 玻璃浮层卡：只给"压在内容之上"的浮层/抽屉用，普通页面区不用（模糊会拖慢老工控机） */
+.card.glass{
+  background:var(--glass-bg);backdrop-filter:blur(12px) saturate(1.15);
+  border-color:var(--glass-line);
+}
+/* 主指标卡：一张页面只允许 1 张，用来回答"现在最要紧的那个数是多少" */
+.card.hero{
+  padding:calc(var(--card-pad) + 2px) calc(var(--card-pad) + 4px);
+  background:linear-gradient(160deg,var(--primarydim),transparent 62%),var(--panel);
+}
+.card.hero .h-l{font-size:12px;letter-spacing:.5px;color:var(--muted);font-weight:600;margin-bottom:8px}
+.card.hero .h-v{font-size:34px;font-weight:700;font-family:Consolas,monospace;line-height:1.12;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.card.hero .h-u{font-size:13.5px;font-weight:500;color:var(--muted);margin-left:4px;font-family:inherit;letter-spacing:0}
+/* 折叠组卡：设置类页面的分组容器，组头常驻、组身可折叠 */
+.card.fold{padding:0;overflow:hidden}
+.card.fold .f-h{display:flex;align-items:center;gap:8px;padding:11px var(--card-pad);background:var(--panel2);border-bottom:1px solid var(--sepline);font-size:11.5px;font-weight:700}
+.card.fold .f-h .sp{flex:1}
+.card.fold .f-b{padding:12px var(--card-pad)}
+/* 卡片头部的第二种排法：小标签在上、大标题在下（看板/指标卡用，别和普通头混用） */
+.card-h.stack{display:block;margin-bottom:10px}
+.card-h.stack .eyebrow{font-size:11px;letter-spacing:.6px;color:var(--muted);font-weight:600;text-transform:uppercase}
+.card-h.stack b{display:block;font-size:16px;margin-top:3px;letter-spacing:0}
+/* 工位/设备瓦片：比卡片更小的一级，8~12px 内边距，一格只放"编号 + 一个主值 + 状态点" */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;min-height:0}
+.tile{
+  position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;
+  background:var(--panel);border:1px solid var(--card-line);border-radius:var(--card-r-sm);
+  padding:7px 8px;box-shadow:inset 0 1px 0 var(--card-hi);
+  transition:border-color .14s,transform .14s,box-shadow .14s;
+}
+.tile:hover{border-color:var(--card-hover-border);transform:translateY(-1px)}
+.tile .t-h{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--muted);letter-spacing:.3px}
+.tile .t-h b{color:var(--fg);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .t-dot{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:var(--muted)}
+.tile .t-v{font-family:Consolas,monospace;font-size:15px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile .t-s{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile.run .t-dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.tile.ng{border-color:var(--ng);background:linear-gradient(180deg,var(--ngdim),transparent 70%),var(--panel)}
+.tile.ng .t-h{color:var(--ng)}
+.tile.ng .t-dot{background:var(--ng);animation:sDotPulse 1.6s ease-in-out infinite}
+.tile.done .t-v{color:var(--ok)}
+.tile.sel{border-color:var(--primary);box-shadow:inset 0 1px 0 var(--card-hi),0 0 0 2px var(--primarydim)}
+.tile.off{opacity:.55}
+@keyframes sDotPulse{0%,100%{opacity:1;box-shadow:0 0 0 0 transparent}50%{opacity:.5;box-shadow:0 0 0 4px var(--ngdim)}}
+.tile-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);flex:1;min-height:0}
+.cam-tile{
+  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  display:flex;flex-direction:column;overflow:hidden;min-height:0;
+}
+.cam-h{display:flex;align-items:center;gap:7px;padding:8px 11px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.cam-h b{font-size:11.5px;font-weight:600}
+.cam-h .sp{flex:1}
+.cam-img{
+  flex:1;min-height:70px;position:relative;background:#060b16;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:18px 18px;display:grid;place-items:center;
+}
+html[data-scheme="light"] .cam-img{background:#e9eef8}
+.cam-img .ph{font-size:10.5px;color:var(--muted);opacity:.8;font-family:Consolas,monospace}
+/* 炫点示范：图像区一条极淡的扫描光带（工业视觉的经典视觉语言）。
+   只用主色 10% 透明度、4 秒一轮、四块错峰，不干扰读数；受动效总闸控制。 */
+.cam-img::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,transparent 0%,var(--primarydim) 46%,transparent 92%);
+  transform:translateY(-100%);animation:sScan 4.2s linear infinite;
+}
+.cam-tile:nth-child(2) .cam-img::after{animation-delay:1.05s}
+.cam-tile:nth-child(3) .cam-img::after{animation-delay:2.1s}
+.cam-tile:nth-child(4) .cam-img::after{animation-delay:3.15s}
+.cam-foot{display:flex;align-items:center;gap:8px;padding:6px 11px;font-size:10.5px;color:var(--muted);border-top:1px solid var(--border)}
+.cam-foot .sp{flex:1}
+
+/* —— 表格 —— */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{
+  text-align:left;padding:9px 12px;background:var(--theadbg);color:var(--theadfg);
+  font-weight:600;font-size:12px;letter-spacing:.3px;border-bottom:1px solid var(--border);
+  white-space:nowrap;
+}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--sepline);color:var(--fg)}
+.tbl tbody tr:nth-child(even) td{background:var(--rowalt)}
+.tbl tbody tr:hover td{background:var(--rowhover)}
+.tbl .num{font-family:Consolas,monospace;text-align:right}
+.tbl .mono{font-family:Consolas,monospace;font-size:12px;color:var(--muted)}
+/* 行操作减法：默认低对比，悬停才提亮，避免每行都在抢注意力 */
+.tbl .rowmore{width:22px;height:22px;font-size:14px;opacity:.4}
+.tbl tr:hover .rowmore{opacity:1}
+
+/* —— 表单 —— */
+.formrow{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.formrow > label{width:96px;flex:0 0 auto;font-size:13px;color:var(--muted);text-align:right}
+.tin{
+  height:34px;flex:1;min-width:0;display:flex;align-items:center;padding:0 11px;
+  background:var(--input);border:1px solid var(--border);border-radius:var(--btnradius);
+  font-size:13px;color:var(--fg);overflow:hidden;
+}
+.tin.wfull{flex:1}
+.tin .ph{color:var(--muted);opacity:.75}
+.tin.disabled{opacity:.55}
+.sel{position:relative}
+.sel::after{content:"▾";position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:9px;color:var(--muted);pointer-events:none}
+.chk{width:17px;height:17px;border-radius:4px;border:1.5px solid var(--border);display:inline-grid;place-items:center;font-size:9px;color:transparent}
+.chk.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.switch{display:inline-block;vertical-align:middle;width:38px;height:22px;border-radius:99px;background:var(--border);position:relative;flex:0 0 auto}
+.switch::after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:#fff;top:3px;left:3px;transition:all .18s}
+.switch.on{background:var(--primary)}
+.switch.on::after{left:20px}
+
+/* —— KPI / 分段 / 进度 ——
+   指标卡三行：标签（10.5 + 字距 .4）/ 大数字（22 等宽 tabular-nums + 单位）/ 附注（口径或环比）。
+   数字永远比标签重两档：标签 muted、数字 700、单位 500 muted —— 别让标签和数字一样大，那样必糊。 */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--card-gap)}
+.kpi{
+  position:relative;background:var(--panel);border:1px solid var(--card-line);
+  border-radius:var(--card-r);padding:14px 18px;overflow:hidden;
+  box-shadow:inset 0 1px 0 var(--card-hi);
+}
+.kpi .k-l{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.4px;margin-bottom:8px}
+.kpi .k-v{font-size:28px;font-weight:700;font-family:Consolas,monospace;line-height:1.1;letter-spacing:-.3px}
+.kpi .k-u{font-size:12.5px;font-weight:500;color:var(--muted);font-family:inherit;letter-spacing:0;margin-left:3px}
+.kpi .k-d{font-size:12px;color:var(--muted);margin-top:5px}
+.kpi .k-d.up{color:var(--ok)}
+.kpi .k-d.down{color:var(--ng)}
+/* k-s：本项目的副标题别名（语义同 .k-d） */
+.kpi .k-s{font-size:12px;color:var(--muted);margin-top:5px}
+
+/* —— 设备矩阵（本项目专有：每台设备一行 × N 个天线格）—— */
+.devmatrix{display:flex;flex-direction:column;min-height:0;overflow:auto}
+.devrow{
+  display:flex;align-items:center;gap:12px;
+  padding:9px var(--card-pad);border-bottom:1px solid var(--sepline);
+  font-size:13px;min-width:0;
+}
+.devrow:last-child{border-bottom:none}
+.devrow:hover{background:var(--rowhover)}
+.devrow.alert{background:var(--ngdim)}
+.devrow.alert:hover{background:var(--ngdim)}
+.devname{display:flex;align-items:center;gap:7px;width:210px;flex:0 0 auto;min-width:0}
+.devname b{font-size:14px;font-weight:700;white-space:nowrap}
+.devname .st{padding:2px 3px}
+.devname .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.antgrid{display:flex;gap:4px;flex:0 0 auto}
+.antgrid.sm .ant{width:24px;height:24px;font-size:11px}
+.ant{
+  width:28px;height:28px;border-radius:6px;flex:0 0 auto;
+  display:grid;place-items:center;font-size:12.5px;font-weight:700;
+  font-family:Consolas,monospace;
+  background:var(--rowalt);color:var(--muted);
+  border:1px solid var(--border);
+  transition:all .16s;
+}
+.ant.ok{background:var(--okdim);color:var(--ok);border-color:transparent}
+.ant.ng{background:var(--ngdim);color:var(--ng);border-color:var(--ng)}
+.ant.off{background:transparent;color:var(--muted);border-style:dashed;opacity:.55}
+.ant.on{box-shadow:0 0 0 2px var(--primarydim)}
+.ant:hover{transform:translateY(-1px);border-color:var(--card-hover-border)}
+.devstat{width:140px;flex:0 0 auto;text-align:right;font-size:12.5px}
+
+.kpi .k-v small{font-size:19px;font-weight:600}
+
+/* —— 极简健康条（主界面用）：8 段细条代替 8 个数字格 ——
+   目的：一眼看出哪台设备不对劲，不用读 48 个数字 */
+.hbar{display:flex;gap:2px;flex:0 0 auto}
+.hseg{
+  width:15px;height:18px;border-radius:3px;flex:0 0 auto;
+  background:var(--ok);opacity:.85;transition:opacity .16s;
+}
+.hseg.off{background:transparent;border:1px dashed var(--border);opacity:.5}
+.hseg.ng{background:var(--ng)}
+.hbar:hover .hseg{opacity:1}
+
+/* ============================================================
+   产线轨道（Line Track）—— 主界面的核心视觉
+   设计意图：横轴 = 真实工位顺序，载体在轨道上流动
+   ============================================================ */
+.track{
+  position:relative;
+  display:flex;align-items:flex-start;
+  justify-content:space-between;
+  padding:16px 20px 16px;overflow:hidden;
+  min-height:124px;
+}
+/* 轨道主梁：贯穿全宽的输送带（双线 + 中间填充） */
+.track::before{
+  content:"";position:absolute;
+  left:20px;right:20px;
+  top:21px;height:6px;
+  border-radius:3px;
+  background:
+    linear-gradient(180deg,
+      var(--border) 0%, var(--border) 2px,
+      var(--panel2) 2px, var(--panel2) 4px,
+      var(--border) 4px, var(--border) 6px);
+  opacity:.9;
+}
+/* 流动光带：唯一炫点，沿输送带跑 */
+.track::after{
+  content:"";position:absolute;
+  left:20px;top:21px;
+  width:90px;height:6px;border-radius:3px;
+  background:linear-gradient(90deg,
+    transparent, var(--primary) 45%, var(--primary) 55%, transparent);
+  opacity:.75;
+  animation:trackFlow 4.6s linear infinite;
+}
+@keyframes trackFlow{
+  0%{transform:translateX(-90px)}
+  100%{transform:translateX(820px)}
+}
+html[data-motion="off"] .track::after{animation:none;opacity:0}
+
+/* 工位节点：不撑开，由 space-between 均分 */
+.tnode{
+  position:relative;flex:0 0 auto;min-width:58px;
+  display:flex;flex-direction:column;align-items:center;
+  padding-top:9px;
+}
+/* 首尾节点贴边，中间均分 */
+.track > .tnode:first-child{align-items:flex-start}
+.track > .tnode:first-child .nl{text-align:left}
+.track > .tnode:last-child{align-items:flex-end}
+.track > .tnode:last-child .nl{text-align:right}
+/* 圆点骑在输送带上 */
+.tnode .nd{
+  width:18px;height:18px;border-radius:50%;
+  flex:0 0 auto;position:relative;z-index:2;
+  background:var(--panel);border:2.5px solid var(--border);
+  box-shadow:0 0 0 3px var(--panel);
+  transition:all .2s;
+}
+.tnode.ok .nd{background:var(--ok);border-color:var(--ok);box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--okdim)}
+.tnode.ng .nd{background:var(--ng);border-color:var(--ng);box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--ngdim)}
+.tnode.warn .nd{background:var(--warn);border-color:var(--warn);box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--warndim)}
+
+/* 有载体的工位：脉冲环 */
+.tnode.active .nd::after{
+  content:"";position:absolute;inset:-6px;border-radius:50%;
+  border:1.5px solid currentColor;opacity:.55;
+  animation:ndPulse 2.2s ease-out infinite;
+}
+@keyframes ndPulse{
+  0%{transform:scale(.7);opacity:.7}
+  100%{transform:scale(1.9);opacity:0}
+}
+html[data-motion="off"] .tnode.active .nd::after{animation:none}
+
+/* 工位号 + 名称 */
+.tnode .nl{
+  margin-top:10px;
+  font-size:11.5px;color:var(--muted);text-align:center;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+}
+.tnode .nl b{
+  display:block;font-size:13px;color:var(--fg);font-weight:700;
+  font-family:Consolas,monospace;letter-spacing:.2px;
+}
+/* 载体胶囊 */
+.tnode .cap{
+  margin-top:5px;
+  font-family:Consolas,monospace;font-size:10.5px;font-weight:700;
+  padding:2px 8px;border-radius:99px;
+  background:var(--primarydim);color:var(--primary);
+  white-space:nowrap;letter-spacing:.3px;
+}
+.tnode.ng .cap{background:var(--ngdim);color:var(--ng)}
+.tnode.warn .cap{background:var(--warndim);color:var(--warn)}
+.tnode .cap.empty{visibility:hidden}
+
+.track-legend{display:flex;gap:14px;align-items:center;font-size:11.5px;color:var(--muted)}
+.track-legend i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px}
+
+/* —— 实时流水带：每行 = 一次「载体 → 工位」的通过事件 ——
+   用横向条带而不是表格，与上方轨道的「流动」语义一致 */
+.flowlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.fl{
+  display:flex;align-items:center;gap:10px;
+  padding:0 var(--card-pad);height:38px;flex:0 0 auto;
+  border-bottom:1px solid var(--sepline);
+  font-size:13px;min-width:0;
+  transition:background .14s;
+}
+.fl:last-child{border-bottom:none}
+.fl:hover{background:var(--rowhover)}
+.fl .ft{color:var(--muted);font-size:12px;flex:0 0 auto}
+.fl .fcar{
+  color:var(--primary);font-weight:700;font-size:12.5px;
+  background:var(--primarydim);padding:1.5px 7px;border-radius:4px;
+  flex:0 0 auto;
+}
+.fl .farrow{color:var(--muted);opacity:.55;font-size:12.5px;flex:0 0 auto}
+.fl .fst{color:var(--fg);font-size:13px;flex:0 0 auto}
+.fl .fst b{font-family:Consolas,monospace;font-weight:700;margin-right:3px}
+.fl.ng{background:linear-gradient(90deg,var(--ngdim),transparent 42%)}
+.fl.ng .fcar{background:var(--ngdim);color:var(--ng)}
+
+
+/* 表格分组行（工位映射按设备分组用） */
+.tbl tr.grp td{
+  background:var(--panel2);font-size:12.5px;
+  padding:6px 10px;border-bottom:1px solid var(--sepline);
+}
+.tbl tr.grp:hover td{background:var(--panel2)}
+
+
+
+
+.kpi.ok .k-v{color:var(--ok)}
+.kpi.ng .k-v{color:var(--ng)}
+.kpi.warn .k-v{color:var(--warn)}
+.kpi.accent{padding-left:16px}
+.kpi.accent::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--badgegrad)}
+.kpi.ng.accent::before{background:var(--ng)}
+.kpi.warn.accent::before{background:var(--warn)}
+.bar{height:6px;border-radius:99px;background:var(--rowalt);overflow:hidden}
+.bar > i{display:block;height:100%;border-radius:99px;background:var(--badgegrad)}
+
+/* —— 日志 —— */
+.logbox{
+  height:150px;flex:0 0 auto;background:var(--panel);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;
+}
+.log-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--panel2);font-size:12.5px;font-weight:600}
+.log-h .sp{flex:1}
+.log-body{flex:1;overflow:hidden;padding:8px 12px;font-family:Consolas,monospace;font-size:13px;line-height:1.75;color:var(--muted)}
+.log-body .ok{color:var(--ok)}
+.log-body .warn{color:var(--warn)}
+.log-body .ng{color:var(--ng)}
+.log-body .t{color:#5c6f88;margin-right:7px}
+
+/* —— 弹窗（页面内预览用，与外壳 modal-layer 同构） —— */
+.dlg{
+  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow);overflow:hidden;width:var(--dw,560px);max-width:100%;
+  display:flex;flex-direction:column;color:var(--fg);
+}
+.dlg-title{
+  height:40px;flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:0 12px 0 15px;
+  background:var(--titlegrad);color:#fff;font-size:14px;font-weight:700;letter-spacing:.3px;
+}
+.dlg-title .ic{width:22px;height:22px;border-radius:6px;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:12px;flex:0 0 auto}
+.dlg-title .sub{font-weight:400;font-size:12px;opacity:.85;margin-left:2px}
+.dlg-title .winbtns{margin-left:auto;display:flex;gap:1px}
+.dlg-title .winbtns i{width:28px;height:24px;border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:12px;cursor:pointer}
+.dlg-title .winbtns i:hover{background:rgba(255,255,255,.18)}
+.dlg-title .winbtns i.cl:hover{background:#e5484d}
+.dlg-body{flex:1;padding:18px 20px 14px;position:relative;overflow:auto}
+.dlg-foot{
+  flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:12px 20px;
+  border-top:1px solid var(--border);background:var(--panel2);
+}
+.dlg-foot .sp{flex:1}
+.footnote{font-size:12px;color:var(--muted)}
+.stline{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ok)}
+.stline .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.stline.plain{color:var(--muted)}
+
+/* —— 空状态 / 加载 —— */
+.empty{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:9px;color:var(--muted);font-size:13.5px;text-align:center;padding:20px;
+}
+.empty .big{font-size:32px;opacity:.5}
+.spinner{
+  width:26px;height:26px;border-radius:50%;border:2.5px solid var(--border);
+  border-top-color:var(--primary);animation:sSpin .8s linear infinite;
+}
+.skel{height:11px;border-radius:5px;background:linear-gradient(90deg,var(--rowalt),var(--rowhover),var(--rowalt));background-size:200% 100%;animation:sShimmer 1.2s linear infinite}
+
+/* —— 工具类 —— */
+.row{display:flex;align-items:center;gap:8px}
+.col{display:flex;flex-direction:column;gap:8px}
+.sp{flex:1}
+.mono{font-family:Consolas,monospace}
+.muted{color:var(--muted)}
+.tiny{font-size:12px}
+.hr{height:1px;background:var(--sepline);margin:10px 0}
+.scroll{overflow:auto;min-height:0}
+
+/* ==========================================================================
+   4. 动效
+   ========================================================================== */
+@keyframes sPageIn{from{opacity:0;transform:translateY(12px) scale(.994)}to{opacity:1;transform:none}}
+@keyframes sDlgIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes sFade{from{opacity:0}to{opacity:1}}
+@keyframes sSpin{to{transform:rotate(360deg)}}
+@keyframes sShimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes sRowIn{from{opacity:0;transform:translateX(-7px)}to{opacity:1;transform:none}}
+@keyframes sScan{from{transform:translateY(-100%)}to{transform:translateY(100%)}}
+@keyframes sPulse{0%,100%{box-shadow:0 0 0 0 var(--primaryglow)}50%{box-shadow:0 0 0 6px transparent}}
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+
+/* ==========================================================================
+   5. 弹窗层（真实覆盖在舞台上方，带遮罩与缩放进场）
+   ========================================================================== */
+.modal-layer{
+  position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;
+  padding:26px;background:rgba(4,8,14,.62);backdrop-filter:blur(3px);overflow:auto;
+}
+.modal-layer.open{display:flex;animation:sFade .18s ease}
+.modal-layer.open .dlg{animation:sDlgIn var(--dur-dlg,.26s) var(--ease-dlg,cubic-bezier(.2,.9,.25,1.08))}
+.modal-layer .dlg{--dw:560px;max-width:min(96vw,1000px);max-height:92vh}
+
+/* ==========================================================================
+   6. 总览视图：所有页面/弹窗同屏缩略（面面俱到的验收页）
+   ========================================================================== */
+.view{display:none;flex:1;min-height:0;overflow:auto;padding:20px}
+.view.on{display:block;animation:sFade .22s ease;flex:1;min-height:0}
+/* 视图在 stagewrap（flex 列）里必须撑满剩余高度，否则空白 */
+.stagewrap > .view{flex:1 1 auto;min-height:0;height:auto}
+.stagewrap > .view.on{display:block}
+.ov-sec{margin-bottom:26px}
+.ov-sec-h{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+.ov-sec-h b{font-size:14px;color:#e9f1fb}
+.ov-sec-h .n{font-size:11px;color:#5f7188;font-family:Consolas,monospace}
+.ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:18px;align-items:start}
+.ov-card{background:#0d131c;border:1px solid #1b2432;border-radius:10px;overflow:hidden;cursor:pointer;transition:all .18s}
+.ov-card:hover{border-color:#3e8bff;transform:translateY(-2px);box-shadow:0 10px 26px rgba(62,139,255,.16)}
+.ov-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #171f2b}
+.ov-head b{font-size:12px;color:#dbe7f5}
+.ov-head .sz{margin-left:auto;font-size:9.5px;color:#5f7188;font-family:Consolas,monospace}
+.ov-frame{overflow:hidden;background:#070b11;display:flex;align-items:flex-start;justify-content:center;padding:8px}
+.ov-inner{flex:0 0 auto;pointer-events:none;transform-origin:top center}
+.ov-inner .page{display:block!important;animation:none!important}
+.ov-foot{display:flex;gap:5px;padding:7px 10px;border-top:1px solid #171f2b;flex-wrap:wrap}
+.ov-tag{font-size:9.5px;padding:1px 7px;border-radius:99px;background:#131c28;border:1px solid #1f2b3a;color:#8fa3ba;font-family:Consolas,monospace}
+
+/* ==========================================================================
+   7. 流程视图：页面跳转关系图（SVG 连线自动生成）
+   ========================================================================== */
+#view-flow{position:relative;overflow:auto}
+.flow-wrap{position:relative;min-width:100%;min-height:600px;padding:10px}
+.flow-legend{display:flex;gap:16px;align-items:center;padding:4px 2px 14px;font-size:11px;color:#7f92a9;flex-wrap:wrap}
+.flow-legend i{display:inline-block;width:22px;height:2px;background:#3e8bff;vertical-align:middle;margin-right:6px;border-radius:2px}
+.flow-legend i.dash{background:repeating-linear-gradient(90deg,#c084fc 0 5px,transparent 5px 9px)}
+.fl-col-h{
+  position:absolute;font-size:10.5px;letter-spacing:.8px;color:#5f7188;font-weight:700;
+  text-transform:uppercase;white-space:nowrap;
+}
+.fl-node{
+  position:absolute;width:196px;padding:9px 11px;border-radius:8px;cursor:pointer;
+  background:#0f1722;border:1px solid #243146;transition:all .16s;
+}
+.fl-node:hover{border-color:#3e8bff;box-shadow:0 6px 18px rgba(62,139,255,.18)}
+.fl-node b{display:block;font-size:12px;color:#dbe7f5;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-node span{display:block;font-size:9.5px;color:#5f7188;font-family:Consolas,monospace;margin-top:3px}
+.fl-node.is-dlg{border-style:dashed;border-color:#3b2a52}
+.fl-node.is-dlg b{color:#e2c7ff}
+.fl-node.on{border-color:#3e8bff;box-shadow:0 0 0 3px rgba(62,139,255,.16)}
+.flow-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+
+/* ==========================================================================
+   8. 规范视图：Token 表 + 组件样本 + 动效样本
+   ========================================================================== */
+.sp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start;color:var(--fg)}
+.sp-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;color:var(--fg)}
+.sp-card h4{font-size:12px;color:var(--fg);margin-bottom:11px;letter-spacing:.4px}
+.tok{display:grid;grid-template-columns:auto 1fr auto;gap:7px 10px;align-items:center;font-size:11px}
+.tok .k{color:var(--muted);font-family:Consolas,monospace}
+.tok .sw{width:26px;height:14px;border-radius:4px;border:1px solid var(--border)}
+.tok .v{color:var(--muted);font-family:Consolas,monospace;font-size:10px;text-align:right;opacity:.85}
+.sp-demo{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.sp-note{font-size:11px;color:var(--muted);line-height:1.8;margin-top:10px}
+/* 落地映射卡：目标栈高亮，另一栈淡化但仍在，方便对照两套实现 */
+.sp-card.is-target{border-color:var(--primary);box-shadow:0 0 0 3px var(--primarydim)}
+.stack-badge{
+  display:none;font-size:9.5px;padding:1px 7px;border-radius:99px;margin-left:6px;
+  background:var(--primarydim);color:var(--primary);font-weight:700;vertical-align:middle;
+  letter-spacing:0;
+}
+.sp-card.is-target .stack-badge{display:inline-block}
+.map{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.map-i{display:grid;grid-template-columns:78px minmax(0,1fr);gap:9px;align-items:start;font-size:10.5px;line-height:1.5}
+.map-i .k{color:var(--muted);font-family:Consolas,monospace;white-space:nowrap}
+.map-i .v{font-family:Consolas,monospace;color:var(--fg);word-break:break-word}
+.map-i .v em{color:var(--primary);font-style:normal;font-weight:700}
+.sp-card:not(.is-target) .map-i .v{opacity:.78}
+
+/* —— 卡片规范区（占满规范视图整行） —— */
+.sp-card.sp-wide{grid-column:1/-1}
+.sb-tag{
+  display:inline-block;margin-left:8px;padding:1px 7px;border-radius:99px;
+  background:var(--primarydim);color:var(--primary);font-size:9.5px;font-weight:700;
+  letter-spacing:.3px;vertical-align:1px;
+}
+.cs-grid{display:grid;grid-template-columns:minmax(320px,1.1fr) minmax(240px,.9fr);gap:16px;align-items:start}
+.cs-sub{font-size:10.5px;color:var(--muted);font-weight:600;letter-spacing:.5px;margin-bottom:8px}
+.anat{background:var(--bg);border:1px dashed var(--border);border-radius:calc(var(--card-r) + 8px);padding:calc(var(--card-pad) + 6px)}
+.anat .card{margin:0}
+.cs-notes{margin-top:4px}
+.cs-note{display:flex;gap:7px;font-size:10.5px;line-height:1.62;color:var(--muted);margin-top:7px}
+.cs-note b{
+  width:15px;height:15px;border-radius:50%;flex:0 0 auto;margin-top:1px;
+  background:var(--primarydim);color:var(--primary);display:grid;place-items:center;font-size:9px;
+}
+.cs-note i{font-style:normal;color:var(--fg);font-family:Consolas,monospace}
+.cs-state-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cs-state{display:flex;flex-direction:column;gap:5px;min-width:0}
+.cs-state > span{font-size:9.5px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs-state .card{transition:none}
+/* 语言库按行等高：卡脚用 .card-b{flex:1} 撑到剩余空间，一排卡底边才齐 */
+.cs-sample-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(228px,1fr));gap:var(--card-gap);align-items:stretch}
+.cs-sample-grid .card{min-height:0;min-width:0}
+.cs-sample-grid > .col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cs-state .card{transition:none;padding:0 12px;min-width:0;height:44px;display:flex;align-items:center}
+.cs-kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;font-size:10.5px;align-items:start}
+.cs-kv .k{color:var(--muted);font-family:Consolas,monospace;white-space:nowrap}
+.cs-kv .v{font-family:Consolas,monospace;color:var(--fg);word-break:break-word}
+
+/* ==========================================================================
+   9. 打印：一键导出 PDF（隐藏外壳，逐页展开）
+   ========================================================================== */
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  body{overflow:visible;background:#fff}
+  .studio{display:block}
+  .tb,.sb,.insp,.stagebar,.view,.modal-layer{display:none!important}
+  .stagewrap{display:block;background:#fff}
+  .stage{display:block;overflow:visible;padding:0;background:none}
+  .page{display:block!important;zoom:.62;margin:0 auto 10mm;box-shadow:none;break-inside:avoid}
+  .page::after{content:attr(data-title);display:block;position:relative;top:6px;font-size:9pt;color:#666;text-align:center}
+}
+
+/* ==========================================================================
+   10. 窄屏兜底：笔记本 1366 下把右栏收窄，保证舞台可用
+   ========================================================================== */
+@media (max-width:1420px){
+  .studio{grid-template-columns:212px minmax(0,1fr) 250px}
+  .insp-scroll{padding:12px}
+}
+@media (max-width:1180px){
+  .studio{grid-template-columns:190px minmax(0,1fr)}
+  .insp{display:none}
+}
+
+/* —— 软件激活弹窗（授权体系 V2.6.0 的宿主界面）——
+   信息顺序 = 用户实际动作顺序：看状态 → 复制设备码 → 拿回激活码 → 粘贴激活。
+   设备码/激活码全用等宽字体（手抄易错），每一步都提供"复制 / 粘贴 / 清空"，
+   失败原因就地显示在按钮上方，不弹二次提示框。 */
+.act-hero{
+  display:flex;align-items:center;gap:15px;padding:15px 17px;margin-bottom:18px;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:linear-gradient(135deg,var(--primarydim),transparent 68%),var(--panel2);
+}
+.act-emblem{
+  width:50px;height:50px;border-radius:13px;flex:0 0 auto;display:grid;place-items:center;
+  background:var(--badgegrad);color:#fff;font-size:25px;line-height:1;
+  box-shadow:0 0 22px var(--primaryglow);
+}
+.act-info{flex:1;min-width:0}
+.act-state{font-size:16.5px;font-weight:700;letter-spacing:.2px}
+.act-meta{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.6}
+.act-step{margin-bottom:17px}
+.act-label{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;margin-bottom:9px}
+.act-label b{
+  width:21px;height:21px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+  background:var(--primarydim);color:var(--primary);font-size:12px;
+  font-family:Consolas,monospace;font-weight:700;
+}
+.act-label .sp{flex:1}
+.act-code{
+  font-family:Consolas,monospace;font-size:13.5px;letter-spacing:.7px;
+  color:var(--primary);white-space:nowrap;overflow-x:auto;
+}
+/* 浅底上 --primary(#a78bfa) 对比度只有约 2.6:1，设备码要手抄，必须够黑够清楚。
+   只覆盖设备码这一处，不动全局 token，避免影响浅色主题其他强调色。 */
+html[data-scheme="light"] .act-code{color:#6d28d9}
+.act-codearea{
+  width:100%;height:84px;resize:none;outline:none;display:block;
+  background:var(--input);border:1px solid var(--border);border-radius:var(--btnradius);
+  color:var(--fg);padding:10px 12px;font-family:Consolas,monospace;
+  font-size:13px;line-height:1.6;letter-spacing:.5px;
+}
+.act-codearea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primarydim)}
+.act-codearea::placeholder{color:var(--muted);opacity:.7}
+.act-hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.65}
+.act-msg{
+  display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border-radius:9px;
+  font-size:12.5px;line-height:1.6;color:var(--muted);
+  background:var(--rowalt);border-left:3px solid var(--border);
+}
+.act-msg > span:first-child{flex:0 0 auto;font-size:13px;line-height:1.5}
+.act-msg.ok{color:var(--ok);background:var(--okdim);border-left-color:var(--ok)}
+.act-msg.ng{color:var(--ng);background:var(--ngdim);border-left-color:var(--ng)}
+
+/* ==========================================================================
+   2026-12 改版（v2）：顶栏导航 + 设置下拉 + 主界面简化
+   原则：少分块、大字号、去掉一切循环动效。
+   ========================================================================== */
+
+/* 字号整体上调（现场反馈偏小）：15 -> 16，留白同步放大 */
+html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius:10px;--shell:topnav}
+
+.app{position:relative}
+.app-bar{height:66px;gap:14px;padding:0 16px 0 18px;position:relative;z-index:30}
+.app-title{font-size:19px}
+.app-title span{font-size:12.5px;margin-left:8px}
+.topnav{display:flex;align-items:center;gap:3px;margin-left:8px;height:100%}
+.tnav{
+  display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 16px;
+  border-radius:10px;font-size:16px;color:var(--muted);white-space:nowrap;cursor:pointer;
+  transition:background .14s,color .14s;
+}
+.tnav span{font-size:15px;opacity:.9}
+.tnav:hover{background:var(--rowhover);color:var(--fg)}
+.tnav.active{background:var(--primarydim);color:var(--primary);font-weight:700}
+.app-status{gap:6px;margin-left:6px}
+.app-status .st{height:30px;font-size:13px;padding:0 12px}
+/* 采集开关：复用状态胶囊外观，可点（顶栏唯一的状态+操作合体控件） */
+.app-status .runbtn{
+  appearance:none;border:1px solid transparent;font-family:inherit;font-size:13px;
+  font-weight:600;cursor:pointer;transition:border-color .14s,filter .14s;
+}
+.app-status .runbtn:hover{border-color:currentColor;filter:brightness(1.12)}
+.app-status .runbtn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.app-right{gap:5px}
+.icon-btn{width:40px;height:40px;font-size:19px}
+.setwrap{position:relative}
+.setbtn.on{background:var(--primarydim);color:var(--primary)}
+.setmenu{
+  display:none;position:absolute;right:0;top:48px;width:372px;max-height:calc(100vh - 96px);overflow:auto;
+  background:var(--panel);border:1px solid var(--card-line);border-radius:13px;
+  box-shadow:0 24px 60px rgba(0,0,0,.55);padding:6px;z-index:90;
+}
+.setmenu.on{display:block;animation:sFade .14s ease}
+.setmenu-h{font-size:11.5px;letter-spacing:.8px;color:var(--muted);font-weight:700;padding:8px 13px 5px;text-transform:uppercase}
+.setmenu-g{font-size:11.5px;color:var(--muted);padding:8px 13px 3px;border-top:1px solid var(--sepline);margin-top:3px}
+.setmenu-g:first-of-type{border-top:none;margin-top:0}
+.setitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:8px 11px;border-radius:9px;color:var(--fg);line-height:1.3}
+.setitem:hover{background:var(--rowhover)}
+.setitem .si{width:29px;height:29px;border-radius:8px;background:var(--primarydim);color:var(--primary);display:grid;place-items:center;font-size:14px;flex:0 0 auto}
+.setitem .stx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.setitem .stx b{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setitem .stx em{font-style:normal;font-size:11.5px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setitem .stag{font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:99px;padding:0 7px;line-height:17px;flex:0 0 auto}
+.setitem .stag.sdlg{color:var(--primary);border-color:var(--primary)}
+.wbtn-grp{display:flex;align-items:center;gap:2px;margin-left:8px;padding-left:9px;border-left:1px solid var(--border);color:var(--muted)}
+.wbtn-grp i{width:32px;height:32px;display:grid;place-items:center;font-size:12px;font-style:normal;opacity:.7}
+
+/* 主界面：一条仪表条 + 两栏（工位表 | 读写器 + 最近读取） */
+.mainv2{padding:14px 18px;gap:12px;display:flex;flex-direction:column}
+.statbar{
+  display:flex;align-items:center;flex:0 0 auto;height:88px;
+  background:var(--panel);border:1px solid var(--card-line);border-radius:var(--radius);
+  padding:0 22px;
+}
+.statbar .sb-item{display:flex;flex-direction:column;justify-content:center;gap:2px;padding-right:28px;min-width:0}
+.statbar .sb-l{font-size:13px;color:var(--muted)}
+.statbar .sb-v{font-size:35px;font-weight:700;line-height:1.05;letter-spacing:-.5px;color:var(--fg)}
+.statbar .sb-v .u{font-size:21px;font-weight:600;margin-left:1px}
+.statbar .sb-s{font-size:13px;color:var(--muted);white-space:nowrap}
+.statbar .sb-s.ng{color:var(--ng)}
+.statbar .sb-item.ok .sb-v{color:var(--ok)}
+.statbar .sb-item.warn .sb-v{color:var(--warn)}
+.statbar .sb-div{width:1px;height:48px;background:var(--border);margin-right:28px;flex:0 0 auto}
+.statbar .sb-right{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.statbar .sb-right .st{height:28px;font-size:13px;padding:0 12px}
+.alertbar{
+  display:flex;align-items:center;gap:10px;min-height:40px;padding:0 16px;
+  border-radius:10px;font-size:14px;border:1px solid transparent;flex:0 0 auto;
+}
+.alertbar.ng{background:var(--ngdim);border-color:rgba(239,68,68,.4);color:var(--ng)}
+.alertbar b{font-weight:700;white-space:nowrap}
+.alertbar .sp{flex:1}
+.alertbar button{color:inherit;text-decoration:underline;font-size:13px;white-space:nowrap}
+.main-cols{display:flex;gap:12px;flex:1;min-height:0;min-width:0}
+.main-side{width:412px;flex:0 0 auto;display:flex;flex-direction:column;gap:12px;min-height:0}
+
+/* 工位表：4 列、两行信息、行高放大 */
+.station-tbl{font-size:15.5px;width:100%}
+.station-tbl th{height:44px;padding:0 16px;font-size:13px;vertical-align:middle}
+.station-tbl td{height:54px;padding:0 16px;white-space:nowrap;vertical-align:middle}
+.st-main{display:flex;align-items:baseline;gap:9px}
+.st-main b{font-size:16.5px}
+.st-main span{font-size:15.5px;font-weight:600}
+.st-sub{font-size:13px;color:var(--muted);margin-top:3px}
+/* 异常行只留左侧 3px 色条：状态胶囊已经带色，整行染色会让表看起来脏 */
+.station-tbl tr.ng td:first-child{box-shadow:inset 3px 0 0 var(--ng)}
+.station-tbl tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.station-tbl tr.ng:hover td,.station-tbl tr.warn:hover td{background:var(--rowhover)}
+.station-tbl td .st{height:27px;font-size:13px;padding:0 10px}
+.station-tbl .num{font-size:16px;font-weight:600}
+
+/* 设备页表格：6 行，行高与主界面工位表对齐（不再是 45px 的紧凑行） */
+.devtbl td{height:52px;padding:0 14px;vertical-align:middle}
+.devtbl th{height:42px;padding:0 14px}
+.devtbl .tiny{font-size:13px}
+.devtbl td b{font-size:15px}
+
+/* 数据查询结果表：6 列，时间单行，行高与主界面一致 */
+.rec-tbl td{height:54px;padding:0 14px;white-space:nowrap;vertical-align:middle}
+.rec-tbl th{height:42px;padding:0 14px}
+.rec-tbl td.mono{font-size:13.5px}
+.rec-tbl .tiny{font-size:13px}
+
+/* 读写器：6 个方块，代替 48 根天线细条 */
+.devgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 16px}
+.devbox{border:1px solid var(--border);border-radius:11px;padding:10px 13px;background:var(--input)}
+.devbox.ng{border-color:rgba(239,68,68,.55);background:var(--ngdim)}
+.db-h{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
+.db-h .st{padding:2px}
+.db-ant{margin-left:auto;font-size:12px;color:var(--muted);font-weight:600}
+.devbox.ng .db-ant{color:var(--ng);font-weight:700}
+.db-ip{font-size:12px;color:var(--muted);margin-top:3px}
+
+/* 最近读取：4 列、行高放大 */
+.flowlist{flex:1;min-height:0;overflow:hidden}
+.fl{display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;font-size:14.5px;border-bottom:1px solid var(--sepline)}
+.fl:last-child{border-bottom:none}
+.fl .ft{color:var(--muted);font-size:13px;width:62px;flex:0 0 auto}
+.fl .fcar{font-weight:600;width:64px;flex:0 0 auto}
+.fl .fst{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl .st{height:24px;font-size:12px;padding:0 9px;flex:0 0 auto}
+.fl.ng{background:var(--ngdim)}
+.main-side .card-h{padding:9px var(--card-pad);margin:0}
+.main-side .card-f{padding:8px var(--card-pad);font-size:12.5px}
+
+.empty-cover{
+  position:absolute;left:18px;right:18px;top:66px;bottom:36px;
+  background:var(--bg);z-index:8;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+}
+/* 设置弹窗里的分段控件 */
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--btnradius);overflow:hidden;flex:0 0 auto}
+.seg span{height:34px;display:flex;align-items:center;padding:0 15px;font-size:13px;color:var(--muted);background:var(--input);cursor:pointer}
+.seg span + span{border-left:1px solid var(--border)}
+.seg span.on{background:var(--primarydim);color:var(--primary);font-weight:700}
+
+/* —— 全局字号 / 控件放大（现场反馈偏小，统一上调一档） —— */
+.card-h b{font-size:15.5px}
+.card-h .sub{font-size:12.5px}
+.tbl{font-size:15px}
+.tbl th{font-size:13px}
+.tbl td{padding-top:9px;padding-bottom:9px}
+.tbl .mono{font-size:13.5px}
+.btn{height:40px;padding:0 18px;font-size:14.5px}
+.btn.sm{height:32px;padding:0 13px;font-size:13.5px}
+.formrow{gap:12px;margin-bottom:14px}
+.formrow > label{width:104px;font-size:14px}
+.tin{height:40px;padding:0 13px;font-size:14.5px}
+.tiny{font-size:13px}
+.dlg-title{height:46px;font-size:15.5px;padding:0 14px 0 17px}
+.dlg-title .ic{width:24px;height:24px;font-size:13px}
+.dlg-title .sub{font-size:12.5px}
+.dlg-title .winbtns i{width:30px;height:26px;font-size:13px}
+.dlg-body{padding:20px 24px 16px}
+.dlg-foot{padding:14px 24px}
+.footnote{font-size:12.5px}
+.station-tbl td{height:54px;padding:0 16px}
+
+.srv-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.srv-grid > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.srv-grid span{font-size:11.5px;color:var(--muted)}
+.srv-grid b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.about-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.about-mark{
+  width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:26px;
+  background:var(--badgegrad);color:#fff;flex:0 0 auto;
+}
+.about-name{font-size:18px;font-weight:700}
+.about-ver{font-size:12.5px;color:var(--muted);margin-top:3px}
+
+@media (max-width:1360px){.app-status{display:none}}
+
+</style>
+</head>
+<body>
+<div class="studio">
+
+  <!-- ======================== 顶栏 ======================== -->
+  <header class="tb">
+    <div class="tb-brand">
+      <div class="tb-logo">◆</div>
+      <div class="tb-name">RFID 产线数据采集上位机</div>
+      <div class="tb-sub">UI 设计稿</div>
+    </div>
+    <div class="tb-sep"></div>
+
+    <div class="tb-group" id="viewbtns">
+      <button data-view="stage" class="on">舞台</button>
+      <button data-view="overview">总览</button>
+      <button data-view="flow">跳转图</button>
+      <button data-view="spec">规范</button>
+    </div>
+
+    <div class="tb-sp"></div>
+    <span class="tb-badge" title="已选定方案：E 暗夜霓虹 · 图标窄栏">方案 E · 暗夜霓虹（顶栏导航版）</span>
+    <button class="tb-mini" id="stackBtn" title="切换目标技术栈（规范视图的落地映射以此为主）">WinForms</button>
+    <button class="tb-mini" id="schemeBtn" title="切换深色 / 浅色">🌙 深色</button>
+    <button class="tb-mini on" id="motionBtn" title="开启动效 / 关闭动效">动效 开</button>
+    <button class="tb-mini" id="printBtn" title="打印为 PDF">导出 PDF</button>
+  </header>
+
+  <!-- ======================== 左栏：页面树 ======================== -->
+  <aside class="sb">
+    <div class="sb-head">
+      <input class="sb-search" id="navSearch" placeholder="搜索页面 / 弹窗…">
+    </div>
+    <nav class="sb-list" id="navList"><!-- JS 从 data-page 自动生成 --></nav>
+  </aside>
+
+  <!-- ======================== 舞台 ======================== -->
+  <main class="stagewrap">
+    <div class="stagebar">
+      <div class="crumb"><span id="crumbGroup">—</span><span class="dim">/</span><b id="crumbPage">—</b></div>
+      <div class="statebtns" id="statebtns"></div>
+      <div class="sp"></div>
+      <div class="zoombox">
+        <button id="zoomOut" title="缩小">−</button>
+        <span id="zoomVal">100%</span>
+        <button id="zoomIn" title="放大">+</button>
+        <button id="zoomFit" title="适应窗口" style="width:auto;padding:0 7px;font-size:11px">适应</button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <!-- ==================================================================
+           页面 1：运行总览 —— 唯一常驻页，一屏看全部
+           ================================================================== -->
+      <section class="page" data-page="main" data-title="运行总览" data-group="监控"
+               data-w="1440" data-h="900" data-states="empty,error"
+               data-galaxy="Cards,Notifications,Toggle-switches"
+               data-desc="操作员常驻页：系统在不在跑、9 个工位各自读到没有、刚读到什么。"
+               data-points="9 个工位按真实工位号排，30 秒无读取标空闲、5 分钟标停滞|6 台读写器 × 8 天线健康条，断线整行标红|MES 连接与待重发单独一张卡，旧版最大的痛点|无循环动效：没有流光、没有脉冲，只看数据">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav active" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          
+            <main class="app-main mainv2">
+
+              <!-- 全断线：一条细横幅说明，内容区照常显示（不遮挡整屏） -->
+              <div class="state-block" data-for="error" data-display="block">
+                <div class="alertbar ng">
+                  <span>⚠</span>
+                  <b>6 台设备全部断线</b>
+                  <span>后台每 5 秒自动重连，已存数据不丢；下方为最后一次有效数据</span>
+                  <span class="sp"></span>
+                  <button data-go="diagnostics">通讯诊断</button>
+                </div>
+              </div>
+
+              <!-- 一条仪表条代替三张 KPI 卡：产量 / 上报 / 在线 -->
+              <div class="statbar">
+                <div class="sb-item">
+                  <span class="sb-l">今日读取</span>
+                  <b class="sb-v">12,483</b>
+                  <span class="sb-s">最近 1 分钟 86 条</span>
+                </div>
+                <i class="sb-div"></i>
+                <div class="sb-item ok">
+                  <span class="sb-l">MES 上报成功率</span>
+                  <b class="sb-v">98.7<span class="u">%</span></b>
+                  <span class="sb-s">待重发 3 条 · 最近回包 10:33:31</span>
+                </div>
+                <i class="sb-div"></i>
+                <div class="sb-item warn">
+                  <span class="sb-l">在线设备</span>
+                  <b class="sb-v">5<span class="u">/6</span></b>
+                  <span class="sb-s ng">设备三断线 · 自动重连中</span>
+                </div>
+                <span class="sp"></span>
+                <div class="sb-right">
+                  <span class="st ok"><i class="dot"></i>采集中</span>
+                  <span class="tiny muted">08:00 起算 · 30 秒刷新</span>
+                </div>
+              </div>
+
+              <div class="main-cols">
+                <!-- 左：9 个工位，一列看全 -->
+                <div class="card pad0 col" style="flex:1;min-width:0">
+                  <div class="card-h band">
+                    <span class="ci">⊞</span><b>工位实时状态</b>
+                    <span class="sub">30 秒无读取=空闲 · 5 分钟=停滞 · 30 分钟=超时</span>
+                    <span class="sp"></span>
+                    <span class="tiny muted">9 个工位 · 48 个读取点循环覆盖</span>
+                  </div>
+                  <table class="tbl station-tbl">
+                    <thead>
+                      <tr>
+                        <th>工位</th>
+                        <th class="num" style="width:110px">今日读取</th>
+                        <th style="width:190px">最近一次读取</th>
+                        <th style="width:110px">状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0003</b><span>装配</span></div>
+                        <div class="st-sub">6 个读取点</div>
+                      </td>
+                      <td class="num">1,565</td>
+                      <td><div class="mono">10:33:30</div><div class="st-sub">X1362</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0004</b><span>预装</span></div>
+                        <div class="st-sub">6 个读取点</div>
+                      </td>
+                      <td class="num">1,523</td>
+                      <td><div class="mono">10:33:27</div><div class="st-sub">X1375</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    <tr class="warn">
+                      <td>
+                        <div class="st-main"><b class="mono">0005</b><span>焊接</span></div>
+                        <div class="st-sub">6 个读取点</div>
+                      </td>
+                      <td class="num">1,487</td>
+                      <td><div class="mono">10:21:02</div><div class="st-sub">X1358</div></td>
+                      <td><span class="st warn"><i class="dot"></i>停滞</span></td>
+                    </tr>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0006</b><span>检测</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,431</td>
+                      <td><div class="mono">10:33:24</div><div class="st-sub">X1361</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0007</b><span>清洗</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,392</td>
+                      <td><div class="mono">10:33:15</div><div class="st-sub">X1364</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    <tr class="idle">
+                      <td>
+                        <div class="st-main"><b class="mono">0009</b><span>老化</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,348</td>
+                      <td><div class="mono">10:32:58</div><div class="st-sub">X1367</div></td>
+                      <td><span class="st idle">空闲</span></td>
+                    </tr>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0010</b><span>复检</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,304</td>
+                      <td><div class="mono">10:33:18</div><div class="st-sub">X1370</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    <tr class="ng">
+                      <td>
+                        <div class="st-main"><b class="mono">0011</b><span>包装</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,251</td>
+                      <td><div class="mono">10:02:12</div><div class="st-sub">X1352</div></td>
+                      <td><span class="st warn"><i class="dot"></i>超时</span></td>
+                    </tr>
+                    <tr class="">
+                      <td>
+                        <div class="st-main"><b class="mono">0012</b><span>下线</span></div>
+                        <div class="st-sub">5 个读取点</div>
+                      </td>
+                      <td class="num">1,182</td>
+                      <td><div class="mono">10:33:27</div><div class="st-sub">X1371</div></td>
+                      <td><span class="st ok"><i class="dot"></i>在读</span></td>
+                    </tr>
+                    </tbody>
+                  </table>
+                  <div class="card-f">
+                    <span>在读 6 · 空闲 1 · 停滞 1 · 断线 1</span>
+                    <span class="sp"></span>
+                    <button style="color:var(--primary);font-size:13px" data-go="stations">工位映射</button>
+                  </div>
+                </div>
+
+                <!-- 右：6 台读写器（方块）+ 刚读到什么 -->
+                <div class="main-side">
+                  <div class="card pad0 col" style="flex:0 0 auto">
+                    <div class="card-h band">
+                      <span class="ci">▤</span><b>读写器</b>
+                      <span class="sp"></span>
+                      <span class="st warn">5/6 在线</span>
+                    </div>
+                    <div class="devgrid">
+                        <div class="devbox">
+                          <div class="db-h"><span class="st ok"><i class="dot"></i></span><b>设备一</b><span class="db-ant">8/8</span></div>
+                          <div class="db-ip mono">10.63.11.254</div>
+                        </div>
+                        <div class="devbox">
+                          <div class="db-h"><span class="st ok"><i class="dot"></i></span><b>设备二</b><span class="db-ant">8/8</span></div>
+                          <div class="db-ip mono">10.63.11.250</div>
+                        </div>
+                        <div class="devbox ng">
+                          <div class="db-h"><span class="st ng"><i class="dot"></i></span><b>设备三</b><span class="db-ant">断线</span></div>
+                          <div class="db-ip mono">10.63.11.249</div>
+                        </div>
+                        <div class="devbox">
+                          <div class="db-h"><span class="st ok"><i class="dot"></i></span><b>设备四</b><span class="db-ant">8/8</span></div>
+                          <div class="db-ip mono">10.63.11.253</div>
+                        </div>
+                        <div class="devbox">
+                          <div class="db-h"><span class="st ok"><i class="dot"></i></span><b>设备五</b><span class="db-ant">8/8</span></div>
+                          <div class="db-ip mono">192.168.0.174</div>
+                        </div>
+                        <div class="devbox">
+                          <div class="db-h"><span class="st ok"><i class="dot"></i></span><b>设备六</b><span class="db-ant">8/8</span></div>
+                          <div class="db-ip mono">192.168.0.173</div>
+                        </div>
+                    </div>
+                  </div>
+
+                  <div class="card pad0 col" style="flex:1;min-height:0">
+                    <div class="card-h band">
+                      <span class="ci">≡</span><b>最近读取</b>
+                      <span class="sp"></span>
+                      <button style="color:var(--primary);font-size:13px" data-go="records">查询全部</button>
+                    </div>
+                    <div class="flowlist">
+                      <div class="fl">
+                        <span class="ft mono">10:33:30</span>
+                        <span class="fcar mono">X1362</span>
+                        <span class="fst">0003 装配</span>
+                        <span class="sp"></span>
+                        <span class="st ok">REC</span>
+                      </div>
+                      <div class="fl">
+                        <span class="ft mono">10:33:27</span>
+                        <span class="fcar mono">X1375</span>
+                        <span class="fst">0004 预装</span>
+                        <span class="sp"></span>
+                        <span class="st ok">REC</span>
+                      </div>
+                      <div class="fl">
+                        <span class="ft mono">10:33:27</span>
+                        <span class="fcar mono">X1371</span>
+                        <span class="fst">0012 下线</span>
+                        <span class="sp"></span>
+                        <span class="st ok">REC</span>
+                      </div>
+                      <div class="fl">
+                        <span class="ft mono">10:33:24</span>
+                        <span class="fcar mono">X1361</span>
+                        <span class="fst">0006 检测</span>
+                        <span class="sp"></span>
+                        <span class="st ok">REC</span>
+                      </div>
+                      <div class="fl">
+                        <span class="ft mono">10:33:18</span>
+                        <span class="fcar mono">X1370</span>
+                        <span class="fst">0010 复检</span>
+                        <span class="sp"></span>
+                        <span class="st ok">REC</span>
+                      </div>
+                      <div class="fl ng">
+                        <span class="ft mono">10:33:12</span>
+                        <span class="fcar mono">X1373</span>
+                        <span class="fst">0007 清洗</span>
+                        <span class="sp"></span>
+                        <span class="st ng">ERR</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 空态：无设备时覆盖内容区，避免空表 + 空数字 -->
+              <div class="state-block empty-cover" data-for="empty" data-display="flex">
+                <div style="font-size:38px;opacity:.35">◈</div>
+                <div style="font-size:19px;font-weight:600">还没有配置读写器</div>
+                <div class="tiny muted">添加后自动开始采集</div>
+                <button class="btn primary sm" data-go="devices">去添加</button>
+              </div>
+
+            </main>
+          <footer class="app-foot">
+            <span>运行中 · 6h 24m</span>
+            <span class="sp"></span>
+            <span class="mono">队列 3</span>
+            <span class="mono">v0.0.2</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           页面 2：设备与通讯 —— 增删读写器、配 IP/端口/天线
+           ================================================================== -->
+      <section class="page" data-page="devices" data-title="设备与通讯" data-group="配置"
+               data-w="1440" data-h="900" data-states="empty"
+               data-galaxy="Forms,Toggle-switches,Tooltips,Notifications"
+               data-desc="读写器清单：看连接状态、增删设备、进详情配天线。"
+               data-points="列表只留 4 列，天线配置进详情弹窗不挤列表|地址与端口合并成一项|参数默认值够用，折叠不占首屏">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav active" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+
+            <div class="card pad0 col" style="flex:0 0 auto">
+              <div class="card-h band">
+                <span class="ci">▤</span><b>读写器</b>
+                <span class="sub">6 台 · 5 在线</span>
+                <span class="sp"></span>
+                <button class="btn ghost sm">全部重连</button>
+              </div>
+              <div style="overflow:auto">
+                <table class="tbl devtbl">
+                  <thead>
+                    <tr>
+                      <th style="width:34px"></th>
+                      <th>名称</th>
+                      <th>地址</th>
+                      <th style="width:90px">状态</th>
+                      <th style="width:70px"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span class="st ok"><i class="dot"></i></span></td>
+                      <td><b>设备一</b><div class="tiny muted">装配段</div></td>
+                      <td class="mono">10.63.11.254 : 4001</td>
+                      <td><span class="st ok">已连接</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                    <tr>
+                      <td><span class="st ok"><i class="dot"></i></span></td>
+                      <td><b>设备二</b><div class="tiny muted">预装段</div></td>
+                      <td class="mono">10.63.11.250 : 4001</td>
+                      <td><span class="st ok">已连接</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                    <tr style="background:var(--ngdim)">
+                      <td><span class="st ng"><i class="dot"></i></span></td>
+                      <td><b style="color:var(--ng)">设备三</b><div class="tiny muted">焊接段</div></td>
+                      <td class="mono">10.63.11.249 : 4001</td>
+                      <td><span class="st ng">断线重连中</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                    <tr>
+                      <td><span class="st ok"><i class="dot"></i></span></td>
+                      <td><b>设备四</b><div class="tiny muted">检测段</div></td>
+                      <td class="mono">10.63.11.253 : 4001</td>
+                      <td><span class="st ok">已连接</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                    <tr>
+                      <td><span class="st ok"><i class="dot"></i></span></td>
+                      <td><b>设备五</b><div class="tiny muted">老化段 · 跨网段</div></td>
+                      <td class="mono">192.168.0.174 : 4001</td>
+                      <td><span class="st ok">已连接</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                    <tr>
+                      <td><span class="st ok"><i class="dot"></i></span></td>
+                      <td><b>设备六</b><div class="tiny muted">包装段 · 跨网段</div></td>
+                      <td class="mono">192.168.0.173 : 4001</td>
+                      <td><span class="st ok">已连接</span></td>
+                      <td><button class="btn ghost sm rowmore" data-open="dlg-device-detail">详情</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 通讯参数（折叠区，低频） -->
+            <div class="card fold" style="flex:0 0 auto">
+              <div class="f-h"><span>⌄</span>通讯参数<span class="sp"></span><span class="tiny muted">默认值够用，不用改</span></div>
+              <div class="f-b">
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0 22px">
+                  <div class="formrow"><label>连接超时</label><div class="tin mono">3000 ms</div></div>
+                  <div class="formrow"><label>读超时</label><div class="tin mono">500 ms</div></div>
+                  <div class="formrow"><label>轮询间隔</label><div class="tin mono">200 ms</div></div>
+                  <div class="formrow"><label>校验算法</label><div class="tin sel mono">None · 待确认</div></div>
+                  <div class="formrow"><label>去重窗口</label><div class="tin mono">120 s</div></div>
+                  <div class="formrow"><label>重发间隔</label><div class="tin mono">30 s</div></div>
+                  <div class="formrow"><label>重发次数</label><div class="tin mono">2</div></div>
+                  <div class="formrow"><label>队列上限</label><div class="tin mono">10000</div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="state-block" data-for="empty" data-display="flex"
+                 style="flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+              <div style="font-size:38px;opacity:.35">▤</div>
+              <div style="font-size:19px;font-weight:600">还没有读写器</div>
+              <div class="tiny muted">添加后自动尝试连接</div>
+              <button class="btn primary sm" data-open="dlg-add-device">添加</button>
+            </div>
+
+          </main>
+          <footer class="app-foot">
+            <span>改完点「保存」生效</span>
+            <span class="sp"></span>
+            <span class="mono">appsettings.json</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           页面 3：工位映射 —— 天线 ↔ 工位 对照
+           ================================================================== -->
+      <section class="page" data-page="stations" data-title="工位映射" data-group="配置"
+               data-w="1440" data-h="900" data-states="empty"
+               data-galaxy="Forms,Tooltips"
+               data-desc="天线到工位的对照表。工位号不连续也能配，一个工位可对应多个天线。"
+               data-points="工位号显式列出，不按 1~N 推算|未映射的天线标黄提醒，避免漏配|批量填充按段一次搞定">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+            <div class="card" style="padding:10px 14px;flex:0 0 auto">
+              <div class="row" style="gap:10px">
+                <span class="tiny muted">已映射 <b style="color:var(--fg)">48</b> / 48</span>
+                <span class="st ok"><i class="dot"></i>全部启用</span>
+                <span class="sp"></span>
+                <span class="tiny muted">工位号可以不连续</span>
+              </div>
+            </div>
+
+            <div class="card pad0 col" style="flex:1;min-height:0">
+              <div class="card-h band">
+                <span class="ci">⊞</span><b>映射表</b>
+                <span class="sub">按设备分组</span>
+                <span class="sp"></span>
+                <button class="btn ghost sm">校验</button>
+              </div>
+              <div style="flex:1;min-height:0;overflow:auto">
+                <table class="tbl">
+                  <thead>
+                    <tr>
+                      <th style="width:56px">天线</th>
+                      <th style="width:100px">工位号</th>
+                      <th>工位名称</th>
+                      <th style="width:70px">启用</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="grp"><td colspan="4"><b>设备一</b> <span class="muted tiny">8/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0005</td><td>焊接</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0006</td><td>检测</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0007</td><td>清洗</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0009</td><td>老化</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">6</td><td class="mono">0010</td><td>复检</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">7</td><td class="mono">0011</td><td>包装</td><td><span class="switch on"></span></td></tr>
+                    <tr class="grp"><td colspan="4"><b>设备二</b> <span class="muted tiny">8/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0012</td><td>下线</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0005</td><td>焊接</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0006</td><td>检测</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0007</td><td>清洗</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">6</td><td class="mono">0009</td><td>老化</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">7</td><td class="mono">0010</td><td>复检</td><td><span class="switch on"></span></td></tr>
+                    <tr class="grp"><td colspan="4"><b>设备三</b> <span class="muted tiny">8/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0009</td><td>老化</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0010</td><td>复检</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0011</td><td>包装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0012</td><td>下线</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">6</td><td class="mono">0005</td><td>焊接</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">7</td><td class="mono">0006</td><td>检测</td><td><span class="switch on"></span></td></tr>
+                    <tr class="grp"><td colspan="4"><b>设备四</b> <span class="muted tiny">8/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0011</td><td>包装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0012</td><td>下线</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0005</td><td>焊接</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0006</td><td>检测</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">6</td><td class="mono">0007</td><td>清洗</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">7</td><td class="mono">0009</td><td>老化</td><td><span class="switch on"></span></td></tr>
+                    <tr class="grp"><td colspan="4"><b>设备五</b> <span class="tiny" style="color:var(--warn)">6/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0010</td><td>复检</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0011</td><td>包装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0012</td><td>下线</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0005</td><td>焊接</td><td><span class="switch on"></span></td></tr>
+                    <tr style="background:var(--warndim)">
+                      <td class="num">6</td>
+                      <td colspan="2" class="tiny" style="color:var(--warn)">未映射</td>
+                      <td><span class="switch"></span></td>
+                    </tr>
+                    <tr style="background:var(--warndim)">
+                      <td class="num">7</td>
+                      <td colspan="2" class="tiny" style="color:var(--warn)">未映射</td>
+                      <td><span class="switch"></span></td>
+                    </tr>
+                    <tr class="grp"><td colspan="4"><b>设备六</b> <span class="muted tiny">8/8</span></td></tr>
+                    <tr><td class="num">0</td><td class="mono">0006</td><td>检测</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">1</td><td class="mono">0007</td><td>清洗</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">2</td><td class="mono">0009</td><td>老化</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">3</td><td class="mono">0010</td><td>复检</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">4</td><td class="mono">0011</td><td>包装</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">5</td><td class="mono">0012</td><td>下线</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">6</td><td class="mono">0003</td><td>装配</td><td><span class="switch on"></span></td></tr>
+                    <tr><td class="num">7</td><td class="mono">0004</td><td>预装</td><td><span class="switch on"></span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="state-block" data-for="empty" data-display="flex"
+                 style="flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+              <div style="font-size:38px;opacity:.35">⊞</div>
+              <div style="font-size:19px;font-weight:600">还没有映射</div>
+              <div class="tiny muted">先添加读写器</div>
+              <button class="btn primary sm" data-open="dlg-add-station">添加</button>
+            </div>
+          </main>
+          <footer class="app-foot">
+            <span>9 个工位 · 48 个天线</span>
+            <span class="sp"></span>
+            <span class="mono">0003-0007 / 0009-0012</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           页面 4：数据查询
+           ================================================================== -->
+      <section class="page" data-page="records" data-title="数据查询" data-group="数据"
+               data-w="1440" data-h="900" data-states="empty,loading"
+               data-galaxy="Cards,Forms,Notifications"
+               data-desc="按载体、工位、时间、结果查历史读取记录，可导出。"
+               data-points="筛选一行放完，只有「查询」是主操作|结果用胶囊不用整行底色|超 5000 条提示缩小范围">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav active" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+            <div class="card" style="padding:11px 14px;flex:0 0 auto">
+              <div class="row" style="gap:9px;flex-wrap:wrap">
+                <div class="tin" style="width:150px"><span class="ph">载体号，如 1351</span></div>
+                <div class="tin sel" style="width:132px">全部工位</div>
+                <div class="tin" style="width:196px">2026-11-30 ~ 11-30</div>
+                <div class="tin sel" style="width:110px">全部结果</div>
+                <span class="sp"></span>
+                <button class="btn primary sm">查询</button>
+                <button class="btn ghost sm">重置</button>
+              </div>
+            </div>
+
+            <div class="state-block sb-fill" data-for="default" data-display="flex">
+              <div class="kpis">
+                <div class="kpi"><div class="k-l">命中记录</div><div class="k-v">1,284</div></div>
+                <div class="kpi ok"><div class="k-l">REC</div><div class="k-v">1,267</div></div>
+                <div class="kpi ng"><div class="k-l">ERR</div><div class="k-v">17</div></div>
+                <div class="kpi"><div class="k-l">涉及载体</div><div class="k-v">63</div></div>
+              </div>
+
+              <div class="card pad0 col" style="flex:1;min-height:0">
+                <div class="card-h band">
+                  <span class="ci">▦</span><b>查询结果</b>
+                  <span class="sub">按时间倒序 · 第 1/26 页</span>
+                  <span class="sp"></span>
+                  <button class="btn ghost sm" data-open="dlg-export">导出这 1,284 条</button>
+                </div>
+                <div style="flex:1;min-height:0;overflow:auto">
+                  <table class="tbl rec-tbl">
+                    <thead><tr><th style="width:180px">时间</th><th style="width:120px">载体</th><th style="width:170px">工位</th><th style="width:190px">来源</th><th style="width:80px">重发</th><th style="width:90px">结果</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">2026-11-30 10:32:41</td><td class="mono">X1351</td><td>0003 装配</td><td class="mono tiny">设备一/天线0</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:32:41</td><td class="mono">X1365</td><td>0004 预装</td><td class="mono tiny">设备一/天线1</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:32:42</td><td class="mono">X1357</td><td>0005 焊接</td><td class="mono tiny">设备一/天线2</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:32:44</td><td class="mono">X1351</td><td>0012 下线</td><td class="mono tiny">设备四/天线2</td><td class="num">1</td><td><span class="st ng">ERR</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:32:58</td><td class="mono">X1374</td><td>0012 下线</td><td class="mono tiny">设备五/天线3</td><td class="num">1</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:33:00</td><td class="mono">X1367</td><td>0009 老化</td><td class="mono tiny">设备五/天线0</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:33:12</td><td class="mono">X1352</td><td>0011 包装</td><td class="mono tiny">设备三/天线0</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                      <tr><td class="mono">2026-11-30 10:33:15</td><td class="mono">X1360</td><td>0006 检测</td><td class="mono tiny">设备二/天线4</td><td class="num muted">0</td><td><span class="st ok">REC</span></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="card-f">
+                  <span class="tiny muted">共 1,284 条 · 每页 50 条</span>
+                  <span class="sp"></span>
+                  <button class="btn ghost sm">‹ 上一页</button>
+                  <span class="mono tiny">1 / 26</span>
+                  <button class="btn ghost sm">下一页 ›</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="state-block" data-for="empty" data-display="flex"
+                 style="flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+              <div style="font-size:38px;opacity:.35">▦</div>
+              <div style="font-size:19px;font-weight:600">没有符合条件的记录</div>
+              <div class="tiny muted">放宽时间范围，或清空载体号再查</div>
+              <button class="btn ghost sm">重置筛选</button>
+            </div>
+
+            <div class="state-block" data-for="loading" data-display="flex"
+                 style="flex:1;align-items:center;justify-content:center;gap:10px">
+              <span class="st info"><i class="dot"></i>查询中…</span>
+              <span class="tiny muted">正在从 1,284,392 条记录中筛选</span>
+            </div>
+          </main>
+          <footer class="app-foot">
+            <span>数据源：本地 SQLite · 保留 90 天</span>
+            <span class="sp"></span>
+            <span class="mono">1,284,392 条</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           页面 5：日志查看
+           ================================================================== -->
+      <section class="page" data-page="logs" data-title="日志查看" data-group="数据"
+               data-w="1440" data-h="900" data-states="empty"
+               data-galaxy="Forms,Notifications"
+               data-desc="运行日志与错误日志合并展示，按级别过滤，可打开目录。"
+               data-points="运行/错误同源合并，用级别筛选而不是两个页面|实时追加时只在贴底状态自动滚|UTF-8 统一，不再 GBK 乱码">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav active" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+            <div class="card" style="padding:11px 14px;flex:0 0 auto">
+              <div class="row" style="gap:9px;flex-wrap:wrap">
+                <div class="tin sel" style="width:132px">全部级别</div>
+                <div class="tin sel" style="width:150px">2026-11-30</div>
+                <div class="tin" style="width:200px"><span class="ph">关键词，如 设备三</span></div>
+                <span class="sp"></span>
+                <span class="tiny muted">自动滚动</span>
+                <span class="switch on"></span>
+                <button class="btn ghost sm" data-open="dlg-confirm-clear">清空日志</button>
+              </div>
+            </div>
+
+            <div class="card pad0 col" style="flex:1;min-height:0">
+              <div class="card-h band">
+                <span class="ci">≡</span><b>2026-11-30</b>
+                <span class="sub">1,842 行</span>
+                <span class="sp"></span>
+                <span class="st info">INFO 1,796</span>
+                <span class="st warn">WARN 41</span>
+                <span class="st ng">ERROR 5</span>
+              </div>
+              <div class="log-body" style="flex:1;min-height:0;overflow:auto;font-size:12.5px">
+                <div><span class="t">10:32:41</span><span class="ok">[INFO ]</span> 上传数据 @X1351&0003:OK</div>
+                <div><span class="t">10:32:41</span><span class="ok">[INFO ]</span> 服务器回复数据 REC@X1351&0003:OK</div>
+                <div><span class="t">10:32:41</span><span class="ok">[INFO ]</span> 上传数据 @X1365&0004:OK</div>
+                <div><span class="t">10:32:41</span><span class="ok">[INFO ]</span> 服务器回复数据 REC@X1365&0004:OK</div>
+                <div><span class="t">10:32:42</span><span class="ok">[INFO ]</span> 上传数据 @X1357&0005:OK</div>
+                <div><span class="t">10:32:44</span><span class="warn">[WARN ]</span> 设备三 通讯中断，后台将持续自动重连…</div>
+                <div><span class="t">10:32:44</span><span class="ng">[ERROR]</span> 设备三 连接失败：连接超时（3000ms）</div>
+                <div><span class="t">10:32:44</span><span class="ok">[INFO ]</span> 上传数据 @X1351&0012:OK</div>
+                <div><span class="t">10:32:44</span><span class="ng">[ERROR]</span> 服务器回复数据 ERR@X1351&0012:OK</div>
+                <div><span class="t">10:32:49</span><span class="ok">[INFO ]</span> 上传数据 @X1375&0011:OK</div>
+                <div><span class="t">10:32:49</span><span class="warn">[WARN ]</span> 设备三 重连失败（第 2 次），5 秒后重试</div>
+                <div><span class="t">10:32:51</span><span class="ok">[INFO ]</span> 上传数据 @X1373&0004:OK</div>
+                <div><span class="t">10:32:56</span><span class="ok">[INFO ]</span> 上传数据 @X1374&0012:OK</div>
+                <div><span class="t">10:32:58</span><span class="ok">[INFO ]</span> 上传数据 @X1374&0012_1:OK（重发）</div>
+                <div><span class="t">10:33:00</span><span class="ok">[INFO ]</span> 设备三 已连接 10.63.11.249:4001</div>
+                <div><span class="t">10:33:00</span><span class="ok">[INFO ]</span> 上传数据 @X1367&0009:OK</div>
+                <div><span class="t">10:33:12</span><span class="ok">[INFO ]</span> 上传数据 @X1352&0011:OK</div>
+                <div><span class="t">10:33:15</span><span class="ok">[INFO ]</span> 上传数据 @X1360&0006:OK</div>
+              </div>
+            </div>
+
+            <div class="state-block" data-for="empty" data-display="flex"
+                 style="flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+              <div style="font-size:38px;opacity:.35">≡</div>
+              <div style="font-size:19px;font-weight:600">这一天还没有日志</div>
+              <div class="tiny muted">换个日期，或清空关键词</div>
+            </div>
+          </main>
+          <footer class="app-foot">
+            <span>data/logs/2026-11-30RunLog.txt</span>
+            <span class="sp"></span>
+            <span class="mono">UTF-8 · 保留 90 天</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           页面 6：通讯诊断
+           ================================================================== -->
+      <section class="page" data-page="diagnostics" data-title="通讯诊断" data-group="诊断"
+               data-w="1440" data-h="900" data-states="empty"
+               data-galaxy="Forms,Toggle-switches,Tooltips"
+               data-desc="抓原始报文看收发细节，现场排障用。旧版最大的坑就在这里。"
+               data-points="十六进制与可读文本并排，不用心算|收发分开计数，一眼看出谁不回|高频刷新用节流，不卡界面">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+            <div class="kpis">
+              <div class="kpi"><div class="k-l">发送帧</div><div class="k-v">18,402</div></div>
+              <div class="kpi"><div class="k-l">接收帧</div><div class="k-v">18,397</div></div>
+              <div class="kpi warn"><div class="k-l">校验失败</div><div class="k-v">5</div></div>
+              <div class="kpi"><div class="k-l">平均往返</div><div class="k-v">12<span style="font-size:19px">ms</span></div></div>
+            </div>
+
+            <div class="card" style="padding:10px 14px;flex:0 0 auto">
+              <div class="row" style="gap:10px;flex-wrap:wrap">
+                <div class="tin sel" style="width:150px">设备一</div>
+                <div class="tin sel" style="width:110px">全部天线</div>
+                <div class="tin sel" style="width:132px">全部方向</div>
+                <span class="sp"></span>
+                <span class="tiny muted">只显示异常</span>
+                <span class="switch"></span>
+                <span class="tiny muted">十六进制</span>
+                <span class="switch on"></span>
+              </div>
+            </div>
+
+            <div class="card pad0 col" style="flex:1;min-height:0">
+              <div class="card-h band">
+                <span class="ci">⌁</span><b>报文流</b>
+                <span class="sub">实时 · 最多保留 5,000 条</span>
+                <span class="sp"></span>
+                <span class="st info"><i class="dot"></i>抓包中</span>
+              </div>
+              <div class="log-body" style="flex:1;min-height:0;overflow:auto;font-size:13.5px">
+                <div><span class="t">10:33:20.114</span><span class="ok">→ R1</span> A0 04 01 74 10　<span class="muted">心跳</span></div>
+                <div><span class="t">10:33:20.126</span><span class="ok">← R1</span> A0 04 01 74 10　<span class="muted">心跳应答 · 12ms</span></div>
+                <div><span class="t">10:33:20.340</span><span class="ok">→ R1</span> A0 0A 01 8B 01 00 00 00 00 00 00　<span class="muted">选天线 1</span></div>
+                <div><span class="t">10:33:20.352</span><span class="ok">← R1</span> A0 0A 01 8B 01 00 4D 00 00 00 02　<span class="muted">2 个标签</span></div>
+                <div><span class="t">10:33:20.353</span><span class="ok">→ R1</span> A0 13 01 8B 01 30 00 00 00 00 00 00 00 00 00 00 00 01 1A</div>
+                <div><span class="t">10:33:20.368</span><span class="ok">← R1</span> E2 80 11 60 60 00 02 0B 5A 1F 2C 3D　<span class="muted">EPC → X1351</span></div>
+                <div><span class="t">10:33:20.540</span><span class="ok">→ R1</span> A0 0A 01 8B 02 00 00 00 00 00 00　<span class="muted">选天线 2</span></div>
+                <div><span class="t">10:33:20.551</span><span class="ok">← R1</span> A0 0A 01 8B 02 00 4D 00 00 00 00　<span class="muted">无标签</span></div>
+                <div><span class="t">10:33:21.002</span><span class="warn">→ MES</span> @X1351&amp;0003:OK</div>
+                <div><span class="t">10:33:21.018</span><span class="ok">← MES</span> REC@X1351&amp;0003:OK</div>
+                <div><span class="t">10:33:21.220</span><span class="ok">→ R1</span> A0 04 01 74 10　<span class="muted">心跳</span></div>
+                <div><span class="t">10:33:21.232</span><span class="ok">← R1</span> A0 04 01 74 10</div>
+                <div><span class="t">10:33:22.101</span><span class="ng">← R3</span> A0 04 01 A0 0A 01 8B 01 00 4D　<span class="ng">粘包 · 已自动切帧</span></div>
+                <div><span class="t">10:33:22.340</span><span class="ok">→ R1</span> A0 0A 01 8B 03 00 00 00 00 00 00　<span class="muted">选天线 3</span></div>
+              </div>
+            </div>
+
+            <div class="state-block" data-for="empty" data-display="flex"
+                 style="flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+              <div style="font-size:38px;opacity:.35">⌁</div>
+              <div style="font-size:19px;font-weight:600">未开始抓包</div>
+              <div class="tiny muted">点右上角「开始抓包」，会实时显示收发报文</div>
+              <button class="btn primary sm">开始抓包</button>
+            </div>
+          </main>
+          <footer class="app-foot">
+            <span>抓包会略微增加 CPU 占用，排障后建议关闭</span>
+            <span class="sp"></span>
+            <span class="mono">缓冲 3,214 / 5,000</span>
+          </footer>
+        </div>
+      </section>
+
+      
+
+      <!-- ==================================================================
+           页面 8：使用帮助
+           ================================================================== -->
+      <section class="page" data-page="help" data-title="使用帮助" data-group="其他"
+               data-w="1440" data-h="900" data-states=""
+               data-galaxy="Cards"
+               data-desc="三步上手 + 常见问题。操作员和工程师看不同的部分。"
+               data-points="三步上手放最上，新人 30 秒能开工|常见问题按现象查，不按功能查">
+        <div class="app">
+          <header class="app-bar">
+        <div class="app-logo">◈</div>
+        <div class="app-title">RFID 数据采集<span>2# 总装线</span></div>
+        <nav class="topnav">
+        <a class="tnav" data-go="main"><span>◉</span>运行总览</a>
+        <a class="tnav" data-go="devices"><span>▤</span>设备与通讯</a>
+        <a class="tnav" data-go="records"><span>▦</span>数据查询</a>
+        <a class="tnav" data-go="logs"><span>≡</span>日志查看</a>
+        </nav>
+        <div class="app-status">
+          <button class="st ok runbtn" data-run-toggle title="点击暂停采集"><i class="dot"></i>采集中</button>
+        </div>
+        <div class="app-right">
+          <button class="icon-btn" title="切换深色/浅色" data-scheme-toggle>◐</button>
+          <div class="setwrap">
+            <button class="icon-btn setbtn" title="设置" data-set-toggle>⚙</button>
+            <div class="setmenu">
+              <div class="setmenu-h">设置与工具</div>
+              <div class="setmenu-g">配置</div>
+              <button class="setitem" data-go="stations"><span class="si">⊞</span><span class="stx"><b>工位映射</b><em>天线 ↔ 工位</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-go="diagnostics"><span class="si">⌁</span><span class="stx"><b>通讯诊断</b><em>报文与收发计数</em></span><span class="stag">页面</span></button>
+              <div class="setmenu-g">系统</div>
+              <button class="setitem" data-open="dlg-activate"><span class="si">✓</span><span class="stx"><b>软件授权</b><em>设备码 · 激活</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-appearance"><span class="si">◐</span><span class="stx"><b>外观与品牌</b><em>主题 · 字号 · 品牌</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-mes"><span class="si">⇄</span><span class="stx"><b>MES 服务器</b><em>地址 · 协议</em></span><span class="stag sdlg">弹窗</span></button>
+              <button class="setitem" data-open="dlg-logsdata"><span class="si">≡</span><span class="stx"><b>日志与数据</b><em>保留 · 级别 · 目录</em></span><span class="stag sdlg">弹窗</span></button>
+              <div class="setmenu-g">其他</div>
+              <button class="setitem" data-go="help"><span class="si">?</span><span class="stx"><b>使用帮助</b><em>上手 · 常见问题</em></span><span class="stag">页面</span></button>
+              <button class="setitem" data-open="dlg-about"><span class="si">◈</span><span class="stx"><b>关于软件</b><em>版本 · 版权</em></span><span class="stag sdlg">弹窗</span></button>
+            </div>
+          </div>
+          <span class="wbtn-grp"><i>—</i><i>▢</i><i>✕</i></span>
+        </div>
+      </header>
+          <main class="app-main">
+            <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:var(--gap);flex:1;min-height:0;overflow:auto">
+
+              <div class="card col" style="grid-column:1/-1">
+                <div class="card-h"><span class="ci">◉</span><b>三步上手</b><span class="sp"></span></div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+                  <div class="card inset">
+                    <div class="tiny muted">第 1 步</div>
+                    <div style="font-weight:700;font-size:19px;margin:4px 0 6px">配设备</div>
+                    <div class="tiny muted" style="line-height:1.75">进「设备与通讯」，填读写器的 IP 和端口，点选要用的天线。</div>
+                  </div>
+                  <div class="card inset">
+                    <div class="tiny muted">第 2 步</div>
+                    <div style="font-weight:700;font-size:19px;margin:4px 0 6px">配工位</div>
+                    <div class="tiny muted" style="line-height:1.75">进「工位映射」，把每个天线对应到现场的工位号。</div>
+                  </div>
+                  <div class="card inset">
+                    <div class="tiny muted">第 3 步</div>
+                    <div style="font-weight:700;font-size:19px;margin:4px 0 6px">看总览</div>
+                    <div class="tiny muted" style="line-height:1.75">回「运行总览」，设备亮绿灯、流水有记录就说明在正常采集。</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card col">
+                <div class="card-h"><span class="ci">⚠</span><b>常见问题</b><span class="sp"></span></div>
+                <div style="display:flex;flex-direction:column;gap:16px">
+                  <div><b style="font-size:15px">设备显示红灯怎么办？</b>
+                    <div class="tiny muted" style="font-size:13.5px;line-height:1.8;margin-top:4px">先 ping 一下那个 IP。能 ping 通就点「全部重连」；不通就是网线或设备断电。</div></div>
+                  <div><b style="font-size:15px">流水里一直是「重发」？</b>
+                    <div class="tiny muted" style="font-size:13.5px;line-height:1.8;margin-top:4px">说明 MES 服务器没回复 REC。看底部服务器状态灯，进「通讯诊断」看 MES 方向有没有回包。</div></div>
+                  <div><b style="font-size:15px">某些工位一直读不到？</b>
+                    <div class="tiny muted" style="font-size:13.5px;line-height:1.8;margin-top:4px">去「工位映射」看那个天线是不是「未映射」，或者天线被关掉了。</div></div>
+                  <div><b style="font-size:15px">换了一台工控机，要做什么？</b>
+                    <div class="tiny muted" style="font-size:13.5px;line-height:1.8;margin-top:4px">把整个运行目录拷过去（含 data/），再用「设置 › 软件授权」里的设备码重新激活——设备码跟着主板走，换机就变。</div></div>
+                  <div><b style="font-size:15px">日志文件越来越大？</b>
+                    <div class="tiny muted" style="font-size:13.5px;line-height:1.8;margin-top:4px">「设置 › 日志与数据」里把保留天数调小（默认 90 天），过期文件会在每天切分时自动清理。</div></div>
+                </div>
+              </div>
+
+              <div class="card col">
+                <div class="card-h"><span class="ci">⌨</span><b>快捷键</b><span class="sp"></span></div>
+                <div class="rows">
+                  <div class="r"><span class="ri">1</span><span class="rm">运行总览</span><span class="rv">Ctrl+1</span></div>
+                  <div class="r"><span class="ri">2</span><span class="rm">设备与通讯</span><span class="rv">Ctrl+2</span></div>
+                  <div class="r"><span class="ri">3</span><span class="rm">工位映射</span><span class="rv">Ctrl+3</span></div>
+                  <div class="r"><span class="ri">4</span><span class="rm">数据查询</span><span class="rv">Ctrl+4</span></div>
+                  <div class="r"><span class="ri">5</span><span class="rm">日志查看</span><span class="rv">Ctrl+5</span></div>
+                  <div class="r"><span class="ri">6</span><span class="rm">通讯诊断</span><span class="rv">Ctrl+6</span></div>
+                  <div class="r"><span class="ri">◐</span><span class="rm">切换深色/浅色</span><span class="rv">Ctrl+D</span></div>
+                </div>
+              </div>
+
+            </div>
+          </main>
+          <footer class="app-foot">
+            <span>遇到本页没写的问题，把「日志查看」里当天的日志发给设备工程师</span>
+            <span class="sp"></span>
+            <span class="mono">v0.0.2</span>
+          </footer>
+        </div>
+      </section>
+    </div>
+    <!-- ==================== 总览视图 ==================== -->
+    <div class="view" id="view-overview">
+      <div class="ov-sec">
+        <div class="ov-sec-h"><b>全部界面</b><span class="n" id="ovCount">—</span></div>
+        <div class="ov-grid" id="ovGrid"></div>
+      </div>
+    </div>
+
+    <!-- ==================== 跳转关系视图 ==================== -->
+    <div class="view" id="view-flow">
+      <div class="flow-legend">
+        <span><i></i>页面跳转（data-go）</span>
+        <span><i class="dash"></i>打开弹窗（data-open）</span>
+        <span>只画前进路径 · 返回/关闭不画线 · 点节点进入界面</span>
+      </div>
+      <div class="flow-wrap" id="flowWrap">
+        <svg class="flow-svg" id="flowSvg"></svg>
+      </div>
+    </div>
+
+    <!-- ==================== 规范视图 ==================== -->
+    <div class="view" id="view-spec">
+      <div class="sp-grid">
+        <!-- 卡片规范：卡片式页面（工位/看板/仪表盘）的评审首屏。
+             左边是真实 DOM 的解剖图，中间参数表实时读 computed Token，右边是状态矩阵，
+             下方五类样本可直接对比"同一个 .card 在五种职责下的不同长相"。 -->
+        <div class="sp-card sp-wide">
+          <h4>卡片规范 Card System<span class="sb-tag">卡片式页面必看</span></h4>
+          <div class="cs-grid">
+            <div>
+              <div class="cs-sub">结构解剖（尺寸即当前方案真值）</div>
+              <div class="anat">
+                <div class="card" id="anatCard">
+                  <div class="card-h line">
+                    <span class="ci">◈</span><b>卡片标题</b><span class="sub">副标题一句话</span>
+                    <span class="sp"></span><span class="st info">状态</span>
+                  </div>
+                  <div class="card-b">
+                    <div class="row"><span class="muted tiny">卡身：块间距 14 / 行间 9 / 行内 6</span><span class="sp"></span><span class="mono tiny">1,280</span></div>
+                    <div class="row"><span class="muted tiny">数字右对齐 + tabular-nums</span><span class="sp"></span><span class="mono tiny">98.6 %</span></div>
+                  </div>
+                  <div class="card-f"><span>卡脚：放汇总与动作</span><span class="sp"></span><span class="st ok">正常</span></div>
+                </div>
+              </div>
+              <div class="cs-notes">
+                <div class="cs-note"><b>1</b><span>描边 1px + 圆角 <i data-cs="r"></i>：层次靠底色差与顶缘高光，不靠重投影。</span></div>
+                <div class="cs-note"><b>2</b><span>头部：图标块 20×20 + 标题 <i data-cs="hd"></i> + 副标题 10.5 次要色，右侧留给状态/动作。</span></div>
+                <div class="cs-note"><b>3</b><span>分区卡（列表/表格/网格）用 <i>.card.pad0</i> + 通栏卡头 <i>.card-h.band</i>（整宽带底）；只要一条分隔线用 <i>.card-h.line</i>；普通卡不加线。</span></div>
+                <div class="cs-note"><b>4</b><span>卡脚通栏贴底：负 margin 吃掉内边距，底色换 panel2，承载汇总/按钮。</span></div>
+              </div>
+            </div>
+            <div>
+              <div class="cs-sub">参数表</div>
+              <div class="map" id="cardParamList"></div>
+              <div class="cs-sub" style="margin-top:14px">状态矩阵</div>
+              <div class="cs-state-grid">
+                <div class="cs-state"><div class="card"><b class="tiny">默认</b></div><span>描边 + 顶缘高光</span></div>
+                <div class="cs-state"><div class="card hoverable" style="border-color:var(--card-hover-border)"><b class="tiny">悬停</b></div><span>上移 1px + 边框提亮</span></div>
+                <div class="cs-state"><div class="card sel"><b class="tiny">选中</b></div><span>主色边 + 3px 光晕</span></div>
+                <div class="cs-state"><div class="card rail ng"><b class="tiny">告警</b></div><span>左缘 3px 红条</span></div>
+                <div class="cs-state"><div class="card top"><b class="tiny">焦点</b></div><span>顶线 3px 渐变</span></div>
+                <div class="cs-state"><div class="card" style="opacity:.55"><b class="tiny">禁用</b></div><span>整体 55%（慎用）</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="cs-sub" style="margin-top:16px">卡片语言库 · 8 种职责（同一套 Token，按职责选，不按喜好选）</div>
+          <div class="cs-sample-grid">
+            <div class="card col">
+              <div class="card-h"><span class="ci">▤</span><b>容器卡</b><span class="sp"></span><span class="mono tiny">.card</span></div>
+              <div class="card-b">
+                <div class="tiny">页面主分区，同页 2~4 张，多了就拆页。</div>
+                <div class="tiny muted">头 / 身 / 脚三段，脚放汇总与动作。</div>
+              </div>
+              <div class="card-f"><span>适用：分块混排</span><span class="sp"></span><span class="tiny">共 12 项</span></div>
+            </div>
+            <div class="card hero col">
+              <div class="row" style="margin-bottom:6px"><span class="h-l" style="margin:0">在测工位</span><span class="sp"></span><span class="st ok" style="height:18px"><i class="dot"></i>运行</span></div>
+              <div class="h-v">12<span class="h-u">台</span></div>
+              <div class="row" style="gap:5px;margin-top:7px;font-size:13.5px;color:var(--muted)">
+                <span>抽真空 8</span><span>·</span><span>完成 7</span><span>·</span><span style="color:var(--ng)">报警 1</span>
+              </div>
+              <div class="row" style="margin-top:8px"><span class="tiny muted">在线</span><span class="sp"></span><span class="mono tiny" style="color:var(--fg)">71 / 72</span></div>
+              <div class="row" style="margin-top:5px"><span class="tiny muted">一次通过率</span><span class="sp"></span><span class="mono tiny" style="color:var(--ok)">98.6%</span></div>
+              <div class="card-f" style="margin-top:auto"><span>一屏只许一张</span><span class="sp"></span><span class="mono tiny">.card.hero</span></div>
+            </div>
+            <div class="card col pad0">
+              <div class="card-h band"><span class="ci">☰</span><b>列表卡</b><span class="sp"></span><span class="mono tiny">.pad0 + .rows</span></div>
+              <div class="rows">
+                <div class="r"><span class="ri">1</span><span class="rm">吸盘真空建立超时</span><span class="rv">14:02</span></div>
+                <div class="r"><span class="ri">2</span><span class="rm">批号 B2406 已录入</span><span class="rv">13:51</span></div>
+                <div class="r"><span class="ri">3</span><span class="rm">工位 12 已复位</span><span class="rv">13:40</span></div>
+              </div>
+              <div class="card-f"><span>行高 30 · 悬停提亮</span><span class="sp"></span><span class="tiny">查看全部</span></div>
+            </div>
+            <div class="card col rail ng">
+              <div class="card-h"><span class="ci" style="background:var(--ngdim);color:var(--ng)">!</span><b>告警卡</b><span class="sp"></span><span class="mono tiny">.rail.ng</span></div>
+              <div class="card-b">
+                <div class="tiny">NO.23 真空建立超时（12s）</div>
+                <div class="tiny muted">只染左缘 3px 与标题，不整卡铺红底。</div>
+              </div>
+              <div class="card-f"><span>处置动作固定放卡脚</span><span class="sp"></span><span class="btn ghost sm">查看</span></div>
+            </div>
+            <div class="card col top">
+              <div class="card-h"><span class="ci">◎</span><b>顶线焦点卡</b><span class="sp"></span><span class="mono tiny">.card.top</span></div>
+              <div class="card-b">
+                <div class="tiny">3px 渐变顶线 = “当前正在看的那张”。</div>
+                <div class="row" style="margin-top:9px"><span class="tiny muted">当前工位</span><span class="sp"></span><span class="mono tiny" style="color:var(--fg)">NO.25</span></div>
+                <div class="bar" style="margin-top:7px"><i style="width:72%"></i></div>
+                <div class="tiny muted" style="margin-top:6px">老化 05:44:12 / 08:00:00</div>
+              </div>
+              <div class="card-f"><span>一屏只允许一张，多张等于没有焦点</span></div>
+            </div>
+            <div class="card col">
+              <div class="card-h"><span class="ci">◫</span><b>内嵌分区</b><span class="sp"></span><span class="mono tiny">.card.inset</span></div>
+              <div class="card-b">
+                <div class="card inset">
+                  <div class="tiny" style="font-weight:700;margin-bottom:4px">浅底分区，圆角小 4px</div>
+                  <div class="tiny muted">卡内再分区只用它，禁双描边双圆角。</div>
+                </div>
+                <div class="card inset">
+                  <div class="row"><span class="tiny muted">只读区</span><span class="sp"></span><span class="mono tiny">SN / 设备码</span></div>
+                </div>
+              </div>
+              <div class="card-f"><span>适用：卡内分组 / 只读区</span></div>
+            </div>
+            <div class="card col">
+              <div class="card-h"><span class="ci">▦</span><b>工位瓦片</b><span class="sp"></span><span class="mono tiny">.tiles / .tile</span></div>
+              <div class="card-b">
+                <div class="tiles" style="grid-template-columns:repeat(2,1fr)">
+                  <div class="tile run"><div class="t-h"><i class="t-dot"></i><b>01</b><span class="sp"></span>运行</div><div class="t-v">62%</div><div class="t-s">A2406</div></div>
+                  <div class="tile ng"><div class="t-h"><i class="t-dot"></i><b>23</b><span class="sp"></span>故障</div><div class="t-v">12s</div><div class="t-s">真空超时</div></div>
+                  <div class="tile done"><div class="t-h"><i class="t-dot"></i><b>06</b><span class="sp"></span>完成</div><div class="t-v">OK</div><div class="t-s">已判定</div></div>
+                  <div class="tile sel"><div class="t-h"><i class="t-dot"></i><b>08</b><span class="sp"></span>选中</div><div class="t-v">41%</div><div class="t-s">A2406</div></div>
+                </div>
+              </div>
+              <div class="card-f"><span>一格只放：编号 + 一个主值 + 状态点</span></div>
+            </div>
+            <div class="col" style="gap:8px;min-width:0">
+              <div class="card fold">
+                <div class="f-h"><span>▾</span>折叠组卡<span class="sp"></span><span class="mono tiny">.card.fold</span></div>
+                <div class="f-b">
+                  <div class="tiny muted">设置类页面的分组：组头常驻、组身折叠。</div>
+                  <div class="row" style="margin-top:8px"><span class="tiny">通讯参数</span><span class="sp"></span><span class="mono tiny">6 项</span></div>
+                  <div class="row" style="margin-top:5px"><span class="tiny muted">工艺参数</span><span class="sp"></span><span class="mono tiny">12 项</span></div>
+                </div>
+              </div>
+              <div class="card glass" style="padding:11px 12px">
+                <div class="row" style="margin-bottom:6px"><b class="tiny">玻璃浮层卡</b><span class="sp"></span><span class="mono tiny">.card.glass</span></div>
+                <div class="tiny muted">只给压在内容上的浮层/抽屉，普通分块不用。</div>
+              </div>
+            </div>
+          </div>
+          <div class="cs-sub" style="margin-top:14px">本方案卡片气质</div>
+          <div id="cardMood" class="tiny muted" style="line-height:1.85"></div>
+          <div class="sp-note">
+            必做：①卡内间距只用 6 / 9 / 14 三档；②数字一律 tabular-nums 且右对齐；③一张卡只出现一个语义色；
+            ④动作与汇总放卡脚，卡身只放读得懂的内容；⑤内容只有两行就换 .card.tight，别让卡片空着半张脸。<br>
+            禁做：①卡套卡再描一圈边；②整卡铺语义色底；③标题与正文同字号同级色；④卡里塞满 5 种颜色和 3 种圆角。
+          </div>
+        </div>
+        <div class="sp-card">
+          <h4>当前方案 Token</h4>
+          <div class="tok" id="tokList"></div>
+          <div class="sp-note">页面里所有颜色/圆角/间距都必须走这些变量，禁止写死色值；换方案时才能整页无痕切换。</div>
+        </div>
+        <div class="sp-card is-target" id="mapWf">
+          <h4>落地映射 · WinForms<span class="stack-badge">目标栈</span></h4>
+          <div class="map" id="mapWfList"></div>
+          <div class="sp-note">圆角走自绘 GraphicsPath（Region 四角脏边需 AntiAlias + 半像素补偿）；无原生阴影，用双层 Panel；取色统一走 Theme 静态类。</div>
+        </div>
+        <div class="sp-card" id="mapWpf">
+          <h4>落地映射 · WPF<span class="stack-badge">目标栈</span></h4>
+          <div class="map" id="mapWpfList"></div>
+          <div class="sp-note">换肤用 DynamicResource（StaticResource 切主题不刷新）；DropShadowEffect 只给浮层，大列表会掉帧；矢量布局天然适配高 DPI。</div>
+        </div>
+        <div class="sp-card">
+          <h4>按钮与状态</h4>
+          <div class="sp-demo">
+            <button class="btn primary">主操作</button>
+            <button class="btn">次操作</button>
+            <button class="btn ghost">取消</button>
+            <button class="btn ghost sm">小号</button>
+            <button class="btn disabled">禁用</button>
+          </div>
+          <div class="sp-demo" style="margin-top:12px">
+            <span class="st ok"><i class="dot"></i>运行中</span>
+            <span class="st warn"><i class="dot"></i>重连中</span>
+            <span class="st ng"><i class="dot"></i>故障</span>
+            <span class="st info"><i class="dot"></i>提示</span>
+            <span class="st plain">离线</span>
+          </div>
+          <div class="sp-demo" style="margin-top:12px">
+            <span class="switch on"></span><span class="switch"></span>
+            <span class="chk on">✓</span><span class="chk"></span>
+          </div>
+        </div>
+        <div class="sp-card">
+          <h4>输入与表格</h4>
+          <div class="formrow"><label style="width:64px">名称</label><div class="tin">相机 1</div></div>
+          <div class="formrow"><label style="width:64px">模式</label><div class="tin sel">连续采集</div></div>
+          <table class="tbl" style="margin-top:8px">
+            <thead><tr><th>点位</th><th class="num">值</th><th>判定</th></tr></thead>
+            <tbody>
+              <tr><td>外径</td><td class="num">12.503</td><td><span class="st ok">OK</span></td></tr>
+              <tr><td>同轴度</td><td class="num">0.008</td><td><span class="st ok">OK</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="sp-card">
+          <h4>动效样本</h4>
+          <div class="sp-demo">
+            <button class="btn primary" id="animReplay">点击重播</button>
+            <span class="st ok" id="animPulse"><i class="dot"></i>脉冲</span>
+          </div>
+          <div class="sp-note">页面切换 = 淡入 + 上移 12px；弹窗 = 遮罩淡入 + 对话框缩放；列表行 = 左侧滑入。全部受「动效 开/关」总闸控制，也尊重 prefers-reduced-motion。</div>
+        </div>
+      </div>
+    </div>
+
+
+  </main>
+
+  <!-- ======================== 右栏：当前页说明 ======================== -->
+  <aside class="insp">
+    <div class="insp-scroll" id="inspBody"></div>
+  </aside>
+
+<!-- ======================== 弹窗层 ======================== -->
+<div class="modal-layer" id="modalLayer">
+
+  <!-- 弹窗 1：添加/编辑读写器 -->
+  <div class="dlg-modal" data-dialog="dlg-add-device" data-title="添加读写器" data-w="520" data-h="380" data-parent="devices" style="display:none">
+    <div class="dlg" style="--dw:520px">
+      <div class="dlg-title"><span class="ic">▤</span>添加读写器<span class="sub">保存后自动尝试连接</span><span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="formrow"><label>名称</label><div class="tin">设备七</div></div>
+        <div class="formrow"><label>位置说明</label><div class="tin"><span class="ph">如：包装段</span></div></div>
+        <div class="formrow"><label>IP : 端口</label>
+          <div class="tin mono" style="flex:1">10.63.11.248</div>
+          <div class="tin mono" style="width:78px">4001</div>
+        </div>
+        <div class="formrow"><label>天线</label>
+          <div style="flex:1">
+            <div class="antgrid">
+              <span class="ant ok on">0</span><span class="ant ok on">1</span><span class="ant ok on">2</span><span class="ant ok on">3</span>
+              <span class="ant ok on">4</span><span class="ant ok on">5</span><span class="ant ok on">6</span><span class="ant ok on">7</span>
+            </div>
+            <div class="tiny muted" style="margin-top:6px">点选要启用的天线口，默认 8 个全开</div>
+          </div>
+        </div>
+        <div class="hr"></div>
+        <div class="row">
+          <span class="tiny muted">保存前先测试连接</span>
+          <span class="sp"></span>
+          <button class="btn ghost sm">测试连接</button>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：添加工位映射 -->
+  <div class="dlg-modal" data-dialog="dlg-add-station" data-title="添加工位映射" data-w="480" data-h="300" data-parent="stations" style="display:none">
+    <div class="dlg" style="--dw:480px">
+      <div class="dlg-title"><span class="ic">⊞</span>添加工位映射<span class="sub">天线 → 工位</span><span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="formrow"><label>读写器</label><div class="tin sel">设备五</div></div>
+        <div class="formrow"><label>天线</label><div class="tin sel">6</div></div>
+        <div class="formrow"><label>工位号</label><div class="tin mono">0012</div></div>
+        <div class="formrow"><label>工位名称</label><div class="tin"><span class="ph">如：下线</span></div></div>
+        <div class="hr"></div>
+        <div class="tiny muted">工位号可以是任意 4 位数字，不要求连续。同一工位可被多个天线引用。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 3：清空确认（危险） -->
+  <div class="dlg-modal" data-dialog="dlg-confirm-clear" data-title="确认清空" data-w="440" data-h="200" data-parent="logs" style="display:none">
+    <div class="dlg" style="--dw:440px">
+      <div class="dlg-title"><span class="ic">⚠</span>确认清空<span class="sub">不可撤销</span><span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body" style="padding:18px 18px 14px">
+        <div style="font-size:14px;line-height:1.8">确定清空当前日志？<br>
+          <span class="muted tiny">清空后文件仍保留在 data/logs 目录，只是界面不再显示。</span></div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn" style="background:var(--ng)" data-confirm-clear data-close>清空</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4：设备详情 -->
+  <div class="dlg-modal" data-dialog="dlg-device-detail" data-title="设备详情" data-w="520" data-h="400" data-parent="devices" style="display:none">
+    <div class="dlg" style="--dw:520px">
+      <div class="dlg-title"><span class="ic">▤</span>设备三<span class="sub">10.63.11.249:4001</span><span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="row" style="margin-bottom:12px">
+          <span class="st ng"><i class="dot"></i>断线重连中</span>
+          <span class="sp"></span>
+          <button class="btn ghost sm">立即重连</button>
+        </div>
+        <div class="tiny muted" style="margin-bottom:6px">本台 8 个天线口全部启用（默认循环映射）；现场需按实际产线重配。点开关可启用/停用。</div>
+        <table class="tbl">
+          <thead><tr><th style="width:52px">天线</th><th>工位</th><th style="width:56px">启用</th></tr></thead>
+          <tbody>
+            <tr><td class="num">0</td><td class="mono">0011 包装</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">1</td><td class="mono">0012 下线</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">2</td><td class="mono">0003 装配</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">3</td><td class="mono">0004 预装</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">4</td><td class="mono">0005 焊接</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">5</td><td class="mono">0006 检测</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">6</td><td class="mono">0007 清洗</td><td><span class="switch on"></span></td></tr>
+            <tr><td class="num">7</td><td class="mono">0009 老化</td><td><span class="switch on"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 5：导出数据 -->
+  <div class="dlg-modal" data-dialog="dlg-export" data-title="导出数据" data-w="480" data-h="290" data-parent="records" style="display:none">
+    <div class="dlg" style="--dw:480px">
+      <div class="dlg-title"><span class="ic">⤓</span>导出数据<span class="sub">1,284 条</span><span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="formrow"><label>范围</label><div class="tin sel">当前查询结果（1,284 条）</div></div>
+        <div class="formrow"><label>格式</label><div class="tin sel">Excel (.xlsx)</div></div>
+        <div class="formrow"><label>保存到</label>
+          <div class="tin mono" style="font-size:12.5px;flex:1">data/exports/2026-11-30.xlsx</div>
+          <button class="btn ghost sm">选择…</button>
+        </div>
+        <div class="hr"></div>
+        <div class="tiny muted">导出为只读快照，不影响后续采集与查询。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>导出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 6：软件激活（授权体系 V2.6.0：设备码 → 激活码，本机离线验签） -->
+  <div class="dlg-modal" data-dialog="dlg-activate" data-title="软件激活" data-w="660" data-h="620" data-parent="main" style="display:none">
+    <div class="dlg" style="--dw:660px">
+      <div class="dlg-title"><span class="ic">⚿</span>软件激活<span class="sub">本机授权 · 离线验签</span>
+        <span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="act-hero">
+          <div class="act-emblem">⚿</div>
+          <div class="act-info">
+            <div class="act-state" id="actStateText">试用中 · 剩余 27 天</div>
+            <div class="act-meta" id="actMetaText">试用到期后停止采集，已存数据不丢；激活后立即生效，不用重启软件。</div>
+          </div>
+          <span class="st warn" id="actBadge"><i class="dot"></i>试用</span>
+        </div>
+
+        <div class="act-step">
+          <div class="act-label"><b>1</b>复制设备码，发给厂商换激活码<span class="sp"></span>
+            <span class="tiny muted" title="设备码 = 本机指纹 + 30 天时段挑战；同一时段内重启软件不变">30 天内恒定</span></div>
+          <div class="row">
+            <div class="tin act-code" id="actDeviceCode">RFID-7F3A2C19-6B04A7E2-91CC</div>
+            <button class="btn ghost" id="actCopy">复制设备码</button>
+          </div>
+          <div class="act-hint">换主板 / 换系统盘会改变设备码，需要重新提供给厂商；普通重启、重装软件都不变。</div>
+        </div>
+
+        <div class="act-step">
+          <div class="act-label"><b>2</b>粘贴厂商返回的激活码</div>
+          <textarea class="act-codearea" id="actCode" spellcheck="false" autocomplete="off"
+            placeholder="粘贴整串激活码（128 字符，5 字符一组；忽略空格、'-' 与大小写）"></textarea>
+          <div class="row" style="margin-top:9px">
+            <button class="btn ghost sm" id="actPaste">从剪贴板粘贴</button>
+            <button class="btn ghost sm" id="actClear">清空</button>
+            <span class="sp"></span>
+            <span class="tiny muted" id="actCount">0 / 128 字符</span>
+          </div>
+        </div>
+
+        <div class="act-msg" id="actMsg"><span>ⓘ</span>
+          <span>激活码只在本机用内置公钥验签，不联网；一机一码，换机需厂商重新签发。</span></div>
+      </div>
+      <div class="dlg-foot">
+        <span class="tiny muted">授权记录保存在本机 data/ 目录，随系统盘一起备份</span>
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>稍后再说</button>
+        <button class="btn primary" id="actSubmit">立即激活</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- 设置弹窗 A：外观与品牌 -->
+  <div class="dlg-modal" data-dialog="dlg-appearance" data-title="外观与品牌" data-w="600" data-h="520" data-parent="main" style="display:none">
+    <div class="dlg" style="--dw:600px">
+      <div class="dlg-title"><span class="ic">◐</span>外观与品牌<span class="sub">切换即时生效，不用重启</span>
+        <span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="formrow"><label>主题</label>
+          <div class="seg"><span class="on">深色（车间）</span><span>浅色（办公室）</span></div></div>
+        <div class="formrow"><label>字号</label>
+          <div class="seg"><span class="on">标准</span><span>大（2 米外可读）</span></div></div>
+        <div class="hr"></div>
+        <div class="formrow"><label>公司名</label><div class="tin">群创光电</div></div>
+        <div class="formrow"><label>产线名</label><div class="tin">2# 总装线</div></div>
+        <div class="formrow"><label>Logo</label>
+          <div class="tin mono" style="font-size:12px">branding/logo.png</div>
+          <button class="btn ghost sm">选择…</button></div>
+        <div class="tiny muted">Logo 与公司名显示在标题栏；给不同客户交付时只改这里，不用改代码。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗 B：MES 服务器 -->
+  <div class="dlg-modal" data-dialog="dlg-mes" data-title="MES 服务器" data-w="560" data-h="440" data-parent="main" style="display:none">
+    <div class="dlg" style="--dw:560px">
+      <div class="dlg-title"><span class="ic">⇄</span>MES 服务器<span class="sub">10.63.100.54 : 6001</span>
+        <span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="row" style="margin-bottom:12px">
+          <span class="st ok"><i class="dot"></i>已连接</span>
+          <span class="tiny muted">最近回包 10:33:31 · 待重发 3 条</span>
+          <span class="sp"></span>
+          <button class="btn ghost sm">测试连接</button>
+        </div>
+        <div class="formrow"><label>IP : 端口</label>
+          <div class="tin mono" style="flex:1">10.63.100.54</div>
+          <div class="tin mono" style="width:82px">6001</div></div>
+        <div class="formrow"><label>协议模式</label><div class="tin sel">兼容旧版（legacy）</div></div>
+        <div class="formrow"><label>行结束符</label><div class="tin sel mono">CRLF (\r\n)</div></div>
+        <div class="formrow"><label>上报超时</label><div class="tin mono">3000 ms</div></div>
+        <div class="hr"></div>
+        <div class="tiny muted">兼容旧版按 <span class="mono">REC@X####&amp;####:OK</span> 解析；改协议模式后重启采集生效。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="tiny muted">先测试连接，再保存</span>
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗 C：日志与数据 -->
+  <div class="dlg-modal" data-dialog="dlg-logsdata" data-title="日志与数据" data-w="560" data-h="460" data-parent="main" style="display:none">
+    <div class="dlg" style="--dw:560px">
+      <div class="dlg-title"><span class="ic">≡</span>日志与数据<span class="sub">落盘策略 · 排障开关</span>
+        <span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="formrow"><label>日志保留</label><div class="tin mono">90 天</div></div>
+        <div class="formrow"><label>最低级别</label><div class="tin sel">Info</div></div>
+        <div class="formrow"><label>记录原始帧</label>
+          <span class="switch"></span>
+          <span class="tiny muted">高频开关，仅排障时打开</span></div>
+        <div class="formrow"><label>数据目录</label>
+          <div class="tin mono" style="font-size:11.5px">E:\Project\RFIDPostPro\00_ExeBuild\data</div>
+          <button class="btn ghost sm">打开</button></div>
+        <div class="hr"></div>
+        <div class="tiny muted">开启「记录原始帧」会让日志量增大约 20 倍，只在排障时开；到期日志按天自动清理。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" data-close>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗 D：关于软件 -->
+  <div class="dlg-modal" data-dialog="dlg-about" data-title="关于软件" data-w="560" data-h="400" data-parent="main" style="display:none">
+    <div class="dlg" style="--dw:560px">
+      <div class="dlg-title"><span class="ic">◈</span>关于软件<span class="sub">RFID 产线数据采集</span>
+        <span class="winbtns"><i class="cl" data-close>✕</i></span></div>
+      <div class="dlg-body">
+        <div class="about-head">
+          <div class="about-mark">◈</div>
+          <div>
+            <div class="about-name">RFID 产线数据采集</div>
+            <div class="about-ver">版本 0.0.2 · .NET Framework 4.7.2</div>
+          </div>
+        </div>
+        <div class="hr"></div>
+        <div class="srv-grid">
+          <div><span>开发单位</span><b>群创光电 · 自动化部</b></div>
+          <div><span>适用产线</span><b>2# 总装线</b></div>
+          <div><span>设备规模</span><b>6 台读写器 · 48 个天线口</b></div>
+          <div><span>工位数</span><b>9 个（0003~0012）</b></div>
+        </div>
+        <div class="hr"></div>
+        <div class="tiny muted">本程序为内部生产辅助工具，授权与激活信息见「软件授权」。技术栈：WPF + MVVM，通讯库 Kaleidoscope V2.5.3。</div>
+      </div>
+      <div class="dlg-foot">
+        <span class="tiny muted">© 2026 群创光电</span>
+        <span class="sp"></span>
+        <button class="btn ghost" data-close>关闭</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</div>
+
+<script>
+/* ============================================================================
+   设计稿工作台运行时（原生 JS，无依赖，离线可用）
+   ----------------------------------------------------------------------------
+   职责：页面切换 / 弹窗 / 方案与明暗切换 / 缩放 / 左栏树 / 总览 / 跳转图 / 说明栏
+   页面内容本身不需要写任何 JS —— 全部由 data-* 属性驱动。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var html = document.documentElement;
+  var stage = document.getElementById('stage');
+  var modalLayer = document.getElementById('modalLayer');
+  var navList = document.getElementById('navList');
+  var statebtns = document.getElementById('statebtns');
+  var zoomVal = document.getElementById('zoomVal');
+  var crumbGroup = document.getElementById('crumbGroup');
+  var crumbPage = document.getElementById('crumbPage');
+  var inspBody = document.getElementById('inspBody');
+
+  var pages = Array.prototype.slice.call(document.querySelectorAll('.page'));
+  var dialogs = Array.prototype.slice.call(document.querySelectorAll('[data-dialog]'));
+  var current = null;      // 当前页面 id
+  var currentDialog = null;
+  var view = 'stage';
+  var zoom = 1;
+  var manualZoom = false;  // 用户手动缩放过就不再自动适应
+
+  // 方案 E 已选定：明暗仍可切换（深色为默认），但不再有多方案分支
+  var VAR_NAME = 'E 暗夜霓虹';
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function pageById(id) { return pages.filter(function (p) { return p.dataset.page === id; })[0]; }
+  function dialogById(id) { return dialogs.filter(function (d) { return d.dataset.dialog === id; })[0]; }
+
+  /* ---------------------------------------------------------------- 页面切换 */
+  function switchPage(id, opts) {
+    opts = opts || {};
+    var p = pageById(id);
+    if (!p) { console.warn('[mockup] 页面不存在：' + id); return; }
+    current = id;
+
+    pages.forEach(function (x) { x.classList.toggle('active', x === p); });
+
+    // 强制 reflow 让入场动画每次都能重播
+    if (html.dataset.motion !== 'off' && !opts.silent) {
+      p.style.animation = 'none';
+      void p.offsetWidth;
+      p.style.animation = '';
+    }
+
+    $$('.sb-item').forEach(function (b) { b.classList.toggle('on', b.dataset.nav === id); });
+
+    // 页面级状态按钮
+    var states = (p.dataset.states || 'default').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    // 切页时上一个页面的状态可能在新页面不存在，统一回落到 default
+    if (states.indexOf(html.dataset.state) < 0) html.dataset.state = 'default';
+    statebtns.innerHTML = '';
+    if (states.length > 1) {
+      states.forEach(function (s) {
+        var b = document.createElement('button');
+        b.textContent = ({ default: '默认', empty: '空态', loading: '加载', error: '错误', denied: '无权限' })[s] || s;
+        b.dataset.state = s;
+        b.classList.toggle('on', html.dataset.state === s);
+        b.addEventListener('click', function () { setState(s); });
+        statebtns.appendChild(b);
+      });
+      statebtns.style.display = '';
+    } else {
+      statebtns.style.display = 'none';
+      html.dataset.state = 'default';
+    }
+    // 无论单状态还是多状态，都必须落一次显示规则，
+    // 否则多状态页面的 .state-block 会一直停在 CSS 的 display:none（V1 实测整页空白）
+    applyState();
+
+    crumbGroup.textContent = p.dataset.group || '—';
+    crumbPage.textContent = p.dataset.title || id;
+
+    renderInspector(p);
+    if (!manualZoom) fitPage();
+    stage.scrollTop = 0;
+    stage.scrollLeft = 0;
+    syncUrl();
+  }
+
+  /* ---------------------------------------------------------------- 状态切换 */
+  function setState(name) {
+    html.dataset.state = name;
+    applyState();
+    $$('#statebtns button').forEach(function (b) { b.classList.toggle('on', b.dataset.state === name); });
+    syncUrl();
+  }
+  function applyState() {
+    var cur = html.dataset.state || 'default';
+    // 只处理当前激活页，避免总览缩略图被状态影响
+    pages.forEach(function (p) {
+      var on = p.classList.contains('active');
+      $$('.state-block', p).forEach(function (b) {
+        // data-display 声明该块正常显示时的 display 值：
+        // contents 用于让 KPI/表格直接成为 flex 子项，flex 用于占满剩余高度
+        var disp = b.dataset.display || 'block';
+        b.style.display = (on && b.dataset.for === cur) ? disp : 'none';
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------------- 弹窗 */
+  function openDialog(id) {
+    var d = dialogById(id);
+    if (!d) { console.warn('[mockup] 弹窗不存在：' + id); return; }
+    var parent = d.dataset.parent || current;
+    if (parent && pageById(parent) && parent !== current) switchPage(parent, { silent: true });
+
+    dialogs.forEach(function (x) {
+      x.style.display = (x === d) ? '' : 'none';
+      x.classList.toggle('active', x === d);
+    });
+    modalLayer.classList.add('open');
+    currentDialog = id;
+    renderInspector(null, d);
+    syncUrl();
+  }
+  function closeDialog() {
+    modalLayer.classList.remove('open');
+    dialogs.forEach(function (x) { x.classList.remove('active'); });
+    currentDialog = null;
+    if (current) renderInspector(pageById(current));
+    syncUrl();
+  }
+
+  /* ---------------------------------------------------------------- 缩放 */
+  function applyZoom() {
+    var p = pageById(current);
+    if (!p) return;
+    p.style.setProperty('--zoom', zoom);
+    zoomVal.textContent = Math.round(zoom * 100) + '%';
+  }
+  function fitPage() {
+    var p = pageById(current);
+    if (!p) return;
+    var pw = parseFloat(p.dataset.w) || 1440;
+    var avail = stage.clientWidth - 44;
+    zoom = Math.min(1, Math.max(0.2, avail / pw));
+    applyZoom();
+  }
+  function setZoom(z) {
+    zoom = Math.min(2, Math.max(0.2, z));
+    manualZoom = true;
+    applyZoom();
+  }
+
+  /* ---------------------------------------------------------------- 左栏树 */
+  function buildNav() {
+    var kw = (document.getElementById('navSearch').value || '').trim().toLowerCase();
+    navList.innerHTML = '';
+    var groups = {};
+    var order = [];
+    pages.forEach(function (p) {
+      var g = p.dataset.group || '未分组';
+      if (!groups[g]) { groups[g] = []; order.push(g); }
+      groups[g].push({ kind: 'page', el: p });
+    });
+    dialogs.forEach(function (d) {
+      var g = '弹窗';
+      if (!groups[g]) { groups[g] = []; order.push(g); }
+      groups[g].push({ kind: 'dialog', el: d });
+    });
+
+    var shown = 0;
+    order.forEach(function (g) {
+      var items = groups[g].filter(function (it) {
+        var title = it.el.dataset.title || it.el.dataset.page || it.el.dataset.dialog || '';
+        return !kw || title.toLowerCase().indexOf(kw) >= 0 || g.toLowerCase().indexOf(kw) >= 0;
+      });
+      if (!items.length) return;
+      var head = document.createElement('div');
+      head.className = 'sb-group';
+      head.innerHTML = '<span>' + g + '</span><span class="n">' + items.length + '</span>';
+      navList.appendChild(head);
+      items.forEach(function (it) {
+        var title = it.el.dataset.title || it.el.dataset.page || it.el.dataset.dialog;
+        var b = document.createElement('button');
+        b.className = 'sb-item' + (it.kind === 'dialog' ? ' is-dlg' : '');
+        b.dataset.nav = it.el.dataset.page || it.el.dataset.dialog;
+        b.innerHTML = '<span class="ic">' + (it.kind === 'dialog' ? '▣' : '▪') + '</span>' +
+                      '<span class="t">' + title + '</span>' +
+                      '<span class="sz">' + (it.kind === 'dialog' ? (it.el.dataset.w || '') + 'px' : (it.el.dataset.w || '') + '×' + (it.el.dataset.h || '')) + '</span>';
+        b.addEventListener('click', function () {
+          if (it.kind === 'dialog') { openDialog(it.el.dataset.dialog); }
+          else { switchPage(it.el.dataset.page); }
+        });
+        navList.appendChild(b);
+        shown++;
+      });
+    });
+    if (!shown) navList.innerHTML = '<div class="sb-empty">没有匹配的页面</div>';
+  }
+
+  /* ---------------------------------------------------------------- 右栏说明 */
+  function renderInspector(page, dlg) {
+    var el = dlg || page;
+    if (!el) { inspBody.innerHTML = ''; return; }
+    var isDlg = !!dlg;
+    var title = el.dataset.title || '';
+    var id = el.dataset.page || el.dataset.dialog || '';
+    var meta = isDlg
+      ? ('弹窗 · ' + (el.dataset.w || '?') + 'px · ' + (el.dataset.parent || current || ''))
+      : ((el.dataset.w || '?') + '×' + (el.dataset.h || '?') + ' · ' + VAR_NAME + ' · ' + (html.dataset.scheme === 'dark' ? '深色' : '浅色'));
+    var points = (el.dataset.points || '').split('|').filter(Boolean);
+    var galaxy = (el.dataset.galaxy || '').split(',').filter(Boolean);
+
+    // 当前页所有可跳转/可开弹窗的元素 -> 右栏"交互与跳转"（同目标只留一条）
+    var jumps = [];
+    var seenJump = {};
+    function pushJump(type, to, label) {
+      var k = type + '>' + to;
+      if (!to || seenJump[k]) return;
+      seenJump[k] = 1;
+      jumps.push({ type: type, to: to, label: label });
+    }
+    $$('[data-go]', el).forEach(function (x) {
+      pushJump('page', x.dataset.go, (x.textContent || '').trim().slice(0, 18));
+    });
+    if (isDlg) {
+      var parentPage = pageById(el.dataset.parent || '');
+      if (parentPage) pushJump('page', parentPage.dataset.page, '背景页：' + parentPage.dataset.title);
+    } else {
+      $$('[data-open]', el).forEach(function (x) {
+        pushJump('dialog', x.dataset.open, (x.textContent || '').trim().slice(0, 18));
+      });
+    }
+
+    var h = '';
+    h += '<div class="insp-kicker">' + (isDlg ? 'Dialog' : 'Page') + '</div>';
+    h += '<div class="insp-title">' + title + '</div>';
+    h += '<div class="insp-meta">' + meta + '</div>';
+    if (el.dataset.desc) h += '<div class="insp-sec"><h5>说明</h5><p>' + el.dataset.desc + '</p></div>';
+    if (points.length) {
+      h += '<div class="insp-sec"><h5>设计要点</h5><ul>' + points.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul></div>';
+    }
+    if (jumps.length) {
+      h += '<div class="insp-sec"><h5>交互与跳转</h5>';
+      jumps.forEach(function (j) {
+        h += '<button class="insp-jump" data-jump-type="' + j.type + '" data-jump-to="' + j.to + '">' +
+             '<span>' + (j.type === 'dialog' ? '▣' : '→') + '</span><span>' + (j.label || j.to) + '</span>' +
+             '<span class="to">' + j.to + '</span></button>';
+      });
+      h += '</div>';
+    }
+    if (galaxy.length) {
+      h += '<div class="insp-sec"><h5>galaxy 参考分类</h5><div class="insp-chips">' +
+           galaxy.map(function (g) { return '<span class="insp-chip">' + g + '</span>'; }).join('') + '</div></div>';
+    }
+    h += '<div class="insp-sec"><h5>操作</h5><div class="insp-chips">' +
+         '<span class="insp-chip">' + (html.dataset.scheme === 'dark' ? '深色' : '浅色') + '</span>' +
+         '<span class="insp-chip">' + VAR_NAME + '</span>' +
+         '<span class="insp-chip">' + (html.dataset.motion === 'off' ? '动效关' : '动效开') + '</span></div></div>';
+    inspBody.innerHTML = h;
+
+    $$('.insp-jump', inspBody).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.jumpType === 'dialog') openDialog(b.dataset.jumpTo);
+        else { closeDialog(); switchPage(b.dataset.jumpTo); }
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------------- 视图切换 */
+  function setView(v) {
+    view = v;
+    $$('#viewbtns button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === v); });
+    $$('.view').forEach(function (x) { x.classList.remove('on'); });
+    if (v === 'stage') { stage.style.display = ''; }
+    else {
+      stage.style.display = 'none';
+      var el = document.getElementById('view-' + v);
+      if (el) el.classList.add('on');
+      if (v === 'overview') buildOverview();
+      if (v === 'flow') buildFlow();
+      if (v === 'spec') buildSpec();
+    }
+    syncUrl();
+  }
+
+  /* ---------------------------------------------------------------- 总览 */
+  function buildOverview() {
+    var grid = document.getElementById('ovGrid');
+    var count = document.getElementById('ovCount');
+    grid.innerHTML = '';
+    var all = pages.concat(dialogs);
+    count.textContent = all.length + ' 个（页面 ' + pages.length + ' · 弹窗 ' + dialogs.length + '）';
+
+    all.forEach(function (el) {
+      var isDlg = el.hasAttribute('data-dialog');
+      var title = el.dataset.title || '';
+      var w = parseFloat(el.dataset.w) || 1440;
+      var h = parseFloat(el.dataset.h) || (isDlg ? 220 : 900);
+      var card = document.createElement('div');
+      card.className = 'ov-card';
+      card.style.cursor = 'pointer';
+      var frameW = 440;                       // 两列布局下卡片的可用内容宽（保守值，居中显示）
+      var z = Math.min(1, frameW / w);
+      // 卡片高度按页面真实比例算，保证整页完整可见（最多 430px，超长页面裁切）
+      var frameH = Math.min(430, Math.round(h * z) + 18);
+
+      var head = '<div class="ov-head"><b>' + title + '</b><span class="sz">' + (isDlg ? w + 'px' : w + '×' + (el.dataset.h || '?')) + '</span></div>';
+      var body;
+      if (isDlg) {
+        var clone = el.querySelector('.dlg').cloneNode(true);
+        clone.style.setProperty('--dw', w + 'px');
+        clone.style.margin = '0 auto';
+        body = '<div class="ov-frame" style="height:' + frameH + 'px;align-items:flex-start"><div class="ov-inner" style="zoom:' + z.toFixed(3) + '">' + clone.outerHTML + '</div></div>';
+      } else {
+        var cp = el.cloneNode(true);
+        cp.classList.add('active');
+        cp.style.setProperty('--zoom', '1');
+        cp.style.width = w + 'px';
+        cp.style.height = h + 'px';
+        // 克隆页在原页面非激活时，state-block 内联 display 是 none，需要手动恢复默认态
+        $$('.state-block', cp).forEach(function (b) {
+          b.style.display = (b.dataset.for === 'default') ? (b.dataset.display || 'block') : 'none';
+        });
+        body = '<div class="ov-frame" style="height:' + frameH + 'px;align-items:flex-start"><div class="ov-inner" style="zoom:' + z.toFixed(3) + '">' + cp.outerHTML + '</div></div>';
+      }
+      card.innerHTML = head + body +
+        '<div class="ov-foot"><span class="ov-tag">' + (isDlg ? '弹窗' : (el.dataset.group || '页面')) + '</span>' +
+        (el.dataset.galaxy ? '<span class="ov-tag">' + el.dataset.galaxy.split(',')[0] + '</span>' : '') +
+        (el.dataset.states && el.dataset.states.indexOf(',') > 0 ? '<span class="ov-tag">' + el.dataset.states.split(',').length + ' 状态</span>' : '') +
+        '</div>';
+      card.addEventListener('click', function () {
+        if (isDlg) { setView('stage'); openDialog(el.dataset.dialog); }
+        else { setView('stage'); switchPage(el.dataset.page); }
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  /* ---------------------------------------------------------------- 跳转关系图 */
+  function buildFlow() {
+    var wrap = document.getElementById('flowWrap');
+    var svg = document.getElementById('flowSvg');
+    $$('.fl-node,.fl-col-h', wrap).forEach(function (n) { n.remove(); });
+
+    var groups = [];
+    pages.forEach(function (p) {
+      var g = p.dataset.group || '未分组';
+      if (groups.indexOf(g) < 0) groups.push(g);
+    });
+    // 没有 parent 的弹窗兜底成独立列；有 parent 的弹窗跟父页同列，避免跨列长线
+    var orphans = dialogs.filter(function (d) { return !pageById(d.dataset.parent); });
+    if (orphans.length) groups.push('弹窗');
+
+    var COL_W = 180, COL_GAP = 56, ROW_H = 58, ROW_GAP = 14, TOP = 34, LEFT = 6;
+    var pos = {};
+
+    groups.forEach(function (g, ci) {
+      var x = LEFT + ci * (COL_W + COL_GAP);
+      var head = document.createElement('div');
+      head.className = 'fl-col-h';
+      head.textContent = g;
+      head.style.left = x + 'px';
+      head.style.top = '4px';
+      wrap.appendChild(head);
+
+      // 本列的节点：先是本组页面，再是"父页属于本组"的弹窗（同列向下排）
+      var items = pages.filter(function (p) { return (p.dataset.group || '未分组') === g; });
+      dialogs.forEach(function (d) {
+        var par = pageById(d.dataset.parent);
+        if ((par && (par.dataset.group || '未分组') === g) || (g === '弹窗' && !par)) items.push(d);
+      });
+      items.forEach(function (el, ri) {
+        var y = TOP + ri * (ROW_H + ROW_GAP);
+        var isDlg = el.hasAttribute('data-dialog');
+        var id = el.dataset.page || el.dataset.dialog;
+        var node = document.createElement('div');
+        node.className = 'fl-node' + (isDlg ? ' is-dlg' : '') + (id === current ? ' on' : '');
+        node.style.left = x + 'px';
+        node.style.top = y + 'px';
+        node.dataset.fl = id;
+        node.innerHTML = '<b>' + (el.dataset.title || id) + '</b><span>' +
+          (isDlg ? '弹窗 · ' + (el.dataset.w || '?') + 'px' : (el.dataset.w || '?') + '×' + (el.dataset.h || '?')) + '</span>';
+        node.addEventListener('click', function () {
+          if (isDlg) { setView('stage'); openDialog(id); }
+          else { setView('stage'); switchPage(id); }
+        });
+        wrap.appendChild(node);
+        pos[id] = { x: x, y: y, w: COL_W, h: ROW_H, isDlg: isDlg, col: ci };
+      });
+    });
+
+    // 汇总所有跳转边（去重）。只画"前进路径"：目标列在源列右侧的边；
+    // 返回主界面、关闭弹窗这类回边不画线 —— 否则长线穿过所有节点，图会变成蜘蛛网。
+    var edges = [];
+    var seen = {};
+    function addEdge(from, to, kind) {
+      var k = from + '>' + to + '>' + kind;
+      if (seen[k] || !pos[from] || !pos[to]) return;
+      // 反向边不画（返回/关闭是常识）；同列只画向下的边（弹窗挂在父页下方）
+      if (pos[to].x < pos[from].x) return;
+      if (pos[to].x === pos[from].x && pos[to].y <= pos[from].y) return;
+      seen[k] = 1;
+      edges.push({ from: from, to: to, kind: kind });
+    }
+    pages.forEach(function (p) {
+      var from = p.dataset.page;
+      $$('[data-go]', p).forEach(function (x) { addEdge(from, x.dataset.go, 'page'); });
+      $$('[data-open]', p).forEach(function (x) { addEdge(from, x.dataset.open, 'dialog'); });
+    });
+
+    var maxY = 0;
+    Object.keys(pos).forEach(function (k) { maxY = Math.max(maxY, pos[k].y + pos[k].h); });
+    // 跨两列以上的边要走下方通道，通道数量决定画布需要多高
+    var laneCount = edges.filter(function (e) { return pos[e.to].col - pos[e.from].col >= 2; }).length;
+    wrap.style.height = (maxY + 46 + laneCount * 14) + 'px';
+
+    var laneSeq = 0;
+    var paths = edges.map(function (e) {
+      var a = pos[e.from], b = pos[e.to];
+      // 同列：紧邻则垂直短曲线；隔了节点就从右侧列间隙绕过去
+      if (a.col === b.col) {
+        var gapY = b.y - (a.y + a.h);
+        if (gapY < 40) {
+          var vx = a.x + a.w / 2;
+          return 'M' + vx + ' ' + (a.y + a.h) + ' C' + vx + ' ' + (a.y + a.h + 14) + ',' +
+                 (b.x + b.w / 2) + ' ' + (b.y - 14) + ',' + (b.x + b.w / 2) + ' ' + b.y;
+        }
+        var gx = a.x + a.w + 16;
+        var gy1 = a.y + a.h / 2, gy2 = b.y + b.h / 2;
+        return 'M' + (a.x + a.w) + ' ' + gy1 + ' C' + gx + ' ' + gy1 + ',' + gx + ' ' + gy2 + ',' + (b.x + b.w) + ' ' + gy2;
+      }
+      // 跨两列以上：从源节点底部下到通道，水平走，再上到目标节点底部，
+      // 这样长线不会横穿中间列的节点（否则视觉上像是中间节点发出的）
+      if (b.col - a.col >= 2) {
+        var laneY = maxY + 30 + (laneSeq++) * 14;
+        var sx = a.x + a.w / 2, sy = a.y + a.h;
+        var tx = b.x + b.w / 2, ty = b.y + b.h;
+        return 'M' + sx + ' ' + sy + ' C' + sx + ' ' + laneY + ',' + tx + ' ' + laneY + ',' + tx + ' ' + ty;
+      }
+      var x1 = a.x + a.w, y1 = a.y + a.h / 2;
+      var x2 = b.x, y2 = b.y + b.h / 2;
+      var cx = Math.max(30, (x2 - x1) / 2);
+      return 'M' + x1 + ' ' + y1 + ' C' + (x1 + cx) + ' ' + y1 + ',' + (x2 - cx) + ' ' + y2 + ',' + x2 + ' ' + y2;
+    });
+    var defs = '<defs>' +
+      '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3e8bff"/></marker>' +
+      '<marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c084fc"/></marker>' +
+      '</defs>';
+    var pathHtml = edges.map(function (e, i) {
+      var dashed = e.kind !== 'page';
+      return '<path d="' + paths[i] + '" fill="none" stroke="' + (dashed ? '#c084fc' : '#3e8bff') +
+             '" stroke-width="1.6" stroke-opacity="' + (dashed ? '.55' : '.7') + '"' +
+             (dashed ? ' stroke-dasharray="5 4"' : '') +
+             ' marker-end="url(#' + (dashed ? 'ahd' : 'ah') + ')"/>';
+    }).join('');
+    svg.innerHTML = defs + pathHtml;
+  }
+
+  /* ---------------------------------------------------------------- 规范 Token */
+  function buildSpec() {
+    var cs = getComputedStyle(html);
+    var keys = ['--primary', '--primary2', '--bg', '--panel', '--panel2', '--border', '--fg', '--muted',
+                '--ok', '--warn', '--ng', '--radius', '--btnradius', '--gap', '--pad', '--fs'];
+    var h = '';
+    keys.forEach(function (k) {
+      var v = cs.getPropertyValue(k).trim();
+      var isColor = v && (v.charAt(0) === '#' || v.indexOf('rgb') === 0);
+      h += '<span class="k">' + k + '</span>' +
+           '<span class="sw" style="' + (isColor ? 'background:' + v : 'background:#1a2331') + '"></span>' +
+           '<span class="v">' + v + '</span>';
+    });
+    document.getElementById('tokList').innerHTML = h;
+    buildCardSpec();
+    buildMapping();
+  }
+
+  /* ---------------------------------------------------------------- 卡片规范
+     卡片参数表与"本方案卡片气质"都由当前 computed Token 现算：切方案/切明暗时数字跟着变，
+     评审看到的是这套方案真实的卡片参数，而不是一段写死的说明文字。 */
+  var CARD_MOOD = '品红高光 + 发光边：霓虹气质，深色最佳，浅色自动收敛。';
+
+  function buildCardSpec() {
+    var cs = getComputedStyle(html);
+    function v(k) { return cs.getPropertyValue(k).trim(); }
+    function num(k, dflt) { var n = parseFloat(v(k)); return isNaN(n) ? dflt : n; }
+
+    var r = num('--card-r', 10);
+    var pad = num('--card-pad', 16);
+    var gap = num('--card-gap', 14);
+    var fs = num('--fs', 13);
+    var rows = [
+      ['描边', '1px solid var(--card-line)'],
+      ['圆角', r + 'px（内嵌分区 ' + Math.max(0, r - 4) + 'px）'],
+      ['内边距', pad + 'px（紧凑 ' + Math.max(0, pad - 4) + 'px）'],
+      ['卡间距', gap + 'px（= --card-gap）'],
+      ['头部', '图标块 20×20 · 标题 12.5/700 · 副标题 10.5'],
+      ['正文', fs + 'px · 行高 1.6 · 数字等宽 tabular-nums'],
+      ['顶缘高光', 'inset 0 1px 0 ' + v('--card-hi')],
+      ['悬停', '上移 1px + 边框提亮 + 轻投影'],
+      ['卡脚', '负 margin 通栏 · panel2 底 · 11px'],
+      ['语义条', '左缘 3px（.rail）/ 顶线 3px（.top）']
+    ];
+    document.getElementById('cardParamList').innerHTML = rows.map(function (row) {
+      return '<div class="map-i"><span class="k">' + escHtml(row[0]) + '</span>' +
+             '<span class="v">' + escHtml(row[1]) + '</span></div>';
+    }).join('');
+
+    var csEls = document.querySelectorAll('[data-cs]');
+    for (var i = 0; i < csEls.length; i++) {
+      var key = csEls[i].getAttribute('data-cs');
+      csEls[i].textContent = key === 'r' ? r + 'px' : (key === 'hd' ? '12.5px / 700' : '');
+    }
+
+    document.getElementById('cardMood').innerHTML =
+      '<b>' + VAR_NAME + '</b> · ' + CARD_MOOD +
+      '<br>卡片结构规则全稿统一（三段结构、6/9/14 三档间距、单一语义色）；配色/字体/质感/壳层构图/动效性格全部按方案 E 收口，不再保留备选方案。';
+  }
+
+  /* ---------------------------------------------------------------- 落地映射（两栈）
+     设计稿与目标技术栈无关，但"怎么落地"必须给两套：WinForms（GDI+/SunnyUI）与 WPF（XAML）。
+     映射表的值全部从当前方案的 computed Token 实时取，所以切方案/切明暗时两边代码同步变，
+     评审时可以直接指着说"这套方案在你们项目里就是这几个常量"。 */
+  var STACK_NAME = { winforms: 'WinForms', wpf: 'WPF' };
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function hexToRgb(h) {
+    h = (h || '').trim();
+    if (h.charAt(0) !== '#') return null;
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    if (h.length !== 7) return null;
+    return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)];
+  }
+
+  function buildMapping() {
+    var cs = getComputedStyle(html);
+    function v(k) { return cs.getPropertyValue(k).trim(); }
+    function num(k, dflt) { var n = parseFloat(v(k)); return isNaN(n) ? dflt : n; }
+
+    var primary = v('--primary');
+    var rgb = hexToRgb(primary);
+    var rgbTxt = rgb ? rgb.join(',') : primary;
+    var fs = num('--fs', 13);
+    var pt = (fs * 0.75).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    var radius = num('--radius', 10);
+    var btnR = num('--btnradius', 8);
+    var gap = num('--gap', 14);
+    var pad = num('--pad', 16);
+
+    // —— WinForms：GDI+ 自绘 + SunnyUI 混用 ——
+    var wf = [
+      ['--primary', 'Color.FromArgb(' + rgbTxt + ')'],
+      ['--badgegrad', 'new LinearGradientBrush(rect, C1, C2, 45f)'],
+      ['--bg / --panel', 'BackColor：窗体用 bg，卡片用 panel'],
+      ['--border', 'UIPanel.RectColor 或 Pen(1px)'],
+      ['--fg / --muted', 'ForeColor：主文字 / 次文字'],
+      ['--radius', '自绘圆角 r=' + radius + '：GraphicsPath + Region'],
+      ['--btnradius', '按钮圆角 ' + btnR + '（UIPanel.Radius 或自绘）'],
+      ['--gap / --pad', 'Padding ' + gap + ' / ' + pad + '，禁止绝对坐标'],
+      ['--fs', 'Font("Microsoft YaHei UI", ' + pt + 'F)'],
+      ['阴影', '双层 Panel：偏移 2px + 黑 35% 透明'],
+      ['动效', 'Timer 180ms 透明度/位移 + 双缓冲']
+    ];
+
+    // —— WPF：XAML 资源 + ControlTemplate ——
+    var wpf = [
+      ['--primary', '<SolidColorBrush x:Key="PrimaryBrush" Color="' + primary.toUpperCase() + '"/>'],
+      ['--badgegrad', '<LinearGradientBrush StartPoint="0,0" EndPoint="1,1">'],
+      ['--bg / --panel', 'Background="{DynamicResource PanelBrush}"'],
+      ['--border', 'BorderBrush + BorderThickness="1"'],
+      ['--fg / --muted', 'Foreground="{DynamicResource TextBrush}"'],
+      ['--radius', 'CornerRadius="' + radius + '"'],
+      ['--btnradius', 'CornerRadius="' + btnR + '"（ControlTemplate）'],
+      ['--gap / --pad', 'Margin / Thickness：' + gap + ' / ' + pad],
+      ['--fs', 'FontSize="' + fs + '"'],
+      ['阴影', '<DropShadowEffect BlurRadius="22" ShadowDepth="2" Opacity="0.18"/>'],
+      ['动效', 'DoubleAnimation 200ms + CubicEase(EaseOut)']
+    ];
+
+    function render(rows) {
+      return rows.map(function (r) {
+        return '<div class="map-i"><span class="k">' + escHtml(r[0]) + '</span>' +
+               '<span class="v">' + escHtml(r[1]) + '</span></div>';
+      }).join('');
+    }
+    document.getElementById('mapWfList').innerHTML = render(wf);
+    document.getElementById('mapWpfList').innerHTML = render(wpf);
+
+    var isWf = html.dataset.stack !== 'wpf';
+    document.getElementById('mapWf').classList.toggle('is-target', isWf);
+    document.getElementById('mapWpf').classList.toggle('is-target', !isWf);
+    document.getElementById('stackBtn').textContent = STACK_NAME[isWf ? 'winforms' : 'wpf'];
+  }
+
+  function setStack(s) {
+    html.dataset.stack = (s === 'wpf') ? 'wpf' : 'winforms';
+    var isWf = html.dataset.stack !== 'wpf';
+    // 顶栏按钮与映射卡高亮必须立刻同步——不能只在规范视图里更新，
+    // 否则 ?stack=wpf 直达舞台时按钮还显示默认的 WinForms（用户会以为没生效）。
+    document.getElementById('stackBtn').textContent = STACK_NAME[isWf ? 'winforms' : 'wpf'];
+    document.getElementById('mapWf').classList.toggle('is-target', isWf);
+    document.getElementById('mapWpf').classList.toggle('is-target', !isWf);
+    if (view === 'spec') buildSpec();
+    syncUrl();
+  }
+
+  /* ---------------------------------------------------------------- 事件绑定 */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var go = t.closest && t.closest('[data-go]');
+    if (go) { e.preventDefault(); closeDialog(); switchPage(go.dataset.go); return; }
+    var op = t.closest && t.closest('[data-open]');
+    if (op) { e.preventDefault(); openDialog(op.dataset.open); return; }
+    var cl = t.closest && t.closest('[data-close]');
+    if (cl) { e.preventDefault(); closeDialog(); return; }
+  });
+
+  modalLayer.addEventListener('click', function (e) {
+    if (e.target === modalLayer) closeDialog();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeDialog(); return; }
+    // 输入框里按左右键是移动光标，不能切页
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.key === 'ArrowRight' && view === 'stage' && !currentDialog) {
+      var i = pages.findIndex(function (p) { return p.dataset.page === current; });
+      if (i >= 0 && i < pages.length - 1) switchPage(pages[i + 1].dataset.page);
+    }
+    if (e.key === 'ArrowLeft' && view === 'stage' && !currentDialog) {
+      var j = pages.findIndex(function (p) { return p.dataset.page === current; });
+      if (j > 0) switchPage(pages[j - 1].dataset.page);
+    }
+  });
+
+  document.querySelectorAll('#viewbtns button').forEach(function (b) {
+    b.addEventListener('click', function () { setView(b.dataset.view); });
+  });
+
+  document.getElementById('stackBtn').addEventListener('click', function () {
+    setStack(html.dataset.stack === 'wpf' ? 'winforms' : 'wpf');
+  });
+
+  function syncSchemeBtn() {
+    var btn = document.getElementById('schemeBtn');
+    btn.textContent = html.dataset.scheme === 'dark' ? '🌙 深色' : '☀️ 浅色';
+  }
+
+  // 把当前状态写进 URL（?page=&view=&scheme=&state=&dialog=），
+  // 刷新/分享链接能直接回到同一屏。file:// 下 replaceState 可能受限，静默忽略。
+  function syncUrl() {
+    try {
+      var q = new URLSearchParams(location.search);
+      if (current) q.set('page', current); else q.delete('page');
+      q.set('view', view);
+      q.set('scheme', html.dataset.scheme);
+      q.set('stack', html.dataset.stack);
+      if (currentDialog) q.set('dialog', currentDialog); else q.delete('dialog');
+      if (html.dataset.state && html.dataset.state !== 'default') q.set('state', html.dataset.state); else q.delete('state');
+      history.replaceState(null, '', location.pathname + '?' + q.toString());
+    } catch (e) { /* file:// 或沙箱环境不支持改写 URL，不影响使用 */ }
+  }
+
+  document.getElementById('schemeBtn').addEventListener('click', function () {
+    html.dataset.scheme = html.dataset.scheme === 'dark' ? 'light' : 'dark';
+    syncSchemeBtn();
+    if (current) renderInspector(pageById(current));
+    if (view === 'spec') buildSpec();
+    syncUrl();
+  });
+
+  document.getElementById('motionBtn').addEventListener('click', function () {
+    var off = html.dataset.motion === 'off';
+    html.dataset.motion = off ? 'on' : 'off';
+    this.classList.toggle('on', off);
+    this.textContent = off ? '动效 开' : '动效 关';
+  });
+
+  document.getElementById('printBtn').addEventListener('click', function () { window.print(); });
+  document.getElementById('navSearch').addEventListener('input', buildNav);
+  document.getElementById('zoomIn').addEventListener('click', function () { setZoom(zoom + 0.1); });
+  document.getElementById('zoomOut').addEventListener('click', function () { setZoom(zoom - 0.1); });
+  document.getElementById('zoomFit').addEventListener('click', function () { manualZoom = false; fitPage(); });
+
+  document.getElementById('animReplay').addEventListener('click', function () {
+    var p = pageById(current); if (!p) return;
+    p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
+  });
+  document.getElementById('animPulse').addEventListener('click', function () {
+    this.style.animation = 'none'; void this.offsetWidth;
+    this.style.animation = 'sPulse .9s ease 2';
+  });
+
+  window.addEventListener('resize', function () {
+    if (!manualZoom) fitPage();
+    if (view === 'flow') buildFlow();
+  });
+
+  /* ---------------------------------------------------------------- 激活弹窗演示
+     设计稿里把"复制/粘贴/计数/验签结果"四种状态都做出来，评审能直接点：
+     空码 / 长度不对 → 失败原因行；128 字符 → 成功态（真实程序走 LicenseGate.TryActivate）。 */
+  (function () {
+    var code = document.getElementById('actCode');
+    var copyBtn = document.getElementById('actCopy');
+    var pasteBtn = document.getElementById('actPaste');
+    var clearBtn = document.getElementById('actClear');
+    var submit = document.getElementById('actSubmit');
+    var msg = document.getElementById('actMsg');
+    var count = document.getElementById('actCount');
+    if (!code || !submit) return;
+
+    var DONE = '激活成功。重启软件后仍然有效；如需换机授权，请联系厂商重新签发。';
+
+    function setMsg(kind, text) {
+      msg.className = 'act-msg' + (kind ? ' ' + kind : '');
+      msg.lastElementChild.textContent = text;
+    }
+    function norm(v) { return (v || '').replace(/[\s-]/g, '').toUpperCase(); }
+    function refresh() {
+      var n = norm(code.value).length;
+      count.textContent = Math.min(n, 128) + ' / 128 字符';
+      count.style.color = n === 128 ? 'var(--ok)' : (n > 128 ? 'var(--ng)' : '');
+      return n;
+    }
+    code.addEventListener('input', function () {
+      refresh();
+      if (msg.classList.contains('ng')) setMsg('', '激活码只在本机用内置公钥验签，不联网；一机一码，换机需厂商重新签发。');
+    });
+
+    copyBtn.addEventListener('click', function () {
+      var txt = document.getElementById('actDeviceCode').textContent.trim();
+      try {
+        navigator.clipboard.writeText(txt).then(function () {
+          setMsg('ok', '设备码已复制，直接发给厂商即可。');
+        }, function () { setMsg('', '浏览器不允许自动复制，请手动选中设备码复制。'); });
+      } catch (e) { setMsg('', '浏览器不允许自动复制，请手动选中设备码复制。'); }
+    });
+
+    pasteBtn.addEventListener('click', function () {
+      try {
+        navigator.clipboard.readText().then(function (t) {
+          if (!t) { setMsg('', '剪贴板是空的，先把厂商给的激活码复制进来。'); return; }
+          code.value = t.trim(); refresh(); setMsg('', '已粘贴 ' + norm(t).length + ' 个字符，确认无误后点「立即激活」。');
+        }, function () { code.focus(); setMsg('', '浏览器不允许读取剪贴板，请在输入框里按 Ctrl+V。'); });
+      } catch (e) { code.focus(); setMsg('', '浏览器不允许读取剪贴板，请在输入框里按 Ctrl+V。'); }
+    });
+
+    clearBtn.addEventListener('click', function () {
+      code.value = ''; refresh(); setMsg('', '激活码只在本机用内置公钥验签，不联网；一机一码，换机需厂商重新签发。'); code.focus();
+    });
+
+    submit.addEventListener('click', function () {
+      var n = refresh();
+      if (n === 0) { setMsg('ng', '还没有输入激活码。请先复制设备码发给厂商，拿到激活码后粘贴到这里。'); code.focus(); return; }
+      if (n !== 128) { setMsg('ng', '激活码长度不对：应为 128 个字符（5 字符一组），当前 ' + n + ' 个。请整串复制，不要漏行。'); code.focus(); return; }
+      setMsg('ok', DONE);
+      document.getElementById('actStateText').textContent = '永久授权 · 已激活';
+      document.getElementById('actMetaText').textContent = '授权已写入本机，重启软件仍然有效。';
+      var badge = document.getElementById('actBadge');
+      badge.className = 'st ok';
+      badge.innerHTML = '<i class="dot"></i>永久';
+      submit.disabled = true;
+      submit.textContent = '已激活';
+      submit.style.opacity = '.55';
+      code.readOnly = true;
+    });
+  })();
+
+  /* ---------------------------------------------------------------- 采集启停
+     顶栏胶囊既是状态显示也是开关：暂停 = ReaderPoller 停轮询、PendingQueue 保留待发。
+     设计稿只切文案与配色，不动假数据。 */
+  (function () {
+    var running = true;
+    function apply() {
+      document.querySelectorAll('[data-run-toggle]').forEach(function (b) {
+        b.classList.toggle('ok', running);
+        b.classList.toggle('warn', !running);
+        b.innerHTML = '<i class="dot"></i>' + (running ? '采集中' : '已暂停');
+        b.title = running ? '点击暂停采集' : '点击继续采集';
+      });
+      document.documentElement.setAttribute('data-run', running ? 'on' : 'off');
+    }
+    document.querySelectorAll('[data-run-toggle]').forEach(function (b) {
+      b.addEventListener('click', function () { running = !running; apply(); });
+    });
+    apply();
+  })();
+
+  /* ---------------------------------------------------------------- 危险操作确认
+     设计稿只演示交互：点「清空」把当前日志列表清空并给一行提示，不真删磁盘文件。 */
+  document.querySelectorAll('[data-confirm-clear]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var body = document.querySelector('[data-page="logs"] .log-body');
+      if (!body) return;
+      body.innerHTML = '<div style="padding:30px 16px;text-align:center;color:var(--muted);font-size:14px">日志已清空。磁盘文件仍保留在 data/logs 目录，可在「设置 ▸ 日志与数据」里打开或清理。</div>';
+      var cnt = document.querySelector('[data-page="logs"] .card-h.band .sub');
+      if (cnt) cnt.textContent = '0 行';
+    });
+  });
+
+  /* ---------------------------------------------------------------- 启动 */
+  // 把 data-w/data-h 落到 CSS 变量，页面本体与内部 .app 共用同一尺寸
+  pages.forEach(function (p) {
+    p.style.setProperty('--pw', (p.dataset.w || 1440) + 'px');
+    p.style.setProperty('--ph', (p.dataset.h || 900) + 'px');
+  });
+  buildNav();
+  syncSchemeBtn();
+
+  // URL 直达参数：?scheme=light&page=report&state=empty&view=flow&dialog=dlg-confirm
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('scheme') === 'dark' || qs.get('scheme') === 'light') {
+    html.dataset.scheme = qs.get('scheme');
+    syncSchemeBtn();
+  }
+
+  var first = pageById(qs.get('page')) || pages[0];
+  if (qs.get('stack')) setStack(qs.get('stack'));
+  if (first) switchPage(first.dataset.page, { silent: true });
+  setView(qs.get('view') || 'stage');
+  if (qs.get('state')) setState(qs.get('state'));
+  if (qs.get('dialog')) openDialog(qs.get('dialog'));
+})();
+
+/* 顶栏设置下拉（v2 改版）：点击齿轮开合，点选项关闭；点外部关闭。
+   放在捕获阶段：先关菜单，再让全局 data-go / data-open handler 正常执行。 */
+(function () {
+  function closeAll() {
+    document.querySelectorAll('.setmenu.on').forEach(function (m) { m.classList.remove('on'); });
+    document.querySelectorAll('.setbtn.on').forEach(function (b) { b.classList.remove('on'); });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var th = t.closest && t.closest('[data-scheme-toggle]');
+    if (th) {
+      e.preventDefault(); e.stopPropagation();
+      document.getElementById('schemeBtn').click();
+      return;
+    }
+    var tog = t.closest && t.closest('[data-set-toggle]');
+    if (tog) {
+      e.preventDefault(); e.stopPropagation();
+      var menu = tog.parentNode.querySelector('.setmenu');
+      var open = !menu.classList.contains('on');
+      closeAll();
+      if (open) { menu.classList.add('on'); tog.classList.add('on'); }
+      return;
+    }
+    if (t.closest && t.closest('.setmenu')) { closeAll(); return; }
+    closeAll();
+  }, true);
+
+  /* ?setmenu=1 直达：评审截图/分享链接时直接展开设置下拉 */
+  try {
+    var qs = new URLSearchParams(location.search);
+    if (qs.get('setmenu') === '1') {
+      var p = document.querySelector('.page.active') || document.querySelector('.page');
+      if (p) {
+        var b = p.querySelector('.setbtn'), m = p.querySelector('.setmenu');
+        if (b && m) { m.classList.add('on'); b.classList.add('on'); }
+      }
+    }
+  } catch (err) { }
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<Application x:Class="RFIDPostPro.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:RFIDPostPro.App.Converters"
+             xmlns:kxconv="clr-namespace:Kaleidoscope.UI.Converters;assembly=Kaleidoscope.UI"
+             ShutdownMode="OnMainWindowClose">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Themes/ThemeLight.xaml" />
+        <ResourceDictionary Source="Themes/Controls.xaml" />
+        <ResourceDictionary Source="Themes/DialogShellLight.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+
+      <kxconv:TrueToVisibilityConverter x:Key="BoolToVis" />
+      <kxconv:InverseBoolConverter x:Key="InverseBool" />
+      <conv:StringToVisibilityConverter x:Key="StringToVis" />
+      <conv:ConnectionToBrushConverter x:Key="ConnToBrush" />
+      <conv:ConnectionToDimBrushConverter x:Key="ConnToDimBrush" />
+      <conv:OnlineCountToBrushConverter x:Key="OnlineToBrush" />
+      <conv:ResultToBrushConverter x:Key="ResultToBrush" />
+      <conv:CountToVisibilityConverter x:Key="CountToVis" />
+      <conv:ThousandSeparatorConverter x:Key="Thousand" />
+      <conv:RatioToPercentConverter x:Key="RatioToPercent" />
+
+      <Style x:Key="GlobalTextBlock" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Fn.UiFont}" />
+        <Setter Property="FontSize" Value="{DynamicResource Fn.FontSize}" />
+        <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+      </Style>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

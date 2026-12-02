@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RFIDPostPro.Domain.Abstractions;
+using RFIDPostPro.Domain.Configuration;
+
+namespace RFIDPostPro.Business
+{
+    /// <summary>
+    /// 连接监控与退避重连（Docs/03 §3.6、Docs/04 §4.1）。
+    ///
+    /// <para>
+    /// 【旧版为什么会出现 9,828 次重连失败】<br/>
+    /// 旧版在固定 2 秒周期里"连不上就立刻再连"，服务器短暂不可用时
+    /// 每秒打两次连接请求，形成重连风暴。对端（或中间交换机）被 SYN 淹没后
+    /// 更连不上，于是日志里连续刷几十条"与服务器重连失败"。
+    /// </para>
+    ///
+    /// <para>
+    /// 【本类的对策：指数退避】<br/>
+    /// 首次失败后等 5 秒，再失败等 10 秒，再失败 20 秒，上限 30 秒
+    /// （Docs/04 §4.1 的 5→10→20→30）。连上后立刻重置退避计数。
+    /// 这样服务器恢复的瞬间（最多 30 秒内）就能重连上，
+    /// 而断线期间对端只看到零星几次连接尝试。
+    /// </para>
+    ///
+    /// <para>
+    /// 【心跳周期必须大于连接超时，否则会"活锁"】<br/>
+    /// Docs/03 §3.6 特别提醒过这一点：如果心跳 2 秒而连接超时 3 秒，
+    /// 每轮心跳都在"正在连接"状态里被下一轮打断，永远连不上。
+    /// 本类用<b>独立 Timer + Task.Run 执行重连</b>解决：
+    /// 心跳只负责"发现该连的、派一个后台任务去连"，
+    /// 连接本身慢不慢都不阻塞心跳周期。
+    /// </para>
+    ///
+    /// <para>
+    /// 【断线绝不弹窗】Docs/07 §4.4：旧版 9,828 次失败如果每次都弹窗，
+    /// 操作员会被打断到无法工作。本类只抛事件，由界面变灯 + 记日志。
+    /// </para>
+    /// </summary>
+    public class ConnectionMonitor : IDisposable
+    {
+        /// <summary>心跳周期（毫秒）。</summary>
+        private const int HeartbeatMs = 2000;
+
+        /// <summary>退避起始（毫秒）。</summary>
+        private const int BackoffStartMs = 5000;
+
+        /// <summary>退避上限（毫秒）。</summary>
+        private const int BackoffMaxMs = 30000;
+
+        private readonly object _lock = new object();
+        private readonly List<IReaderClient> _readers = new List<IReaderClient>();
+        private IMesClient _mes;
+        private Timer _timer;
+        private volatile bool _disposed;
+
+        /// <summary>每台设备的下次尝试时刻（Environment.TickCount）。</summary>
+        private readonly Dictionary<string, long> _nextAttempt = new Dictionary<string, long>();
+
+        /// <summary>每台设备的连续失败次数（决定退避档位）。</summary>
+        private readonly Dictionary<string, int> _failCount = new Dictionary<string, int>();
+
+        private long _mesNextAttempt;
+        private int _mesFailCount;
+
+        /// <summary>连接状态变化（设备 Id + 是否已连接）。在后台线程触发。</summary>
+        public event EventHandler<ConnectionStateEventArgs> ReaderStateChanged;
+
+        /// <summary>MES 连接状态变化。在后台线程触发。</summary>
+        public event EventHandler<bool> MesStateChanged;
+
+        /// <summary>重连尝试的结果通知（用于日志：只记边沿，不刷屏）。</summary>
+        public event EventHandler<string> ReconnectNotice;
+
+        /// <summary>当前各设备的连续失败次数（界面"详情"展示用）。</summary>
+        public int GetFailCount(string readerId)
+        {
+            lock (_lock)
+            {
+                int n;
+                return _failCount.TryGetValue(readerId ?? "", out n) ? n : 0;
+            }
+        }
+
+        /// <summary>注册要监控的设备（必须在 Start 前调）。</summary>
+        public void AddReader(IReaderClient reader)
+        {
+            if (reader == null || reader.Config == null) return;
+
+            lock (_lock)
+            {
+                _readers.Add(reader);
+                _nextAttempt[reader.Config.Id] = 0;      // 0 = 立即允许尝试
+                _failCount[reader.Config.Id] = 0;
+            }
+
+            // 订阅设备自身的边沿事件，转发给界面（统一从本类出，界面只订一个源）
+            reader.ConnectionChanged += OnReaderConnectionChanged;
+        }
+
+        /// <summary>设置 MES 客户端（可 null = 不监控）。</summary>
+        public void SetMesClient(IMesClient mes)
+        {
+            _mes = mes;
+            if (mes != null)
+                mes.ConnectionChanged += OnMesConnectionChanged;
+        }
+
+        public void Start()
+        {
+            lock (_lock)
+            {
+                if (_timer != null) return;
+                _timer = new Timer(Tick, null, HeartbeatMs, HeartbeatMs);
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (_timer != null) _timer.Dispose();
+                _timer = null;
+            }
+        }
+
+        /// <summary>手动"立即重连"（界面按钮）：清掉退避，下一轮心跳立刻尝试。</summary>
+        public void ForceReconnect(string readerId)
+        {
+            lock (_lock)
+            {
+                if (readerId == null)
+                {
+                    List<string> keys = new List<string>(_nextAttempt.Keys);
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        _nextAttempt[keys[i]] = 0;
+                        _failCount[keys[i]] = 0;
+                    }
+                    _mesNextAttempt = 0;
+                    _mesFailCount = 0;
+                }
+                else
+                {
+                    _nextAttempt[readerId] = 0;
+                    _failCount[readerId] = 0;
+                }
+            }
+        }
+
+        private void Tick(object state)
+        {
+            if (_disposed) return;
+
+            List<IReaderClient> snapshot;
+            lock (_lock)
+            {
+                snapshot = new List<IReaderClient>(_readers);
+            }
+
+            long now = Environment.TickCount;
+
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                IReaderClient r = snapshot[i];
+                if (r == null || r.Config == null) continue;
+
+                // 已连接：只做 socket 层探活（IsConnected 内部会 Poll）
+                if (r.IsConnected) continue;
+
+                string id = r.Config.Id;
+                long due;
+                lock (_lock)
+                {
+                    if (!_nextAttempt.TryGetValue(id, out due)) due = 0;
+                }
+
+                if (unchecked(now - due) < 0) continue;   // 还没到重试时刻
+
+                // 关键：连接动作丢到后台任务，心跳周期绝不被阻塞（防活锁）
+                IReaderClient target = r;
+                System.Threading.Tasks.Task.Run(() => TryConnectReader(target));
+            }
+
+            // MES 重连
+            IMesClient mes = _mes;
+            if (mes != null && !mes.IsConnected)
+            {
+                long due;
+                lock (_lock) { due = _mesNextAttempt; }
+
+                if (unchecked(now - due) >= 0)
+                {
+                    IMesClient target = mes;
+                    System.Threading.Tasks.Task.Run(() => TryConnectMes(target));
+                }
+            }
+        }
+
+        private void TryConnectReader(IReaderClient reader)
+        {
+            if (_disposed) return;
+
+            string id = reader.Config.Id;
+            bool ok = false;
+            string error = null;
+
+            try
+            {
+                ok = reader.EnsureConnected();
+                if (!ok) error = reader.LastError;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            lock (_lock)
+            {
+                if (_disposed) return;
+
+                if (ok)
+                {
+                    int prev = 0;
+                    _failCount.TryGetValue(id, out prev);
+                    _failCount[id] = 0;
+                    _nextAttempt[id] = 0;
+                    // 只在"之前失败过"时提示恢复（边沿，不刷屏）
+                    if (prev > 0) RaiseNotice("设备[" + reader.Config.Name + "] 重连成功！");
+                }
+                else
+                {
+                    int fails = 0;
+                    _failCount.TryGetValue(id, out fails);
+                    fails++;
+                    _failCount[id] = fails;
+
+                    int backoff = ComputeBackoff(fails);
+                    _nextAttempt[id] = unchecked(Environment.TickCount + backoff);
+
+                    // 首次失败与每 5 次失败各记一条（防刷屏，但保证工程师能看到）
+                    if (fails == 1 || fails % 5 == 0)
+                    {
+                        RaiseNotice("设备[" + reader.Config.Name + "] 重连失败（第 " + fails + " 次，"
+                            + (backoff / 1000) + " 秒后重试）：" + (error ?? "未知原因"));
+                    }
+                }
+            }
+        }
+
+        private void TryConnectMes(IMesClient mes)
+        {
+            if (_disposed) return;
+
+            bool ok = false;
+            string error = null;
+
+            try
+            {
+                ok = mes.EnsureConnected();
+                if (!ok) error = mes.LastError;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            lock (_lock)
+            {
+                if (_disposed) return;
+
+                if (ok)
+                {
+                    int prev = _mesFailCount;
+                    _mesFailCount = 0;
+                    _mesNextAttempt = 0;
+                    if (prev > 0) RaiseNotice("与服务器重连成功！");
+                }
+                else
+                {
+                    _mesFailCount++;
+                    int backoff = ComputeBackoff(_mesFailCount);
+                    _mesNextAttempt = unchecked(Environment.TickCount + backoff);
+
+                    if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
+                    {
+                        RaiseNotice("与服务器重连失败（第 " + _mesFailCount + " 次，"
+                            + (backoff / 1000) + " 秒后重试）：" + (error ?? "未知原因"));
+                    }
+                }
+            }
+        }
+
+        /// <summary>5→10→20→30 秒的退避计算。</summary>
+        private static int ComputeBackoff(int failCount)
+        {
+            if (failCount <= 1) return BackoffStartMs;
+
+            long ms = BackoffStartMs;
+            for (int i = 2; i <= failCount && ms < BackoffMaxMs; i++)
+                ms *= 2;
+
+            return (int)Math.Min(ms, BackoffMaxMs);
+        }
+
+        private void OnReaderConnectionChanged(object sender, bool connected)
+        {
+            IReaderClient r = sender as IReaderClient;
+            if (r == null || r.Config == null) return;
+
+            EventHandler<ConnectionStateEventArgs> handler = ReaderStateChanged;
+            if (handler == null) return;
+
+            try { handler(this, new ConnectionStateEventArgs(r.Config.Id, connected)); }
+            catch { }
+        }
+
+        private void OnMesConnectionChanged(object sender, bool connected)
+        {
+            EventHandler<bool> handler = MesStateChanged;
+            if (handler == null) return;
+            try { handler(this, connected); }
+            catch { }
+        }
+
+        private void RaiseNotice(string message)
+        {
+            EventHandler<string> handler = ReconnectNotice;
+            if (handler == null) return;
+            try { handler(this, message); }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+            Stop();
+
+            lock (_lock)
+            {
+                for (int i = 0; i < _readers.Count; i++)
+                {
+                    if (_readers[i] != null)
+                        _readers[i].ConnectionChanged -= OnReaderConnectionChanged;
+                }
+                _readers.Clear();
+
+                if (_mes != null)
+                    _mes.ConnectionChanged -= OnMesConnectionChanged;
+                _mes = null;
+            }
+        }
+    }
+
+    /// <summary>设备连接状态变化事件参数。</summary>
+    public class ConnectionStateEventArgs : EventArgs
+    {
+        /// <summary>设备 Id。</summary>
+        public string ReaderId { get; private set; }
+
+        /// <summary>是否已连接。</summary>
+        public bool Connected { get; private set; }
+
+        public ConnectionStateEventArgs(string readerId, bool connected)
+        {
+            ReaderId = readerId;
+            Connected = connected;
+        }
+    }
+}

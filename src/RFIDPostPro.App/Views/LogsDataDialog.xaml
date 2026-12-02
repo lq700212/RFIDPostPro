@@ -1,0 +1,136 @@
+<ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.LogsDataDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
+        Title="日志与数据"
+        Subtitle="落盘策略 · 排障开关"
+        TitleBackground="{DynamicResource Brush.HeaderGrad}"
+        Width="560" Height="520"
+        WindowStartupLocation="CenterOwner"
+        CaptionHeight="46"
+        ShowInTaskbar="False"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}">
+
+  <Grid Background="{DynamicResource PanelBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="24,20,24,16">
+      <StackPanel>
+
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="日志保留" FontSize="14"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,12,0" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <TextBox Style="{StaticResource AppTextBox}" Width="120"
+                     FontFamily="{DynamicResource Fn.MonoFont}"
+                     Text="{Binding RetainDays, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Text="天" FontSize="13" Foreground="{DynamicResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="8,0,0,0" />
+          </StackPanel>
+        </Grid>
+
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="最低级别" FontSize="14"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,12,0" />
+          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
+                    ItemsSource="{Binding LevelOptions}"
+                    SelectedItem="{Binding MinLevel, Mode=TwoWay}" />
+        </Grid>
+
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="记录原始帧" FontSize="14"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,12,0" />
+          <CheckBox Grid.Column="1" Style="{StaticResource AppSwitch}"
+                    IsChecked="{Binding LogCommFrames, Mode=TwoWay}" />
+          <TextBlock Grid.Column="2" Text="高频开关，仅排障时打开" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" Margin="12,0,0,0" />
+        </Grid>
+
+        <Grid Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="数据目录" FontSize="14"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,12,0" />
+          <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
+                   FontSize="12" FontFamily="{DynamicResource Fn.MonoFont}"
+                   Text="{Binding DataDirectory, Mode=OneWay}" IsReadOnly="True" />
+          <Button Grid.Column="2" Content="打开" Style="{StaticResource AppSmallButton}"
+                  Margin="8,0,0,0"
+                  Command="{Binding OpenDataFolderCommand}" />
+        </Grid>
+
+        <Border Style="{StaticResource AppSeparator}" Margin="0,4,0,12" />
+
+        <!-- 危险操作：设计稿没有单列，但清队列/去重是现场排障必需，收成一行小按钮 -->
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="排障" FontSize="14"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,12,0" />
+          <Button Grid.Column="1" Content="清空待发队列" Style="{StaticResource AppSmallButton}"
+                  Command="{Binding ClearPendingCommand}" />
+          <Button Grid.Column="2" Content="清空去重表" Style="{StaticResource AppSmallButton}"
+                  Margin="8,0,0,0" Command="{Binding ClearDedupCommand}" />
+          <TextBlock Grid.Column="3" Text="清空前会二次确认" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" Margin="12,0,0,0" />
+        </Grid>
+
+        <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" LineHeight="21" Margin="116,14,0,0"
+                   Text="开启「记录原始帧」会让日志量增大约 20 倍，只在排障时开；到期日志按天自动清理。" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+            Padding="24,14">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="取消" Style="{StaticResource AppGhostButton}"
+                IsCancel="True" Margin="0,0,9,0" Click="OnCancelClick" />
+        <Button Content="保存" Style="{StaticResource AppPrimaryButton}"
+                IsDefault="True" Click="OnSaveClick" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</ui:ChromeDialogWindow>

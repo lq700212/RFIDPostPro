@@ -1,0 +1,231 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Kaleidoscope.UI.Converters;
+using RFIDPostPro.App.Converters;
+using RFIDPostPro.App.Services;
+using RFIDPostPro.App.ViewModels;
+using RFIDPostPro.App.Views;
+using RFIDPostPro.Business;
+
+namespace UiShot
+{
+    /// <summary>
+    /// README 截图入口：离屏创建主窗，喂演示数据，逐页渲染 PNG。
+    ///
+    /// <para>
+    /// 【后台安静四件套】ShowActivated=false / ShowInTaskbar=false /
+    /// Left=Top=-20000 / 渲染走 RenderTargetBitmap 而不是屏幕抓取。
+    /// 截图过程中不会抢占用户正在操作的窗口，也不会进任务栏。
+    /// </para>
+    /// </summary>
+    internal static class Program
+    {
+        private const int Width = 1440;
+        private const int Height = 900;
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            string root = FindRepoRoot();
+            string errorPath = Path.Combine(root, "tools", "UiShot", "uishot_error.txt");
+
+            try
+            {
+                // 配置、data、日志都以运行目录为基准（只读配置，不写回）
+                Directory.SetCurrentDirectory(Path.Combine(root, "00_ExeBuild"));
+                string outDir = Path.Combine(root, "docs", "images", "desktop");
+                Directory.CreateDirectory(outDir);
+
+                // 不使用 App.xaml.cs 的启动链（它会连接设备并 Show 窗口），
+                // 这里手动装配与 App.xaml 完全一致的资源：
+                //   3 个字典（主题 / 控件样式 / 弹窗外壳）+ 10 个转换器。
+                // 绝对 pack URI 显式带 RFIDPostPro 程序集名，避免 WPF 去 UiShot.exe 里找。
+                Application app = new Application();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+                app.Resources.MergedDictionaries.Add(LoadDict("Themes/ThemeLight.xaml"));
+                app.Resources.MergedDictionaries.Add(LoadDict("Themes/Controls.xaml"));
+                app.Resources.MergedDictionaries.Add(LoadDict("Themes/DialogShellLight.xaml"));
+
+                app.Resources["BoolToVis"] = new TrueToVisibilityConverter();
+                app.Resources["InverseBool"] = new InverseBoolConverter();
+                app.Resources["StringToVis"] = new StringToVisibilityConverter();
+                app.Resources["ConnToBrush"] = new ConnectionToBrushConverter();
+                app.Resources["ConnToDimBrush"] = new ConnectionToDimBrushConverter();
+                app.Resources["OnlineToBrush"] = new OnlineCountToBrushConverter();
+                app.Resources["ResultToBrush"] = new ResultToBrushConverter();
+                app.Resources["CountToVis"] = new CountToVisibilityConverter();
+                app.Resources["Thousand"] = new ThousandSeparatorConverter();
+                app.Resources["RatioToPercent"] = new RatioToPercentConverter();
+
+                AppHost host = new AppHost();
+                host.Initialize("appsettings.json");
+                ThemeService.Apply(true);           // 先截深色图（交付默认是浅色，见下）
+
+                // 截图里的设备地址用示例段，README 不暴露旧线内网 IP
+                DemoSeeder.MaskAddresses(host);
+
+                MainViewModel vm = new MainViewModel(host);
+
+                MainWindow win = new MainWindow
+                {
+                    DataContext = vm,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Left = -20000,
+                    Top = -20000,
+                    Width = Width,
+                    Height = Height,
+                    WindowState = WindowState.Normal
+                };
+
+                win.Show();
+                Pump(win);
+
+                DemoSeeder.Seed(host, vm);
+                Pump(win);
+
+                // 1~5：深色主题下逐页渲染（日志已并入首屏，不再有独立日志页）
+                vm.IsMainPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "01_overview.png");
+
+                vm.IsDevicesPageSelected = true;
+                Pump(win);
+                // 展开"通讯参数"，让设备页展示低频配置项（真实点击，不是直接改 Visibility）
+                ToggleCommParams(win);
+                Pump(win);
+                Shot(win, outDir, "02_devices.png");
+                ToggleCommParams(win);   // 收起，保持其他页的默认状态
+
+                vm.IsStationsPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "03_stations.png");
+
+                vm.IsRecordsPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "04_records.png");
+
+                vm.IsDiagnosticsPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "05_diagnostics.png");
+
+                // 7：浅色主题对照（与 Ctrl+D 走同一个 ThemeService）
+                ThemeService.Apply(false);
+                vm.IsMainPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "07_overview_light.png");
+
+                host.Dispose();
+                Environment.Exit(0);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(errorPath));
+                    File.WriteAllText(errorPath, ex.ToString());
+                }
+                catch { }
+                return 1;
+            }
+        }
+
+        /// <summary>按主程序程序集加载资源字典（绝对 pack URI，不依赖入口程序集）。</summary>
+        private static ResourceDictionary LoadDict(string relativePath)
+        {
+            return new ResourceDictionary
+            {
+                Source = new Uri(
+                    "pack://application:,,,/RFIDPostPro;component/" + relativePath,
+                    UriKind.Absolute)
+            };
+        }
+
+        /// <summary>等布局 / 绑定 / ContentControl 模板实例化跑完（不睡固定时长）。</summary>
+        private static void Pump(Window win, int rounds = 6)
+        {
+            for (int i = 0; i < rounds; i++)
+            {
+                win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
+                win.UpdateLayout();
+            }
+        }
+
+        /// <summary>点一下"通讯参数"折叠头（真实点击，走 View 的 Click handler）。</summary>
+        private static void ToggleCommParams(Window win)
+        {
+            Button button = FindByName<Button>(win, "CommHeaderButton");
+            if (button != null)
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+
+        private static T FindByName<T>(DependencyObject root, string name)
+            where T : FrameworkElement
+        {
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                T element = child as T;
+                if (element != null && element.Name == name) return element;
+
+                T found = FindByName<T>(child, name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static void Shot(Window win, string dir, string fileName)
+        {
+            win.UpdateLayout();
+
+            FrameworkElement root = win.Content as FrameworkElement;
+            if (root == null) throw new InvalidOperationException("主窗没有内容根");
+
+            int w = (int)Math.Round(root.ActualWidth);
+            int h = (int)Math.Round(root.ActualHeight);
+            if (w <= 0 || h <= 0)
+                throw new InvalidOperationException("主窗尚未完成布局：" + w + "x" + h);
+
+            DpiScale dpi = VisualTreeHelper.GetDpi(root);
+
+            RenderTargetBitmap rtb = new RenderTargetBitmap(
+                (int)Math.Round(w * dpi.DpiScaleX),
+                (int)Math.Round(h * dpi.DpiScaleY),
+                96 * dpi.DpiScaleX,
+                96 * dpi.DpiScaleY,
+                PixelFormats.Pbgra32);
+            rtb.Render(root);
+
+            PngBitmapEncoder encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(rtb));
+
+            string path = Path.Combine(dir, fileName);
+            using (FileStream fs = File.Create(path))
+                encoder.Save(fs);
+
+            Console.WriteLine("shot " + fileName + " " + w + "x" + h);
+        }
+
+        /// <summary>从 exe 所在目录向上找 RFIDPostPro.sln（不依赖调用者的当前目录）。</summary>
+        private static string FindRepoRoot()
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                if (File.Exists(Path.Combine(dir, "RFIDPostPro.sln"))) return dir;
+                DirectoryInfo parent = Directory.GetParent(dir);
+                dir = parent == null ? null : parent.FullName;
+            }
+            throw new DirectoryNotFoundException("找不到 RFIDPostPro.sln，UiShot.exe 必须放在仓库目录内运行");
+        }
+    }
+}

@@ -1,0 +1,221 @@
+<UserControl x:Class="RFIDPostPro.App.Views.LogFeedView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:LogsViewModel}"
+        d:DesignWidth="420" d:DesignHeight="320">
+
+  <!--
+    ======================== 首屏实时日志（原"最近读取"卡片位置） ========================
+    【为什么把日志搬到首屏】产线操作员看得最多的是"现在有没有异常"，
+    日志是实时事件流，比历史数据查询的打开频率高。原独立日志页已下线，
+    完整能力（关键词、日期、导出目录）下沉到齿轮菜单的"日志与数据"弹窗。
+
+    【保留的能力】级别筛选、自动滚动开关、清空视图、打开日志目录——
+    这四项是现场排障最常用的，全部保留；面板空间有限，不再放关键词输入框
+    （关键词搜索去日志文件里查，或用"日志与数据"弹窗）。
+
+    【性能】列表用虚拟化 ListBox（Recycling）：日志缓冲 2000 行，
+    不虚拟化时每次追加都会重排全部行，滚动会明显卡顿（项目已踩过的坑）。
+  -->
+
+  <UserControl.Resources>
+    <Style x:Key="FeedLink" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" Padding="4,2">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- ======================== 卡头 ======================== -->
+    <Border Grid.Row="0" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
+            Padding="16,9">
+      <Grid>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Border Width="24" Height="24" CornerRadius="8"
+                  Background="{DynamicResource PrimaryDimBrush}"
+                  VerticalAlignment="Center">
+            <TextBlock Text="≡" FontSize="13"
+                       Foreground="{DynamicResource PrimaryBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="实时日志" FontSize="15.5" FontWeight="Bold"
+                     Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
+                     VerticalAlignment="Center" />
+          <TextBlock Text="{Binding HeaderSubText}" FontSize="12.5"
+                     Foreground="{DynamicResource MutedBrush}"
+                     Margin="8,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Button Content="打开目录" Style="{StaticResource FeedLink}"
+                HorizontalAlignment="Right" VerticalAlignment="Center"
+                Command="{Binding OpenFolderCommand}"
+                ToolTip="打开日志文件所在目录" />
+      </Grid>
+    </Border>
+
+    <!-- ======================== 工具条 ======================== -->
+    <Border Grid.Row="1" Padding="12,6"
+            BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1">
+      <Grid>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <ComboBox Style="{StaticResource AppComboBox}"
+                    Width="104" Height="28" FontSize="12" Padding="9,0"
+                    VerticalContentAlignment="Center"
+                    ItemsSource="{Binding LevelOptions}"
+                    SelectedItem="{Binding LevelFilter, Mode=TwoWay}"
+                    ToolTip="按日志级别筛选" />
+          <TextBlock Text="自动滚动" FontSize="12"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" Margin="10,0,0,0" />
+          <CheckBox Style="{StaticResource AppSwitch}" Margin="6,0,0,0"
+                    VerticalAlignment="Center"
+                    IsChecked="{Binding AutoScroll, Mode=TwoWay}"
+                    ToolTip="只在你停留在最新一行时自动滚动，往上翻历史不会被打断" />
+        </StackPanel>
+
+        <Button Content="清空" Style="{StaticResource FeedLink}"
+                HorizontalAlignment="Right" VerticalAlignment="Center"
+                Command="{Binding ClearViewCommand}"
+                ToolTip="仅清空界面，日志文件保留" />
+      </Grid>
+    </Border>
+
+    <!-- ======================== 日志正文 ======================== -->
+    <Grid Grid.Row="2">
+      <ListBox x:Name="LogFeedList" ItemsSource="{Binding Rows}"
+               Background="Transparent" BorderThickness="0" Padding="0,4"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ScrollViewer.VerticalScrollBarVisibility="Auto"
+               VirtualizingStackPanel.IsVirtualizing="True"
+               VirtualizingStackPanel.VirtualizationMode="Recycling"
+               Focusable="False">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <ContentPresenter />
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="{x:Type vm:LogRowViewModel}">
+            <Border Height="28" Padding="12,0">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="Background" Value="Transparent" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Level}" Value="Error">
+                      <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Warn">
+                      <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="54" />
+                  <ColumnDefinition Width="42" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" Text="{Binding TimeText}"
+                           FontSize="11.5" FontFamily="{DynamicResource Fn.MonoFont}"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1" Text="{Binding LevelText}"
+                           FontSize="10.5" FontWeight="Bold"
+                           VerticalAlignment="Center">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Level}" Value="Warn">
+                          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Level}" Value="Error">
+                          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Level}" Value="Debug">
+                          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+
+                <TextBlock Grid.Column="2" Text="{Binding Message}"
+                           FontSize="12" Foreground="{DynamicResource FgBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Message}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Level}" Value="Error">
+                          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Level}" Value="Debug">
+                          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- 空态：一条日志都没有时（日志文件仍可能已有旧内容） -->
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                  IsHitTestVisible="False"
+                  Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+        <TextBlock Text="≡" FontSize="30" Opacity="0.30"
+                   Foreground="{DynamicResource MutedBrush}"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="暂无日志" FontSize="14" FontWeight="SemiBold"
+                   Foreground="{DynamicResource FgBrush}"
+                   HorizontalAlignment="Center" Margin="0,8,0,0" />
+        <TextBlock Text="{Binding EmptyHintText}" FontSize="12"
+                   Foreground="{DynamicResource MutedBrush}"
+                   HorizontalAlignment="Center" Margin="0,4,0,0"
+                   TextWrapping="Wrap" MaxWidth="260" TextAlignment="Center" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

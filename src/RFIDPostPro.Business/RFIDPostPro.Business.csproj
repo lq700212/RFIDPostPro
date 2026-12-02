@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    RFIDPostPro.Business 应用层（业务编排）
+
+    【职责】
+      · TagPipeline          标签 → 记录 → 上报 的管道（含去重）
+      · ConnectionMonitor    心跳与退避重连编排
+      · PollingOrchestrator  每台设备的轮询任务调度
+      · ResendScheduler      重发调度
+      · AppHost              宿主门面（装配上面所有东西，界面只依赖它）
+
+    【红线】
+      · 本层<b>不引用任何 UI</b>（WPF/WinForms 都不许），只通过事件与上层沟通；
+      · 本层<b>不做网络 IO</b>，一律经 Infrastructure 的 IReaderClient/IMesClient；
+      · 跨线程回 UI 的责任在 Presentation 层（订阅方自己 Dispatcher 封送）。
+
+    【依据】Docs/03_架构设计说明.md §4「业务管道设计」+ §6「线程模型」。
+    ========================================================================= -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>RFIDPostPro.Business</RootNamespace>
+    <AssemblyName>RFIDPostPro.Business</AssemblyName>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
+    <ProjectReference Include="..\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

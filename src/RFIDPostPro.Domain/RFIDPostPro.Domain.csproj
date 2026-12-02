@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    RFIDPostPro.Domain 领域层（纯模型 + 协议编解码）
+
+    【职责】只放"与 IO 无关"的东西：业务实体、读写器帧编解码、MES 报文编解码、
+            EPC 解析、配置模型。这一层 100% 可单测，不引用任何网络/文件/UI。
+
+    【红线】本工程禁止引用：
+      · System.Net.Sockets / System.IO（除纯字符串/时间处理）
+      · Kaleidoscope / Kaleidoscope.UI（通讯与界面在更外层）
+      · 任何 NuGet 包（配置序列化也留在 Infrastructure）
+    引用一个 System.IO 或 Socket 就说明代码放错层了。
+
+    【依据】Docs/03_架构设计说明.md §1「四层分离」+ §8「单测重点」。
+    ========================================================================= -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>RFIDPostPro.Domain</RootNamespace>
+    <AssemblyName>RFIDPostPro.Domain</AssemblyName>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,306 @@
+﻿# AGENTS.md — RFID 产线数据采集上位机（RFIDPostPro）
+
+> 本文件是 AI 助手在本项目开工前的**强制前置阅读**。开工前先读本文件，明确角色、架构、红线与约定。
+> 优先级：本文档 > 项目已有代码风格 > 通用最佳实践。
+
+## 项目角色
+
+你是本项目的**资深维护工程师**，负责：①继续按 Docs 把功能做完整；②修 bug；③沉淀约定。
+改动必须**可编译、可运行、风格统一**，关键改动后更新 `CHANGELOG.md`。
+
+**这个项目是什么**：面向 RFID 产线的数据采集上位机（WPF + MVVM 实现）。
+程序跑在产线工控机上，负责从 6 台 RFID 读写器的 48 个天线口轮询标签、
+按天线映射到 9 个工位、把读取记录上报 MES、失败自动重发、并按天落盘。
+
+**唯一事实来源**：`Docs/` 下的 01~07 调研文档与 `Docs/ui_design_mockups.html` 设计稿。
+业务口径（帧结构、工位号、重发策略）与视觉口径（色板、布局）都以 Docs 为准，
+代码与 Docs 冲突时先看 Docs 是否已更新，不要凭印象改。
+
+## 技术栈与选型（重要，别被 Docs 误导）
+
+| 项 | 取值 | 说明 |
+| --- | --- | --- |
+| 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | Docs/02 写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
+| UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，当前 **V2.6.1** / `6d8a58c`） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对） |
+| 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
+
+## 工程结构（四层，依赖只能往下）
+
+```
+src/
+├── RFIDPostPro.Domain/          纯模型与协议（零依赖，可单测）
+│   ├── Models/                  Carrier / Station / ReadRecord / ReadStatus / MesResult ...
+│   ├── Configuration/           ReaderConfig / AntennaMapping / AppSettings
+│   └── Protocols/               ReaderFrame / ReaderFrameParser / IReaderChecksum
+│                                MesMessageCodec / EpcParser
+├── RFIDPostPro.Infrastructure/  网络与 IO（只依赖 Domain）
+│   ├── Tcp/                     TimeoutConnector / ReaderClient / MesClient
+│   ├── Storage/                 DedupStore / PendingQueue / JsonConfigRepository
+│   └── Logging/                 DailyFileLogger
+├── RFIDPostPro.Business/        业务编排（只依赖 Domain + Infrastructure，禁 UI）
+│   ├── TagPipeline              标签 → 记录 → 上报（含去重）
+│   ├── ConnectionMonitor        心跳与退避重连
+│   ├── ReaderPoller             天线轮转轮询
+│   ├── ResendScheduler          重发调度
+│   └── Services/AppHost         宿主门面（装配/启停/热更/释放）
+└── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
+00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/）
+Docs/                            调研与设计文档（唯一事实来源）
+tools/make_icon.py               图标生成脚本
+```
+
+**分层红线**：
+- `Domain` 不许引任何第三方库、不许引 UI；
+- `Infrastructure` 不许引 UI，不许依赖 `Business`；
+- `Business` **不许引任何 UI**（WPF/WinForms 都不许），只通过事件与上层沟通；
+- 只有 `App` 能碰 WPF。VM **不 new Window**（开窗一律走 `DialogService`）。
+
+## 关键设计决策（改了要先想清楚）
+
+### 1. 校验算法默认 `None`
+`Docs/04` 逆向在 1,255 帧上穷举了 10 类校验算法，最高命中率 7.6%，**没有确认出校验算法**。
+所以设计成插件化 `IReaderChecksum`（Xor8/Sum8/None/Registry），默认 `None` 不做校验，
+靠 `A0 + LEN` 分帧兜底。**现场拿到厂家协议后再补**，别自己猜一个算法上去。
+
+### 2. 导出用 CSV 不用 xlsx
+Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字型编码（如载体号 `0244`）
+用 `="0244"` 包一层，防止 Excel 吃掉前导零。
+
+### 3. 全断线不遮挡整屏
+现场没接设备时"全部断线"是常态。**不许**把整屏换成提示块（那样界面永远空白，
+连配置入口都没有）。正确做法：顶部一条细横幅提示 + 内容区照常显示（KPI 显示 0、
+工位节点显示灰色），让人看得出"系统是活的，只是没连上"。
+
+### 4. 页面只实例化当前页
+`MainWindow` 用 `ContentControl` + `DataTemplate` 绑定 `MainViewModel.CurrentPageContent`，
+**不是**把 8 个 View 并排写死用 `Visibility` 切换。原因：8 个 View 常驻会让无障碍树里
+同一个按钮重复 8 份（自动化工具无法唯一定位），且不可见页面的事件订阅与动画都在空转。
+
+## 铁律（违反即返工）
+
+1. **文件编码必须 UTF-8**。写文件用 write/edit 工具。
+   **禁止用 PowerShell `Set-Content`/`Out-File` 处理含中文的 XAML/C#**——PS 5.1 会按 ANSI
+   解码 UTF-8 文件再写成 GBK，中文注释直接变乱码（本项目 `ThemeLight.xaml` 曾中招，
+   注释变成 `鍩虹鑹叉澘`，代码虽没坏但注释全废）。
+2. **XAML 注释里禁止连续 `--`**（XML 规范不允许，MSBuild 报 `MC3000`）。
+   分隔线用 `====` 或 `---`（单个连字符）。
+3. **主题键必须用 `DynamicResource`**，绝不用 `StaticResource`。换肤靠替换
+   `MergedDictionaries` 里的字典实现，`StaticResource` 在解析时就把值固化进控件，
+   之后换字典完全不生效。
+4. **`ConverterParameter` 不要写 `invert`** 这种裸值——XAML 属性里的逗号会被解析器
+   当分隔符，报 `MC3000 Name cannot begin with '{'`。用 `InverseBool` 转换器代替。
+5. **资源键的类型必须与目标属性匹配**：
+   - `Border.CornerRadius` 要 `CornerRadius`，不是 `sys:Double`；
+   - `Padding`/`Margin` 要 `Thickness`，不是 `sys:Double`；
+   类型不符会在**运行期**抛"「12」不是属性「CornerRadius」的有效值"并弹运行错误框
+   （编译期查不出来，只有打开那个窗才炸）。
+6. **改动后必须构建验证**：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error。
+   SDK 风格工程新增文件有时漏编（增量构建不发现），报"成员不存在"时删
+   `src\RFIDPostPro.App\obj` + `bin` 后重建。
+7. **UI 改动必须真机截图目检，且新增控件前先查库**。本项目 UI 坑位多（见下节），只靠读代码
+   判断"应该没问题"基本都会漏。截图用 `agent-desktop` 的 `screenshot`，发现不对当场修。
+   新建任何控件/样式/转换器前，先读
+   `ThirdParty/Kaleidoscope/Kaleidoscope.UI/AGENT_UI_GUIDE.md`，并跑
+   `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\tools\kx_ui_audit.py src --strict`；
+   库内有对应物就直接用（本项目只复用行为/结构类，不合并库样式族，理由见复用矩阵）。
+8. **不主动 commit/push**，除非用户明确要求。
+9. **改动默认不考虑向后兼容**（未上线、无存量包袱）：删旧逻辑一律不留兼容分支。
+10. **运行配置不当源码改**：`00_ExeBuild\` 是编译输出兼运行目录，
+    `appsettings.json` / `data/` / 日志都是运行数据，改配置改那边的文件，别在代码里写死。
+
+## 已知 UI 坑位（血泪，改界面之前先读）
+
+| 症状 | 根因 | 正确做法 |
+| --- | --- | --- |
+| 弹窗一打开就弹"运行错误：12 不是 CornerRadius 的有效值" | 资源键类型错（`sys:Double` 赋给 `CornerRadius`） | 键定义成 `<CornerRadius x:Key="...">12</CornerRadius>` |
+| 浅色主题下弹窗标题栏变白、白字看不见 | 库 `TitleBar.ApplyTitleBackground` 在 `TitleBackground` 为 null 时执行 `ClearValue`，把键引用清掉了 | 每个 `ChromeDialogWindow` 都写 `TitleBackground="{DynamicResource Brush.HeaderGrad}"` |
+| 浅色主题下弹窗还是深色 | `DialogShell.xaml` 里颜色写死成深色值 | 深浅两套：`DialogShell.xaml` + `DialogShellLight.xaml`，`ThemeService` 同时替换 |
+| 切主题后弹窗外壳没变 | `ThemeService` 按路径匹配字典时用了 `/DialogShell`，但 `App.xaml` 里是相对路径 `Themes/DialogShell.xaml`（无前导斜杠） | 匹配串用 `DialogShell`（不带斜杠） |
+| 页面内容全空、绑定全失效 | 页面的 `DataContext` 绑成了主 VM 而不是子 VM | `DataContext="{Binding Overview}"` 这种，不是 `{Binding}` |
+| 日志有数据但中间盖着"还没有日志" | `Rows` 变化后没 `Raise(nameof(IsEmpty))` | 每次增删行都显式通知 `IsEmpty` |
+| 切换筛选后历史全没了 | 筛选时直接 `Rows.Clear()` 把唯一数据源清了 | 全量缓冲 `_buffer` + 视图 `Rows` 两级，切筛选只重建视图 |
+| 同一按钮在无障碍树里重复 N 份 | N 个页面 View 同时挂在视觉树上 | 用 `ContentControl` + `DataTemplate`，只实例化当前页 |
+| 表格里每行按钮都叫"详情"，无法定位 | 按钮无障碍名相同 | 绑 `AutomationProperties.Name` 带上行标识（如"详情：设备一"） |
+| 弹窗内容区出现不必要的滚动条 | 窗口高度比内容矮 1px | 把窗口 `Height` 调大到内容刚好不滚 |
+| 断线横幅压住 KPI 卡片上沿 | 横幅和 KPI 都在 `Grid.Row=0` 且用了负 Margin | 横幅占独立一行，KPI 顺移 |
+| 库的子类控件设了 `Foreground` 不生效、图标发黑 | 子类没重设 `DefaultStyleKeyProperty`，继承了父类的样式键，`Generic.xaml` 里给子类写的默认样式永远不应用 | 每个下沉子类静态构造里都要 `DefaultStyleKeyProperty.OverrideMetadata(typeof(子类), new FrameworkPropertyMetadata(typeof(子类)))` |
+| 点主题按钮"闪一下又变回去" | 宿主给按钮同时绑了 `Click`/`Command` 切主题，与控件内部在动画中途翻转 `IsDarkTheme` 互相覆盖 | `KxThemeSwitchButton` 只做 `IsDarkTheme="{Binding IsDarkTheme, Mode=TwoWay}"`，不要再绑任何切主题的命令 |
+| 流水/列表最后一行多一条横线，底部显得厚重 | 每行都画了下边框，设计稿 `.fl:last-child` 是 `border-bottom: none` | 行 `BorderThickness` 必须写进 Style 的 Setter（本地值优先级高于 Style），再用 `DataTrigger` 绑 `IsLast` 覆盖为 `0` |
+| 设计稿某页内容一多，页脚整条消失 | `.app-main` 是纵向 flex 的子项，默认 `min-height:auto` 会被内容撑高，超出 `.app` 的 `overflow:hidden` | `.app-main` 必须写 `min-height:0`（设计稿 `ui_design_mockups.html`） |
+| 设计稿导航图标/文字丢失、页面渲染出 `"devic` 之类残字 | 用整段正则替换 HTML 结构时把 `<a>` 标签与文本顺序改坏 | 改设计稿的块级结构用「定位起始索引 → 整块替换」，替换后必须刷新目检，不要用跨标签的正则 |
+| 图标显示成空心方框（tofu） | 用了微软雅黑回退链里没有的符号（实测 `⚿` U+26BF），WPF 缺字形不报错只画方框 | 图标优先用项目里已验证的几何符号（◐ ◈ ⇄ ≡ ⚠ ✓）；确实需要特定图形时用 `Segoe MDL2 Assets` 码位（锁 `&#xE72E;`），并显式写 `FontFamily="Segoe MDL2 Assets"` |
+| 构建报 MC3024「Style 属性已设置」 | 同一个 Border/TextBlock 既写 `Style="{StaticResource X}"` 又在元素里写 `<Border.Style>` | 只能二选一：元素内写 `<Border.Style><Style BasedOn="{StaticResource X}">`，外层不要再写 Style 属性 |
+| 目检时 Popup / 齿轮菜单截不到 | Popup 是独立 HWND，`screenshot --window` 只抓主窗 | 用整屏截图（`--screen 0`）目检；Popup 的菜单项要加 `AutomationProperties.Name`，否则 UIA 名为空、自动化点不到 |
+| 切深浅色后日志正文 / 诊断报文变成看不清的深色 | VM 用 `ThemeService.GetBrush("FgBrush")` 拿到的是**一次性画刷快照**；换肤只替换资源字典，快照不跟着变 | 颜色一律在 XAML 用 `DynamicResource` + `DataTrigger` 按状态分支；必须由 VM 计算的颜色（如顶栏采集胶囊）在 `ThemeService.Changed` 里重算并通知 |
+| 离屏截图 harness 一启动就抛「找不到资源 Themes/*.xaml / assets/app.ico」 | `App.xaml` 与 `MainWindow.xaml` 里的**相对资源 URI 按入口程序集解析**；harness 的入口是 UiShot.exe，不是 RFIDPostPro.exe。`Application.ResourceAssembly` 在 Application 实例创建后不可再改 | harness 里手动加载三个主题字典（绝对 pack URI 显式带 `RFIDPostPro;component`），并把 `/Assets/app.ico`、`app-64.png` 以同路径 `<Resource Include ... Link="Assets\..." />` 链进 harness 项目；不要改主程序 XAML |
+| 按 Alt/Tab 时按钮外圈出现 1px 黑色虚线 | 自定义 `Style` 没设 `FocusVisualStyle`，继承系统默认焦点视觉；系统模板（Calendar/DateGrid/库控件）从 `SystemParameters.FocusVisualStyleKey` 取默认值 | `Controls.xaml` 定义 `AppFocusVisual`（主色半透明圆角描边），所有自定义样式加 `FocusVisualStyle` Setter；再用 `<Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}" BasedOn="{StaticResource AppFocusVisual}" />` 覆盖系统键兜底。焦点框只在键盘导航时出现，静态截图看不到，必须真机按 Tab 目检 |
+| 通讯诊断页抓包几分钟后滚动卡顿 | `ScrollViewer + ItemsControl` 不虚拟化，5000 行 `TextBlock+Run` 每次追加/滚动都全量重排 | 报文流用虚拟化 `ListBox`（`VirtualizingStackPanel.VirtualizationMode=Recycling`），`ItemContainerStyle` 去掉选中/焦点外观；自动滚底要递归查找模板里的 `ScrollViewer`（`x:Name` 拿不到） |
+| 诊断页"校验失败"永远 0、"只显示异常"永远空 | 异常标记只在 `Transact` 返回 null 时推断，重试成功后校验失败丢失；`ReaderPoller.RaiseAttempt(..., false)` 恒 false | `IReaderClient.FrameIssue` 在客户端内部检测并上报校验失败/结构不合法；无应答补一条 `RaiseAttempt(false, null, "无应答：...", true)`；`CommTraceEventArgs.IsChecksumFailure` 单独统计 |
+| 默认主题改浅色后启动仍闪一帧深色 | `/App.xaml` 的合并字典写死深色，`UiSettings` 构造函数默认 `dark`，`ThemeService.IsDark` 默认 true | 三处同时改：`App.xaml` 合并 `ThemeLight.xaml` + `DialogShellLight.xaml`、`UiSettings.Theme="light"`（只有明确 `dark` 才深色）、`ThemeService.IsDark=false` |
+| 弹窗标题栏配色突兀、与主窗不像一个软件 | `DialogShell*.xaml` 的 `Brush.HeaderGrad` 写死紫→青渐变，与主窗顶栏 `BarBrush`（纯色）不是一套 | `Brush.HeaderGrad` 改成淡紫品牌调纯色（深 `#171334` / 浅 `#F1EDFD`），靠 `Brush.TopbarBorder` 底边线分隔；同时 `Brush.TopbarFg` 必须深浅两套（浅色底上白字看不见），并补 `Brush.Shell.TitleSubFg`（库 TitleBar 副题色，取不到就回落白字） |
+| 弹窗"上圆下方"、下两角是方的 | WPF 的 `Border.CornerRadius` **只裁自身背景、不裁子元素**；弹窗内容根是实底 `Grid`（`Background=PanelBrush`），把库骨架卡片下两角的圆弧填成了方角 | 复用库 `KxShellDefaults.UseContentClip = true`（`App.OnStartup` 设一次，全部弹窗生效）——库会给内容挂 `RectangleGeometry` 圆角 Clip，半径=外弧−1px 边框内缘弧。**不要自己写裁剪代码**，库里已有根治开关 |
+| 弹窗标题图标在浅色主题下糊成一团 / 挤占标题 | `TitleIconChar` 用字符渲染，各弹窗各自选符号，观感不统一 | 14 个弹窗统一**不设 `TitleIconChar`**，标题栏只留标题 + 副题 + 关闭钮 |
+| 登录弹窗塞满冗余文案、窗口过高 | 品牌区 + 说明 + 出厂账号提示 + "回车直接登录"脚注堆在一起 | 只留账号/密码/错误提示三块，窗口按内容收缩（440×330）；出厂账号提示不要写在屏幕上（现场屏幕会被拍到），由管理员当面交付 |
+
+## 复用通讯库的控件（V2.6.1 起）
+
+> **UI 开工前置**：先读 `ThirdParty/Kaleidoscope/Kaleidoscope.UI/AGENT_UI_GUIDE.md`
+> （30 秒决策树 + 最小代码 + 禁止清单）。本项目走**方案 E 自有键板**，只复用
+> **行为/结构类**控件与转换器，不合并库的 Kx/Fresh 样式族（原因见下方复用矩阵）。
+>
+> 新增自绘件前跑一次审计：
+> `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\tools\kx_ui_audit.py src`
+> 收尾用 `--strict`（高置信命中退出码 1）；豁免理由写在仓库根 `.kx-ui-audit.json`。
+> `--list-controls` 可现查库内全部控件类与资源键（自动读源码，不依赖文档抄写）。
+
+升级 submodule 后，以下三个顶栏语义按钮**不要自己手写**，直接用库的子类：
+
+| 控件 | 用途 | 宿主需要给的东西 |
+| --- | --- | --- |
+| `<ui:KxThemeSwitchButton>` | 深/浅主题开关（月亮↔太阳形变，0.44s） | `IsDarkTheme` 双向绑定 + 配色五件套 |
+| `<ui:KxRefreshButton>` | 刷新当前页（图标转一圈，不扫光弧） | `Command` + 配色五件套 |
+| `<ui:KxPairPhoneButton>` | 手机扫码配对（图标摇摆） | `Command` + 配色五件套 |
+
+- 尺寸（26×26）、图标路径、动效时序、`ToolTip`、无障碍名全部在控件构造函数里，
+  宿主只声明业务绑定。想改图标/动效才去库里改，不要在 XAML 里覆盖。
+- **配色五件套**：`Foreground` / `HoverForeground` / `GlowBrush` / `RingBrush` / `RippleBrush`。
+  库默认走 `Brush.Shell.*` 键板；本项目用自己的方案 E 键板（未合并库键板），所以每个按钮都要显式覆盖，
+  否则 `DynamicResource` 找不到键会退成默认黑色。
+- `MoonPhaseGlyph` 是主题按钮的内部图形，不要单独实例化；需要月相图形时说明场景特殊，先看控件是否已覆盖。
+- 顶栏在 `WindowChrome` 的拖动区内，**每个可点击控件**都要加
+  `sh:WindowChrome.IsHitTestVisibleInChrome="True"`（本项目的主题/设置/三个窗口钮已加）。
+
+### 本项目复用矩阵（新增控件/样式前先查）
+
+| 库控件 / 转换器 | 本项目用法 |
+| --- | --- |
+| `ChromeDialogWindow` | 全部 12 个弹窗的根元素 |
+| `KxShellDefaults.UseContentClip` | `App.OnStartup` 设 `true`——**弹窗四角全圆的唯一开关**（Border 圆角不裁子元素，库给内容挂圆角 Clip）。新增弹窗自动继承，**不要自己写裁剪代码** |
+| `KxShellDefaults.ShadowMargin` | 保持库默认 14（投影留白，`Fx.WinShadow` 落在留白里才完整），**不要改成 0** |
+| `ChromeBorderlessWindow` | 主窗口（无边框 + 最大化工作区修正 + 库自带根框圆角 Clip） |
+| `KxThemeSwitchButton` | 顶栏深/浅主题开关 |
+| `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
+| `CapsuleRadiusConverter` | `StatusChip` 样式、`AppSwitch` 轨道等无法换标签的模板内部 |
+| `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
+| `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
+| `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
+| `KxNavButton` | 未用：顶栏是文字 tab + 底边指示条，不是胶囊导航 |
+| `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
+| `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `KxRoundedClip` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
+
+## 版本号规则（硬性，不要等用户提醒）
+
+- 当前版本 **v0.0.1**，项目处于未发布阶段（`0.0.x`）。
+- **默认只递增补丁位**：`0.0.1 → 0.0.2`，即只改最后一位 `x`。
+  **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
+- 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
+  1. `src/RFIDPostPro.App/RFIDPostPro.App.csproj` 的 `<Version>`；
+  2. `CHANGELOG.md` 顶部新增 `## [0.0.x] — YYYY-MM-DD` 小节；
+  3. `MainViewModel._footVersionText` 与 `HelpViewModel.VersionText` 的兜底字符串
+     （运行时读 `Assembly.GetName().Version`，兜底值也要跟着改，否则异常路径会显示旧号）；
+  4. `README.md` 等文档里若写死了版本号，一并改。
+- 页脚与帮助页显示 `Assembly.GetName().Version.ToString(3)`，由 csproj `<Version>` 决定：
+  改完 csproj 需重新构建才生效（输出的 exe 属性里也能核对到同一版本号）。
+- 版本号只增不减；不要为了"整齐"回退或跳号。
+
+## 图标与快捷方式（四处同源）
+
+- **唯一图标源**：`tools/make_icon.py`（方案 E 渐变 + RFID 波纹）。
+  改配色只改脚本里的 `C1` / `C2`，重跑即同时更新 `Assets/app.ico` 与 `Assets/app-64.png`。
+- **四处必须指向同一张图**，改图标时一起核对：
+  1. exe 内嵌图标：csproj `<ApplicationIcon>Assets\app.ico</ApplicationIcon>`
+     （资源管理器、快捷方式默认取它）；
+  2. 窗口图标（任务栏 / Alt+Tab）：`MainWindow.xaml` 的 `Icon="/Assets/app.ico"`
+     （显式设置，避免不同 DPI 下取到 exe 的哪一帧不确定）；
+  3. 快捷方式：桌面 + 开始菜单的 `.lnk`，`IconLocation` 指向 exe（`...exe,0`），
+     **不要**单独指定别的 ico 文件，否则以后换图标只换一半；
+  4. 界面品牌徽标：顶栏 `<Image Source="/Assets/app-64.png" />`
+     （同源 64px PNG；WPF 直接显示 `.ico` 会取最大帧再缩，26px 下偏糊）。
+- **新增资源要显式声明**：ico / png 不在 WPF 默认 `Resource` 通配里，
+  csproj 必须写 `<None Remove="..." />` + `<Resource Include="..." />`，否则 `Window.Icon`
+  在运行期找不到资源、窗口图标退回空白。
+- **快捷方式位置（本机开发环境）**：
+  `%USERPROFILE%\Desktop\RFID 产线数据采集.lnk`、
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\RFIDPostPro\RFID 产线数据采集.lnk`。
+  目标 `00_ExeBuild\RFIDPostPro.exe`，工作目录 `00_ExeBuild`。换机器部署时按同样方式重建。
+- 改完图标若资源管理器仍显示旧图，是系统图标缓存，执行 `ie4uinit.exe -show` 刷新。
+
+## 文档同步（每次任务完成必做）
+
+- **`CHANGELOG.md`**：顶部更新当前版本小节（版本号按上节规则取 `0.0.x`）。
+- **约定沉淀**：新踩的坑写进本文件"已知 UI 坑位"表或对应小节。
+- **代码注释**：关键方法写清"做什么 + 为什么 + 怎么改"，中文 UTF-8，写完自查编码。
+- **`Docs/`**：业务口径变了要同步更新对应文档（帧结构、字段、策略）。
+
+## 解决方案文件（不要删）
+
+根目录 `RFIDPostPro.sln` 是**唯一入口**，`dotnet build` / VS 都从这里进。
+
+- **项目顺序有意义**：`RFIDPostPro.App` 必须排在第一个非文件夹位置。
+  VS 首次打开时把「项目列表里第一个可启动项目」当默认启动项目，sln 里
+  没有单独的「启动项目」字段（它存在 `.vs\*.suo` 里，不随仓库分发）。
+  如果 App 被排到后面，新克隆的人按 F5 会报「无法直接启动类库」。
+- **项目类型 GUID 不能错**：SDK 风格工程（本项目 4 个 + `Kaleidoscope.UI`）
+  必须用 `{9A19103F-16F7-4668-BE54-9A1E7A4F7556}`；老式 csproj
+  （`Kaleidoscope` 主库）用 `{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}`。
+  用 `dotnet sln add` 新增项目后要检查一遍，它默认全写成老式 GUID，
+  VS 会用旧项目系统加载 SDK 工程并报「不支持」。
+- 只放**被实际引用**的库项目。`ThirdParty/Kaleidoscope` 下的 `Demo` /
+  `ConfigEditor` / `Kaleidoscope.UI.WinForms` / `Detection` 与本项目无关，
+  加进来只会拖慢加载、多报警告。
+- `Kaleidoscope.UI` 是多目标 `net472;net8.0-windows`。本项目只用 net472 产物，
+  但 VS 会尝试解析两个目标；缺 .NET 8 SDK 时靠 NuGet 还原引用包即可，
+  不要为了消警告去改 submodule 的 csproj。
+
+## 远程仓库与 submodule
+
+| 仓库 | 地址 | 说明 |
+| --- | --- | --- |
+| 主仓库 | <https://github.com/lq700212/RFIDPostPro> | 默认分支 **`main`** |
+| 子模块 | <https://github.com/lq700212/kaleidoscope> | 挂在 `ThirdParty/Kaleidoscope` |
+
+- **分支名必须是 `main`**。GitHub 仓库默认分支就是 `main`；若本地用 `master`
+  推上去，远端会变成「main 空着、代码在 master」，新克隆的人拿到的是空仓库。
+- **改子模块后要两边推**：先在 `ThirdParty/Kaleidoscope` 里提交并 `git push`，
+  再回主仓库提交指针。否则主仓库记录的 commit 在 kaleidoscope 仓库里不存在，
+  别人 `git submodule update --init` 会报「找不到对象」。
+- **提交前检查 submodule 指针是否可达**：
+  `git -C ThirdParty/Kaleidoscope merge-base --is-ancestor <指针commit> origin/main`
+  返回 0 才算安全。
+- `git clone` 必须带 `--recurse-submodules`，否则 `ThirdParty/Kaleidoscope` 是空目录，
+  sln 里两个库项目加载失败（见 README「克隆」）。
+- 本机开发时 `submodule.*.url` 可临时指向本地路径（`E:/Project/kaleidoscope`）
+  加速拉取，但**提交前要确认 `.gitmodules` 里是 GitHub 地址**，那是随仓库分发的。
+
+## 常用命令
+
+```powershell
+# 构建整个解决方案
+dotnet build RFIDPostPro.sln --nologo -v q
+
+# 或只构建主程序（级联四层）
+dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q
+
+# VS 自带 MSBuild（排查 VS 能打开但 CLI 构建失败的问题时用）
+& "D:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe" `
+    RFIDPostPro.sln /t:Rebuild /p:Configuration=Debug /p:Platform="Any CPU" /v:m
+
+# 冒烟（在运行目录启动，10 秒后确认进程存活且标题正确）
+cd 00_ExeBuild; Start-Process .\RFIDPostPro.exe; Start-Sleep 10
+
+# 生成图标（改品牌色后重跑）
+python tools\make_icon.py
+
+# 重新生成 README 截图（离屏渲染，不抢焦点、不进任务栏）
+dotnet build tools\UiShot\UiShot.csproj
+tools\UiShot\bin\Debug\net472\UiShot.exe
+```
+
+## 待办与已知限制（诚实记录）
+
+- [ ] **校验算法未确认**：`IReaderChecksum` 默认 `None`，等厂家协议。
+- [ ] **默认配置的设备 IP 是旧线实测值**（`10.63.11.x` + `192.168.0.x`），现场必须改。
+- [ ] **天线映射是循环占位**（0~7 循环填 9 个工位），现场必须按实际重配。
+- [ ] 尚未对接真实 MES 做过端到端联调。
+- [ ] 报表/统计功能未做（当前只有查询 + 导出）。

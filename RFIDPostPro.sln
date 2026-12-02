@@ -1,0 +1,67 @@
+﻿﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.7.11911.148
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RFIDPostPro.App", "src\RFIDPostPro.App\RFIDPostPro.App.csproj", "{5FC5F557-8E61-4473-A31B-30DD870878F0}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RFIDPostPro.Business", "src\RFIDPostPro.Business\RFIDPostPro.Business.csproj", "{1C7F0164-E920-409E-AF24-92FD1A1BCEAC}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RFIDPostPro.Domain", "src\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj", "{6AC8CBEF-869B-464F-9514-A08233C558E5}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RFIDPostPro.Infrastructure", "src\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj", "{F4053150-3B5C-40CC-8A02-C2C0F717B135}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ThirdParty", "ThirdParty", "{356D9C46-07F5-7F13-4EEF-5DD22B885BE8}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Kaleidoscope", "Kaleidoscope", "{4D433C0E-F075-29E1-F4A5-88394EF43B75}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Kaleidoscope", "ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj", "{11111111-2222-3333-4444-555555555555}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Kaleidoscope.UI", "ThirdParty\Kaleidoscope\Kaleidoscope.UI\Kaleidoscope.UI.csproj", "{8376990E-25C9-49A8-A55D-58B06BA7D11A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5FC5F557-8E61-4473-A31B-30DD870878F0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5FC5F557-8E61-4473-A31B-30DD870878F0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5FC5F557-8E61-4473-A31B-30DD870878F0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5FC5F557-8E61-4473-A31B-30DD870878F0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1C7F0164-E920-409E-AF24-92FD1A1BCEAC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1C7F0164-E920-409E-AF24-92FD1A1BCEAC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1C7F0164-E920-409E-AF24-92FD1A1BCEAC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1C7F0164-E920-409E-AF24-92FD1A1BCEAC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6AC8CBEF-869B-464F-9514-A08233C558E5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6AC8CBEF-869B-464F-9514-A08233C558E5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6AC8CBEF-869B-464F-9514-A08233C558E5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6AC8CBEF-869B-464F-9514-A08233C558E5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F4053150-3B5C-40CC-8A02-C2C0F717B135}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F4053150-3B5C-40CC-8A02-C2C0F717B135}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F4053150-3B5C-40CC-8A02-C2C0F717B135}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F4053150-3B5C-40CC-8A02-C2C0F717B135}.Release|Any CPU.Build.0 = Release|Any CPU
+		{11111111-2222-3333-4444-555555555555}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{11111111-2222-3333-4444-555555555555}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{11111111-2222-3333-4444-555555555555}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{11111111-2222-3333-4444-555555555555}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8376990E-25C9-49A8-A55D-58B06BA7D11A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8376990E-25C9-49A8-A55D-58B06BA7D11A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8376990E-25C9-49A8-A55D-58B06BA7D11A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8376990E-25C9-49A8-A55D-58B06BA7D11A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{5FC5F557-8E61-4473-A31B-30DD870878F0} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{1C7F0164-E920-409E-AF24-92FD1A1BCEAC} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{6AC8CBEF-869B-464F-9514-A08233C558E5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{F4053150-3B5C-40CC-8A02-C2C0F717B135} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{4D433C0E-F075-29E1-F4A5-88394EF43B75} = {356D9C46-07F5-7F13-4EEF-5DD22B885BE8}
+		{11111111-2222-3333-4444-555555555555} = {4D433C0E-F075-29E1-F4A5-88394EF43B75}
+		{8376990E-25C9-49A8-A55D-58B06BA7D11A} = {4D433C0E-F075-29E1-F4A5-88394EF43B75}
+	EndGlobalSection
+EndGlobal

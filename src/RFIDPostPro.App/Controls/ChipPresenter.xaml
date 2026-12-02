@@ -1,0 +1,128 @@
+<UserControl x:Class="RFIDPostPro.App.Controls.ChipPresenter"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+             x:Name="Self"
+             VerticalAlignment="Center"
+             Focusable="False">
+
+  <!--
+    ======================== 通用状态胶囊 ========================
+    【为什么要有这个控件】此前界面上有 50 多处手写 Border + StackPanel + Ellipse +
+    TextBlock 的"胶囊"，每个地方垂直对齐/圆点间距/字号/语义色都靠手抄：
+    文字没写 VerticalAlignment=Center 就会偏上（"全部启用"胶囊实测偏上 1~2px），
+    圆点有的 6px 有的 7px，语义色有的走 Tag 有的直接绑画刷——同一种视觉元素
+    出现十几种实现，改一次要翻十几个文件。
+
+    本控件把"圆角胶囊 + 可选状态圆点 + 单行文字"收成一份：
+      · 圆角走库里的 KxCapsuleBorder（禁止手写 CornerRadius=99，库的圆角自检会拦）；
+      · 圆点与文字都显式 VerticalAlignment=Center，二者永远同一条中线；
+      · 语义色走 Tone（Info/Ok/Warn/Ng/Plain）+ DynamicResource，换肤自动跟随；
+      · 高度/字号/内边距/圆点尺寸可调，但默认值就是设计稿口径，常规场景不用写。
+
+    用法（XAML）：
+      <ctrl:ChipPresenter Text="全部启用" Tone="Ok" />
+      <ctrl:ChipPresenter Text="{Binding StatusText}" Tone="{Binding StatusTone}" />
+      <ctrl:ChipPresenter Text="未连接" Tone="Ng" ShowDot="True" />
+    需要自定义圆点色（例如 MES 在线状态画刷）时，用 Tone 表达语义，不要再传画刷——
+    VM 算出来的画刷是主题快照，切深浅色不会跟着变（本项目血泪坑位）。
+  -->
+
+  <ui:KxCapsuleBorder Height="{Binding ChipHeight, ElementName=Self}"
+                      Padding="{Binding ChipPadding, ElementName=Self}"
+                      VerticalAlignment="Center">
+    <ui:KxCapsuleBorder.Style>
+      <Style TargetType="ui:KxCapsuleBorder">
+        <!-- 边框默认不画；ShowBorder=True 时画 1px（颜色跟随语义色），
+             用于"授权状态"这类需要描边的强提示胶囊。 -->
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding ShowBorder, ElementName=Self}" Value="True">
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ok">
+            <Setter Property="Background" Value="{DynamicResource OkDimBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource OkBrush}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Warn">
+            <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ng">
+            <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
+            <Setter Property="Background" Value="{DynamicResource RowAltBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+          </DataTrigger>
+          <!-- 放在最后：后定义的触发器优先级更高，保证"只要 ShowBackground=False
+               就一定是透明底"，不会被上面的 Tone 底色覆盖。菜单里的"页面/弹窗"
+               这类纯描边标签就靠它。 -->
+          <DataTrigger Binding="{Binding ShowBackground, ElementName=Self}" Value="False">
+            <Setter Property="Background" Value="Transparent" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </ui:KxCapsuleBorder.Style>
+
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <!-- 状态圆点：和文字同一中线；ShowDot=False 时不占位（Collapsed 不参与布局） -->
+      <Ellipse Width="{Binding DotSize, ElementName=Self}"
+               Height="{Binding DotSize, ElementName=Self}"
+               Margin="0,0,6,0"
+               VerticalAlignment="Center"
+               Visibility="{Binding ShowDot, ElementName=Self,
+                            Converter={StaticResource BoolToVis}}">
+        <Ellipse.Style>
+          <Style TargetType="Ellipse">
+            <Setter Property="Fill" Value="{DynamicResource PrimaryBrush}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ok">
+                <Setter Property="Fill" Value="{DynamicResource OkBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Warn">
+                <Setter Property="Fill" Value="{DynamicResource WarnBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ng">
+                <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
+                <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Ellipse.Style>
+      </Ellipse>
+
+      <TextBlock Text="{Binding Text, ElementName=Self}"
+                 FontSize="{Binding ChipFontSize, ElementName=Self}"
+                 FontWeight="{Binding ChipFontWeight, ElementName=Self}"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ok">
+                <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Warn">
+                <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ng">
+                <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
+    </StackPanel>
+  </ui:KxCapsuleBorder>
+</UserControl>

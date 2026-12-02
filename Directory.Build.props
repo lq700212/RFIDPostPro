@@ -1,0 +1,30 @@
+<Project>
+
+  <!-- =========================================================================
+    Directory.Build.props 全仓库统一编译口径（所有子工程自动继承）
+
+    【为什么需要】本仓库是 .NET Framework 4.7.2 工程（与 ThirdParty/Kaleidoscope
+    通讯库同 TFM，ProjectReference 才能直连库源码），.NET 10 SDK 构建 net472 时
+    缺省 LangVersion 只有 7.3，新工程想用 C# 8 语法（switch 表达式 / using 声明 /
+    ??= / 插值字符串对齐）必须显式解锁。
+
+    【为什么是 8.0 而不是更高】
+      · 9.0 的 record / init 访问器在 net472 上需要手写 IsExternalInit 垫片，
+        新项目没这个必要；
+      · 8.0 已覆盖日常需要的全部语法糖，且不需要任何垫片，最稳。
+      真要升级，只改这一行 + 加垫片文件即可，不影响既有代码。
+
+    【Nullable】net472 的 BCL 引用程序集没有可空注解，开 nullable 会满屏
+    CS8632 噪音（库工程 Kaleidoscope.UI 就是这种状态）。本仓库统一关闭，
+    改用"参数判空 + 文档注释"的显式约定（见各文件头注释）。
+    ========================================================================= -->
+  <PropertyGroup>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- 中文源码：统一 UTF-8；关掉"缺少 XML 注释"噪音警告 -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,112 @@
+﻿<ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.DeviceDetailDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:DeviceDetailViewModel}"
+        Title="{Binding TitleText}"
+        TitleBackground="{DynamicResource Brush.HeaderGrad}"
+        Width="560" Height="460"
+        WindowStartupLocation="CenterOwner"
+        CaptionHeight="46"
+        ShowInTaskbar="False"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}">
+
+  <Grid Background="{DynamicResource PanelBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <Grid Grid.Row="0" Margin="18,14,18,10">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Grid Grid.Row="0" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <ctrl:ChipPresenter Grid.Column="0"
+                            Text="{Binding StatusText}"
+                            Tone="{Binding StatusTone}"
+                            ChipHeight="26"
+                            ChipPadding="10,0"
+                            ChipFontSize="13"
+                            DotSize="7"
+                            VerticalAlignment="Center" />
+
+        <TextBlock Grid.Column="1" Text="{Binding LastErrorText}"
+                   FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                   VerticalAlignment="Center"
+                   Margin="10,0,10,0" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding LastErrorText}" />
+
+        <Button Grid.Column="2" Content="立即重连"
+                Style="{StaticResource AppSmallButton}"
+                Command="{Binding ReconnectCommand}" />
+      </Grid>
+
+      <TextBlock Grid.Row="1" Text="点天线可启用/停用"
+                 FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                 Margin="0,0,0,6" />
+
+      <Border Grid.Row="2" Style="{StaticResource AppCardPad0}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding Antennas}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:AntennaRowViewModel}">
+                <Border Height="36" Padding="12,0"
+                        BorderBrush="{DynamicResource SeplineBrush}"
+                        BorderThickness="0,0,0,1">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="52" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="56" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="{Binding IndexText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}"
+                               FontSize="13" VerticalAlignment="Center"
+                               Foreground="{DynamicResource FgBrush}" />
+
+                    <TextBlock Grid.Column="1" Text="{Binding StationText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}"
+                               FontSize="12.5" VerticalAlignment="Center"
+                               Foreground="{Binding StationBrush}" />
+
+                    <CheckBox Grid.Column="2" Style="{StaticResource AppSwitch}"
+                              IsChecked="{Binding Enabled, Mode=TwoWay}"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
+            Padding="20,12">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="取消" Style="{StaticResource AppGhostButton}"
+                Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+        <Button Content="保存" Style="{StaticResource AppPrimaryButton}"
+                Command="{Binding SaveCommand}" IsDefault="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</ui:ChromeDialogWindow>

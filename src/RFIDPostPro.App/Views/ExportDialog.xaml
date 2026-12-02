@@ -1,0 +1,105 @@
+﻿<ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.ExportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ExportDialogViewModel}"
+        Title="导出数据"
+        TitleBackground="{DynamicResource Brush.HeaderGrad}"
+        Width="520" Height="350"
+        WindowStartupLocation="CenterOwner"
+        CaptionHeight="46"
+        ShowInTaskbar="False"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}">
+
+  <Grid Background="{DynamicResource PanelBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="20,18,20,12">
+      <StackPanel>
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="86" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="范围" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <Border Grid.Column="1" Height="34"
+                  CornerRadius="{DynamicResource BtnCornerRadius}"
+                  Background="{DynamicResource InputBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                  Padding="11,0">
+            <TextBlock Text="{Binding RangeText}" FontSize="13"
+                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="86" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="格式" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <Border Grid.Column="1" Height="34"
+                  CornerRadius="{DynamicResource BtnCornerRadius}"
+                  Background="{DynamicResource InputBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                  Padding="11,0">
+            <TextBlock Text="{Binding FormatText}" FontSize="13"
+                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="86" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="保存到" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <Border Grid.Column="1" Height="34"
+                  CornerRadius="{DynamicResource BtnCornerRadius}"
+                  Background="{DynamicResource InputBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                  Padding="11,0">
+            <TextBlock Text="{Binding TargetPath}" FontSize="12.5"
+                       FontFamily="{DynamicResource Fn.MonoFont}"
+                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+          </Border>
+        </Grid>
+
+        <Border Style="{StaticResource AppSeparator}" />
+
+        <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" LineHeight="22"
+                   Text="导出为只读快照，不影响后续采集与查询。文件保存在程序目录的 data/exports 下。" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
+            Padding="20,12">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="取消" Style="{StaticResource AppGhostButton}"
+                Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+        <Button Content="导出" Style="{StaticResource AppPrimaryButton}"
+                Command="{Binding ConfirmCommand}" IsDefault="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</ui:ChromeDialogWindow>

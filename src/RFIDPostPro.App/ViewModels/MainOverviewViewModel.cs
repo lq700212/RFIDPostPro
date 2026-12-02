@@ -1,0 +1,816 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Windows.Threading;
+using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Business;
+
+namespace RFIDPostPro.App.ViewModels
+{
+    /// <summary>
+    /// 运行总览页 VM（设计稿 v2 page=main）。
+    ///
+    /// <para>
+    /// 【v2 重排】旧版是"产线轨道 + 载体胶囊"，v2 设计稿改成操作员更好读的三块：
+    /// ① 顶部一条仪表条（今日读取 / MES 成功率 / 在线设备 / 采集状态）；
+    /// ② 左侧 9 行工位表（编号 + 名称、今日读取、最近一次读取、状态）；
+    /// ③ 右侧 6 个读写器方块 + 最近读取流水。
+    /// 状态口径沿用 Docs/07：30 秒无读取=空闲、5 分钟=停滞、30 分钟=超时，
+    /// 工位来源设备全断=断线（比"未读到"更严重，必须先标红）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【为什么每秒刷新状态而不是 30 秒】状态灯是操作员判断"产线还活着吗"的第一信号，
+    /// 1 秒刷新只遍历 9 行、几乎不耗 CPU；KPI 数字本身由记录事件驱动，不靠轮询。
+    /// </para>
+    /// </summary>
+    public class MainOverviewViewModel : ViewModelBase
+    {
+        private readonly AppHost _host;
+        private readonly MainViewModel _main;
+        private readonly DateTime _startedAt = DateTime.Now;
+
+        /// <summary>工位行（按 SortOrder，工位号不连续也照实显示）。</summary>
+        public ObservableCollection<StationRowViewModel> Stations { get; private set; }
+
+        /// <summary>读写器方块（6 台）。</summary>
+        public ObservableCollection<DeviceTileViewModel> Readers { get; private set; }
+
+        /// <summary>最近读取流水（最新在上，界面滚动显示）。</summary>
+        public ObservableCollection<FlowRowViewModel> RecentReads { get; private set; }
+
+        /// <summary>
+        /// 首屏实时日志（原独立"日志查看"页下线后搬到右下角）。
+        /// <para>
+        /// 【为什么复用 LogsViewModel】日志的订阅、两级缓冲、级别筛选、清空/打开目录
+        /// 都已经在 LogsViewModel 里验证过，首屏只是换一个更紧凑的视图展示同一份数据。
+        /// 新建一份会变成两个订阅者各存一份缓冲，内存与行为都不一致。
+        /// </para>
+        /// </summary>
+        public LogsViewModel Logs { get { return _main.Logs; } }
+
+        private const int MaxRecentReads = 200;
+        private const int HoldActiveSeconds = 30;
+        private const int HoldIdleSeconds = 300;
+        private const int HoldTimeoutSeconds = 1800;
+
+        private long _todayReadCount;
+        private long _recCount;
+        private long _errCount;
+        private int _onlineDevices;
+        private int _totalDevices;
+        private DateTime? _lastAckAt;
+        private readonly Queue<DateTime> _recentReadTimes = new Queue<DateTime>();
+
+        public MainOverviewViewModel(AppHost host, MainViewModel main)
+        {
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            if (main == null) throw new ArgumentNullException(nameof(main));
+
+            _host = host;
+            _main = main;
+
+            Stations = new ObservableCollection<StationRowViewModel>();
+            Readers = new ObservableCollection<DeviceTileViewModel>();
+            RecentReads = new ObservableCollection<FlowRowViewModel>();
+
+            BuildStations();
+            BuildReaders();
+
+            host.RecordProduced += OnRecordProduced;
+            host.RecordUpdated += OnRecordUpdated;
+            host.ReaderStateChanged += (s, e) => UiInvoke(RefreshDeviceStats);
+            host.MesStateChanged += (s, e) => UiInvoke(RefreshDeviceStats);
+
+            DispatcherTimer timer = new DispatcherTimer();
+            timer.Interval = TimeSpan.FromSeconds(1);
+            timer.Tick += (s, e) => Tick();
+            timer.Start();
+
+            RefreshDeviceStats();
+        }
+
+        // ================= 仪表条 =================
+
+        public string TodayReadText
+        {
+            get { return _todayReadCount.ToString("N0"); }
+        }
+
+        public string RecentMinuteText
+        {
+            get { return "最近 1 分钟 " + _recentReadTimes.Count + " 条"; }
+        }
+
+        /// <summary>成功率文本：无数据时显示“—”，避免 0.0% 被误读成“全部失败”。</summary>
+        public string SuccessRateText
+        {
+            get
+            {
+                long total = _recCount + _errCount;
+                if (total == 0) return "—";
+                return ((double)_recCount / total * 100.0).ToString("0.0") + "%";
+            }
+        }
+
+        /// <summary>成功率大数字部分（不含 % 号，% 单独小一号显示）。</summary>
+        public string SuccessRateValueText
+        {
+            get
+            {
+                long total = _recCount + _errCount;
+                if (total == 0) return "—";
+                return ((double)_recCount / total * 100.0).ToString("0.0");
+            }
+        }
+
+        public string SuccessUnitText
+        {
+            get { return _recCount + _errCount == 0 ? "" : "%"; }
+        }
+
+        public bool IsSuccessUnknown
+        {
+            get { return _recCount + _errCount == 0; }
+        }
+
+        public bool HasMesFailures
+        {
+            get { return _errCount > 0; }
+        }
+
+        public string SuccessSubText
+        {
+            get
+            {
+                int pending = _host.Pending == null ? 0 : _host.Pending.Count;
+                string ack = _lastAckAt.HasValue ? _lastAckAt.Value.ToString("HH:mm:ss") : "—";
+                return "待重发 " + pending + " 条 · 最近回包 " + ack;
+            }
+        }
+
+        public string OnlineDeviceText
+        {
+            get { return _onlineDevices + " / " + _totalDevices; }
+        }
+
+        /// <summary>在线大数字部分（"5"）。</summary>
+        public string OnlineValueText
+        {
+            get { return _onlineDevices.ToString(); }
+        }
+
+        /// <summary>在线总数部分（"/6"，小一号显示）。</summary>
+        public string OnlineTotalText
+        {
+            get { return "/" + _totalDevices; }
+        }
+
+        public bool IsAllOnline
+        {
+            get { return _totalDevices > 0 && _onlineDevices == _totalDevices; }
+        }
+
+        public bool IsAllOffline
+        {
+            get { return _totalDevices > 0 && _onlineDevices == 0; }
+        }
+
+        /// <summary>"N/6 在线"胶囊语义色：全在线=Ok、全断线=Ng、部分断线=Warn（ChipPresenter.Tone）。</summary>
+        public string ReaderOnlineTone
+        {
+            get
+            {
+                if (IsAllOnline) return "Ok";
+                if (IsAllOffline) return "Ng";
+                return "Warn";
+            }
+        }
+
+        public bool HasPartialOffline
+        {
+            get { return _totalDevices > 0 && _onlineDevices > 0 && _onlineDevices < _totalDevices; }
+        }
+
+        public string OnlineSubText
+        {
+            get
+            {
+                if (_totalDevices == 0) return "尚未配置读写器";
+                if (_onlineDevices == _totalDevices) return "全部在线";
+                if (_onlineDevices == 0) return "设备全部断线 · 自动重连中";
+
+                string first = null;
+                for (int i = 0; i < Readers.Count; i++)
+                {
+                    if (!Readers[i].IsConnected)
+                    {
+                        first = Readers[i].Name;
+                        break;
+                    }
+                }
+                return (first ?? "部分设备") + "断线 · 自动重连中";
+            }
+        }
+
+        public string CollectingHintText
+        {
+            get { return _startedAt.ToString("HH:mm") + " 起算 · 实时刷新"; }
+        }
+
+        public bool IsEmpty
+        {
+            get { return _totalDevices == 0; }
+        }
+
+        public bool ShowOfflineBanner
+        {
+            get { return !IsEmpty && IsAllOffline; }
+        }
+
+        public string OfflineBannerTitle
+        {
+            get { return _totalDevices + " 台设备全部断线"; }
+        }
+
+        /// <summary>工位表脚统计（在读 / 空闲 / 停滞 / 断线）。</summary>
+        public string StationFootText
+        {
+            get
+            {
+                int active = 0, idle = 0, stalled = 0, offline = 0;
+                for (int i = 0; i < Stations.Count; i++)
+                {
+                    switch (Stations[i].StatusKind)
+                    {
+                        case "Ok": active++; break;
+                        case "Idle": idle++; break;
+                        case "Ng": offline++; break;
+                        default: stalled++; break;
+                    }
+                }
+                return "在读 " + active + " · 空闲 " + idle + " · 停滞 " + stalled + " · 断线 " + offline;
+            }
+        }
+
+        public string StationCountText
+        {
+            get
+            {
+                int antennas = 0;
+                if (_host.Settings != null && _host.Settings.Reader != null)
+                {
+                    for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                    {
+                        ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                        if (cfg == null || cfg.Antennas == null) continue;
+                        antennas += cfg.Antennas.Count;
+                    }
+                }
+                return Stations.Count + " 个工位 · " + antennas + " 个读取点循环覆盖";
+            }
+        }
+
+        public string ReaderOnlineText
+        {
+            get { return _onlineDevices + "/" + _totalDevices + " 在线"; }
+        }
+
+        // ================= 页面跳转（横幅 / 卡脚链接） =================
+
+        public System.Windows.Input.ICommand GoDevicesCommand { get { return _main.GoDevicesCommand; } }
+
+        public System.Windows.Input.ICommand GoStationsCommand { get { return _main.GoStationsCommand; } }
+
+        public System.Windows.Input.ICommand GoRecordsCommand { get { return _main.GoRecordsCommand; } }
+
+        public System.Windows.Input.ICommand GoDiagnosticsCommand { get { return _main.GoDiagnosticsCommand; } }
+
+        // ================= 事件 =================
+
+        private void OnRecordProduced(object sender, ReadRecord record)
+        {
+            if (record == null) return;
+
+            UiInvoke(() =>
+            {
+                _todayReadCount++;
+                _recentReadTimes.Enqueue(record.ReadAt);
+
+                StationRowViewModel row = FindStation(record.StationId);
+                if (row != null) row.RegisterRead(record);
+
+                RecentReads.Insert(0, new FlowRowViewModel(record));
+                while (RecentReads.Count > MaxRecentReads)
+                    RecentReads.RemoveAt(RecentReads.Count - 1);
+
+                RefreshLastFlag();
+                RaiseAll(nameof(TodayReadText), nameof(RecentMinuteText),
+                         nameof(StationFootText));
+            });
+        }
+
+        private void OnRecordUpdated(object sender, ReadRecord record)
+        {
+            if (record == null) return;
+
+            UiInvoke(() =>
+            {
+                if (record.MesResult == MesResult.Rec)
+                {
+                    _recCount++;
+                    _lastAckAt = record.AckedAt ?? DateTime.Now;
+                }
+                else if (record.MesResult == MesResult.Err)
+                {
+                    _errCount++;
+                    _lastAckAt = record.AckedAt ?? DateTime.Now;
+                }
+
+                for (int i = 0; i < RecentReads.Count; i++)
+                {
+                    if (RecentReads[i].RecordId == record.Id)
+                    {
+                        RecentReads[i].UpdateResult(record);
+                        break;
+                    }
+                }
+
+                RaiseAll(nameof(SuccessRateText), nameof(SuccessRateValueText),
+                         nameof(SuccessUnitText), nameof(SuccessSubText),
+                         nameof(IsSuccessUnknown), nameof(HasMesFailures));
+            });
+        }
+
+        private void Tick()
+        {
+            DateTime now = DateTime.Now;
+
+            while (_recentReadTimes.Count > 0 && (now - _recentReadTimes.Peek()).TotalSeconds > 60)
+                _recentReadTimes.Dequeue();
+
+            for (int i = 0; i < Stations.Count; i++)
+                Stations[i].RefreshState(now, HoldActiveSeconds, HoldIdleSeconds, HoldTimeoutSeconds);
+
+            RaiseAll(nameof(RecentMinuteText), nameof(StationFootText),
+                     nameof(SuccessSubText), nameof(OnlineSubText), nameof(ReaderOnlineText));
+        }
+
+        private void RefreshLastFlag()
+        {
+            for (int i = 0; i < RecentReads.Count; i++)
+                RecentReads[i].IsLast = i == RecentReads.Count - 1;
+        }
+
+        private void RefreshDeviceStats()
+        {
+            int online = 0;
+            int total = 0;
+
+            if (_host.Settings != null && _host.Settings.Reader != null)
+            {
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null || !cfg.Enabled) continue;
+
+                    total++;
+                    var client = _host.FindReaderClient(cfg.Id);
+                    if (client != null && client.IsConnected) online++;
+                }
+            }
+
+            _totalDevices = total;
+            _onlineDevices = online;
+
+            for (int i = 0; i < Readers.Count; i++)
+                Readers[i].RefreshConnection();
+
+            for (int i = 0; i < Stations.Count; i++)
+                Stations[i].RefreshState(DateTime.Now, HoldActiveSeconds, HoldIdleSeconds, HoldTimeoutSeconds);
+
+            RaiseAll(nameof(OnlineDeviceText), nameof(OnlineValueText), nameof(OnlineTotalText),
+                     nameof(OnlineSubText),
+                     nameof(IsAllOnline), nameof(HasPartialOffline), nameof(IsAllOffline),
+                     nameof(ReaderOnlineTone),
+                     nameof(ShowOfflineBanner), nameof(OfflineBannerTitle),
+                     nameof(IsEmpty), nameof(ReaderOnlineText),
+                     nameof(SuccessSubText), nameof(StationFootText));
+        }
+
+        // ================= 构建 =================
+
+        private void BuildStations()
+        {
+            Stations.Clear();
+            if (_host.Settings == null || _host.Settings.Stations == null) return;
+
+            List<Station> list = new List<Station>(_host.Settings.Stations);
+            list.Sort((a, b) =>
+            {
+                if (a == null) return 1;
+                if (b == null) return -1;
+                return a.SortOrder.CompareTo(b.SortOrder);
+            });
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                Station st = list[i];
+                if (st == null || !st.Enabled) continue;
+
+                int antennas = CountAntennas(st.StationId);
+                Stations.Add(new StationRowViewModel(st, antennas, _host, Stations.Count));
+            }
+
+            Raise(nameof(StationCountText));
+        }
+
+        private int CountAntennas(string stationId)
+        {
+            int count = 0;
+            if (_host.Settings == null || _host.Settings.Reader == null) return 0;
+
+            for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                if (cfg == null || cfg.Antennas == null) continue;
+
+                for (int a = 0; a < cfg.Antennas.Count; a++)
+                {
+                    AntennaMapping m = cfg.Antennas[a];
+                    if (m == null || !m.Enabled) continue;
+                    if (string.Equals(m.StationId, stationId, StringComparison.Ordinal)) count++;
+                }
+            }
+            return count;
+        }
+
+        private void BuildReaders()
+        {
+            Readers.Clear();
+            if (_host.Settings == null || _host.Settings.Reader == null) return;
+
+            for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                if (cfg == null) continue;
+                Readers.Add(new DeviceTileViewModel(cfg, _host));
+            }
+        }
+
+        private StationRowViewModel FindStation(string stationId)
+        {
+            for (int i = 0; i < Stations.Count; i++)
+            {
+                if (string.Equals(Stations[i].StationId, stationId, StringComparison.Ordinal))
+                    return Stations[i];
+            }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 工位表一行：编号/名称、读取点数、今日读取、最近一次读取、状态。
+    /// </summary>
+    public class StationRowViewModel : ViewModelBase
+    {
+        private readonly Station _station;
+        private readonly AppHost _host;
+        private readonly int _antennaCount;
+
+        private long _todayCount;
+        private DateTime? _lastReadAt;
+        private string _lastCarrierId;
+        private string _statusKind = "Idle";
+        private string _statusText = "空闲";
+
+        public StationRowViewModel(Station station, int antennaCount, AppHost host, int index)
+        {
+            _station = station;
+            _antennaCount = antennaCount;
+            _host = host;
+            IsOdd = index % 2 == 1;
+        }
+
+        /// <summary>斑马纹：奇数行淡底（设计稿 .tbl tbody tr:nth-child(even)）。</summary>
+        public bool IsOdd { get; private set; }
+
+        public string StationId { get { return _station.StationId; } }
+
+        public string StationName
+        {
+            get { return string.IsNullOrWhiteSpace(_station.DisplayName) ? "—" : _station.DisplayName; }
+        }
+
+        public string AntennaCountText { get { return _antennaCount + " 个读取点"; } }
+
+        public string TodayCountText { get { return _todayCount.ToString("N0"); } }
+
+        public string LastTimeText
+        {
+            get { return _lastReadAt.HasValue ? _lastReadAt.Value.ToString("HH:mm:ss") : "—"; }
+        }
+
+        public string LastCarrierText
+        {
+            get { return string.IsNullOrWhiteSpace(_lastCarrierId) ? "—" : "X" + _lastCarrierId; }
+        }
+
+        /// <summary>Ok / Idle / Warn / Ng（决定胶囊底色与左侧色条）。</summary>
+        public string StatusKind
+        {
+            get { return _statusKind; }
+            private set
+            {
+                if (Set(ref _statusKind, value))
+                    RaiseAll(nameof(StatusTag), nameof(RowKind), nameof(HasDot));
+            }
+        }
+
+        public string StatusText
+        {
+            get { return _statusText; }
+            private set { Set(ref _statusText, value); }
+        }
+
+        /// <summary>StatusChip 的 Tag（Ok/Warn/Ng/Plain）。</summary>
+        public string StatusTag
+        {
+            get
+            {
+                if (_statusKind == "Ok") return "Ok";
+                if (_statusKind == "Ng") return "Ng";
+                if (_statusKind == "Warn") return "Warn";
+                return "Plain";
+            }
+        }
+
+        /// <summary>行左侧 3px 色条："" / Warn / Ng（设计稿 tr.warn / tr.ng）。</summary>
+        public string RowKind
+        {
+            get
+            {
+                if (_statusKind == "Ng") return "Ng";
+                if (_statusKind == "Warn") return "Warn";
+                return "";
+            }
+        }
+
+        public bool HasDot
+        {
+            get { return _statusKind != "Idle"; }
+        }
+
+        /// <summary>收到一条本工位的读取记录。</summary>
+        public void RegisterRead(ReadRecord record)
+        {
+            _todayCount++;
+            _lastReadAt = record.ReadAt;
+            _lastCarrierId = record.CarrierId;
+
+            RaiseAll(nameof(TodayCountText), nameof(LastTimeText), nameof(LastCarrierText));
+            RefreshState(DateTime.Now, 30, 300, 1800);
+        }
+
+        /// <summary>刷新状态（断线优先，其次按最近读取时间分档）。</summary>
+        public void RefreshState(DateTime now, int activeSeconds, int idleSeconds, int timeoutSeconds)
+        {
+            string kind;
+            string text;
+
+            if (IsStationOffline())
+            {
+                kind = "Ng";
+                text = "断线";
+            }
+            else if (!_lastReadAt.HasValue)
+            {
+                kind = "Idle";
+                text = "空闲";
+            }
+            else
+            {
+                double age = (now - _lastReadAt.Value).TotalSeconds;
+                if (age < activeSeconds)
+                {
+                    kind = "Ok";
+                    text = "在读";
+                }
+                else if (age < idleSeconds)
+                {
+                    kind = "Idle";
+                    text = "空闲";
+                }
+                else if (age < timeoutSeconds)
+                {
+                    kind = "Warn";
+                    text = "停滞";
+                }
+                else
+                {
+                    kind = "Warn";
+                    text = "超时";
+                }
+            }
+
+            if (StatusText != text) StatusText = text;
+            StatusKind = kind;
+        }
+
+        private bool IsStationOffline()
+        {
+            if (_host.Settings == null || _host.Settings.Reader == null) return true;
+
+            bool anyEnabled = false;
+            bool anyConnected = false;
+
+            for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                if (cfg == null || !cfg.Enabled || cfg.Antennas == null) continue;
+
+                for (int a = 0; a < cfg.Antennas.Count; a++)
+                {
+                    AntennaMapping m = cfg.Antennas[a];
+                    if (m == null || !m.IsMapped) continue;
+                    if (!string.Equals(m.StationId, _station.StationId, StringComparison.Ordinal)) continue;
+
+                    anyEnabled = true;
+
+                    var client = _host.FindReaderClient(cfg.Id);
+                    if (client != null && client.IsConnected) anyConnected = true;
+                }
+            }
+
+            if (!anyEnabled) return true;
+            return !anyConnected;
+        }
+    }
+
+    /// <summary>读写器方块（设计稿 .devbox）：名称、IP、启用天线数、连接状态。</summary>
+    public class DeviceTileViewModel : ViewModelBase
+    {
+        private readonly ReaderConfig _config;
+        private readonly AppHost _host;
+        private bool _isConnected;
+
+        public DeviceTileViewModel(ReaderConfig config, AppHost host)
+        {
+            _config = config;
+            _host = host;
+            RefreshConnection();
+        }
+
+        public string Name
+        {
+            get { return string.IsNullOrWhiteSpace(_config.Name) ? _config.Id : _config.Name; }
+        }
+
+        public string IpText { get { return _config.Ip; } }
+
+        public bool Enabled { get { return _config.Enabled; } }
+
+        public bool IsConnected
+        {
+            get { return _isConnected; }
+            private set { Set(ref _isConnected, value); }
+        }
+
+        public string AntennaText
+        {
+            get
+            {
+                if (!_config.Enabled) return "停用";
+                if (!_isConnected) return "断线";
+
+                int enabled = 0;
+                if (_config.Antennas != null)
+                {
+                    for (int i = 0; i < _config.Antennas.Count; i++)
+                    {
+                        if (_config.Antennas[i] != null && _config.Antennas[i].Enabled) enabled++;
+                    }
+                }
+                return enabled + "/8";
+            }
+        }
+
+        public string StatusTag
+        {
+            get { return _isConnected ? "Ok" : "Ng"; }
+        }
+
+        public void RefreshConnection()
+        {
+            var client = _host.FindReaderClient(_config.Id);
+            bool connected = _config.Enabled && client != null && client.IsConnected;
+            if (connected != _isConnected)
+            {
+                IsConnected = connected;
+                RaiseAll(nameof(AntennaText), nameof(StatusTag));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 最近读取流水的一行（一次「载体 → 工位」的通过事件）。
+    /// </summary>
+    public class FlowRowViewModel : ViewModelBase
+    {
+        private string _resultText = "…";
+        private bool _isLast;
+
+        public FlowRowViewModel(ReadRecord record)
+        {
+            RecordId = record.Id;
+            TimeText = record.ReadAt.ToString("HH:mm:ss");
+            CarrierId = record.CarrierId;
+            CarrierText = "X" + record.CarrierId;
+            StationId = record.StationId;
+            StationName = record.StationName;
+            UpdateResult(record);
+        }
+
+        public long RecordId { get; private set; }
+
+        public string TimeText { get; private set; }
+
+        public string CarrierId { get; private set; }
+
+        public string CarrierText { get; private set; }
+
+        public string StationId { get; private set; }
+
+        public string StationName { get; private set; }
+
+        public string StationText
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(StationName)
+                    ? StationId
+                    : StationId + " " + StationName;
+            }
+        }
+
+        /// <summary>结果文本（REC / ERR / … 待定）。</summary>
+        public string ResultText
+        {
+            get { return _resultText; }
+            private set
+            {
+                if (Set(ref _resultText, value))
+                    Raise(nameof(ResultTag));
+            }
+        }
+
+        /// <summary>结果胶囊语义档（Ok / Ng / Plain）。</summary>
+        public string ResultTag
+        {
+            get
+            {
+                if (string.Equals(_resultText, "REC", StringComparison.OrdinalIgnoreCase)) return "Ok";
+                if (string.Equals(_resultText, "ERR", StringComparison.OrdinalIgnoreCase)) return "Ng";
+                if (string.Equals(_resultText, "失败", StringComparison.Ordinal)) return "Ng";
+                return "Plain";
+            }
+        }
+
+        /// <summary>是否 ERR（整行淡红）。</summary>
+        public bool IsError
+        {
+            get { return string.Equals(_resultText, "ERR", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>是否为列表最后一行（设计稿 .fl:last-child 没有下边框）。</summary>
+        public bool IsLast
+        {
+            get { return _isLast; }
+            set { Set(ref _isLast, value); }
+        }
+
+        /// <summary>更新判定结果。</summary>
+        public void UpdateResult(ReadRecord record)
+        {
+            if (record.MesResult == MesResult.Rec)
+            {
+                ResultText = "REC";
+            }
+            else if (record.MesResult == MesResult.Err)
+            {
+                ResultText = "ERR";
+            }
+            else if (record.Status == ReadStatus.Failed)
+            {
+                ResultText = "失败";
+            }
+            else if (record.Status == ReadStatus.Sent || record.Status == ReadStatus.Pending)
+            {
+                ResultText = record.ResendCount > 0 ? "重发中" : "待确认";
+            }
+
+            Raise(nameof(IsError));
+        }
+    }
+}

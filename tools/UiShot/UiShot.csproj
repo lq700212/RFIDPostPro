@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    UiShot —— README / 文档截图工具（离屏 RenderTargetBitmap）
+
+    【为什么单独一个工程】
+    文档需要"当前版本真实界面"的图，且要求截图进程完全后台安静：
+    不抢焦点、不进任务栏、不碰用户正在用的屏幕。主程序本身没有截图能力，
+    所以在仓库外挂一个只用于开发的 harness，引用 App 工程、复用它的真实
+    资源字典与 View，不复制任何界面代码。
+
+    【产物】
+    docs/images/desktop/*.png（1440×900，96 DPI）
+
+    【用法】
+    dotnet build tools\UiShot\UiShot.csproj
+    tools\UiShot\bin\Debug\net472\UiShot.exe
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <!-- 与主程序一致：AnyCPU + 不强制 32 位（依赖里有 AMD64 产物） -->
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>UiShot</AssemblyName>
+    <RootNamespace>UiShot</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RFIDPostPro.App\RFIDPostPro.App.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      MainWindow.xaml 里 Icon="/Assets/app.ico" 与品牌图 "/Assets/app-64.png"
+      是站点根相对 URI，BAML 加载时按"入口程序集"解析。正常运行时入口是
+      RFIDPostPro.exe 本身，没问题；harness 的入口是 UiShot.exe，所以要把
+      两张图以同一路径链接进本程序集，否则构建出窗口时抛"找不到资源"。
+      只链接资源、不改主程序 XAML。
+    -->
+    <Resource Include="..\..\src\RFIDPostPro.App\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\..\src\RFIDPostPro.App\Assets\app-64.png" Link="Assets\app-64.png" />
+  </ItemGroup>
+
+</Project>

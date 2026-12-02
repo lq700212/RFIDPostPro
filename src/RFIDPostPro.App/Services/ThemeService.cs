@@ -1,0 +1,194 @@
+using System;
+using System.Windows;
+using System.Windows.Media;
+using RFIDPostPro.Domain.Configuration;
+
+namespace RFIDPostPro.App.Services
+{
+    /// <summary>
+    /// 主题服务：深浅双主题热切换（Docs/02 FR-05.7、Docs/07 §4.6）。
+    ///
+    /// <para>
+    /// 【实现方式】只替换 App.Resources 里的<b>第一个</b>主题字典
+    /// （MergedDictionaries[0]），控件样式全部写 DynamicResource 语义键，
+    /// 换字典后自动跟随，无需重启（FR-05.7 要求"切换即时生效"）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【红线：绝不用 StaticResource】<br/>
+    /// StaticResource 在 XAML 解析时就把值固化进控件，之后换字典完全不生效。
+    /// 这是 WPF 换肤最常见的坑（Docs/07 §5.3 坑位表第一条）。
+    /// 本工程的 XAML 里凡是主题键一律 DynamicResource。
+    /// </para>
+    ///
+    /// <para>
+    /// 【为什么把主题字典放索引 0】<br/>
+    /// 后面的字典（Controls.xaml 等）会引用主题键，WPF 的资源查找是
+    /// "后合并的优先"，所以主题字典必须在<b>前面</b>，
+    /// 控件样式在<b>后面</b>——这样样式里的 DynamicResource 才能找到键。
+    /// </para>
+    /// </summary>
+    public static class ThemeService
+    {
+        private const string DarkUri = "pack://application:,,,/RFIDPostPro;component/Themes/ThemeDark.xaml";
+        private const string LightUri = "pack://application:,,,/RFIDPostPro;component/Themes/ThemeLight.xaml";
+
+        private const string ShellDarkUri = "pack://application:,,,/RFIDPostPro;component/Themes/DialogShell.xaml";
+        private const string ShellLightUri = "pack://application:,,,/RFIDPostPro;component/Themes/DialogShellLight.xaml";
+
+        /// <summary>当前是否深色（默认浅色，与 UiSettings 的默认值保持一致）。</summary>
+        public static bool IsDark { get; private set; } = false;
+
+        /// <summary>主题变化通知（界面订阅它做额外调整，如刷新图表配色）。</summary>
+        public static event EventHandler Changed;
+
+        /// <summary>
+        /// 应用主题。
+        /// </summary>
+        /// <param name="dark">true = 深色</param>
+        public static void Apply(bool dark)
+        {
+            Application app = Application.Current;
+            if (app == null) return;
+
+            try
+            {
+                ResourceDictionary dict = new ResourceDictionary();
+                dict.Source = new Uri(dark ? DarkUri : LightUri);
+
+                ResourceDictionary shell = new ResourceDictionary();
+                shell.Source = new Uri(dark ? ShellDarkUri : ShellLightUri);
+
+                System.Collections.ObjectModel.Collection<ResourceDictionary> merged =
+                    app.Resources.MergedDictionaries;
+
+                if (merged.Count == 0)
+                {
+                    merged.Add(dict);
+                    merged.Add(shell);
+                }
+                else
+                {
+                    // 索引 0 = 主题色板（约定位置），索引 2 = 弹窗外壳语义键
+                    merged[0] = dict;
+
+                    // 外壳字典按文件名定位：App.xaml 里它的位置是索引 2，
+                    // 但用文件名匹配更稳（以后调整合并顺序也不会错位）。
+                    // 注意两点：
+                    // ① 要同时匹配深/浅两个文件（DialogShell.xaml / DialogShellLight.xaml），
+                    //    所以判据是"路径里含 DialogShell"，不是等于某个固定文件名；
+                    // ② App.xaml 里写的是相对路径 "Themes/DialogShell.xaml"，
+                    //    OriginalString 没有前导斜杠——早期写成 "/DialogShell" 永远匹配不到，
+                    //    结果弹窗外壳字典一直停在深色版（浅色主题下标题栏变白、白字看不见）。
+                    int shellIndex = -1;
+                    for (int i = 0; i < merged.Count; i++)
+                    {
+                        Uri src = merged[i].Source;
+                        if (src == null) continue;
+                        string s = src.OriginalString;
+                        if (s.IndexOf("DialogShell", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            shellIndex = i;
+                            break;
+                        }
+                    }
+
+                    if (shellIndex >= 0) merged[shellIndex] = shell;
+                    else merged.Add(shell);
+                }
+
+                IsDark = dark;
+
+                // 诊断（默认关闭）：换肤问题靠肉眼无法定位（WPF 缺键是静默回退），
+                // 现场排障时把下面这行打开，每次切主题会把关键键的实际取值写一行到
+                // 运行目录 theme-diag.txt。平时关闭，避免给运行目录添垃圾文件。
+                // System.IO.File.AppendAllText(
+                //     System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "theme-diag.txt"),
+                //     DateTime.Now.ToString("HH:mm:ss") + " " + DescribeKeys() + Environment.NewLine);
+
+                EventHandler handler = Changed;
+                if (handler != null)
+                {
+                    try { handler(null, EventArgs.Empty); }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 主题加载失败不该让程序起不来（最坏情况是界面难看，不是不能用），
+                // 但必须留下痕迹——静默失败会让"换了主题没反应"变成无从下手的悬案。
+                try
+                {
+                    System.Diagnostics.Debug.WriteLine("ThemeService.Apply 失败: " + ex);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>按配置应用主题。</summary>
+        public static void Apply(UiSettings ui)
+        {
+            Apply(ui == null || ui.IsDark);
+        }
+
+        /// <summary>在深浅之间切换，返回切换后的状态。</summary>
+        public static bool Toggle()
+        {
+            Apply(!IsDark);
+            return IsDark;
+        }
+
+        /// <summary>
+        /// 取主题键对应的画刷（供代码后置里需要手动画的地方用）。
+        /// 找不到返回 null。
+        /// </summary>
+        public static Brush GetBrush(string key)
+        {
+            Application app = Application.Current;
+            if (app == null) return null;
+
+            object v = app.TryFindResource(key);
+            return v as Brush;
+        }
+
+        /// <summary>
+        /// 诊断：把关键键的当前取值打到 Debug 输出。
+        /// <para>
+        /// 【为什么留着】换肤问题（"切了没反应"/"只有一半变"）靠肉眼极难定位，
+        /// 因为 WPF 缺键是静默回退。这个方法一行就能看出"字典里到底有没有这个键"，
+        /// 现场排障与开发自检都用得上（输出在 DebugView / VS 输出窗口）。
+        /// </para>
+        /// </summary>
+        public static string DescribeKeys()
+        {
+            Application app = Application.Current;
+            if (app == null) return "(no application)";
+
+            string[] keys = { "Brush.HeaderGrad", "Brush.TopbarFg", "Brush.Fresh.WinBg", "Fn.ShellRadius" };
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("dark=").Append(IsDark).Append(" merged=")
+              .Append(app.Resources.MergedDictionaries.Count).Append(" | ");
+
+            for (int i = 0; i < keys.Length; i++)
+            {
+                object v = app.TryFindResource(keys[i]);
+                string desc;
+                if (v == null) desc = "MISSING";
+                else if (v is SolidColorBrush scb) desc = "Solid#" + scb.Color;
+                else if (v is GradientBrush gb)
+                {
+                    System.Text.StringBuilder g = new System.Text.StringBuilder("Grad[");
+                    foreach (GradientStop gs in gb.GradientStops)
+                        g.Append(gs.Color).Append(' ');
+                    g.Append(']');
+                    desc = g.ToString();
+                }
+                else desc = v.GetType().Name;
+
+                sb.Append(keys[i]).Append('=').Append(desc).Append("; ");
+            }
+
+            return sb.ToString();
+        }
+    }
+}

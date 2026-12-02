@@ -1,0 +1,92 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    RFIDPostPro.App WPF 宿主（Presentation 层）
+
+    【为什么是 net472 而不是 .NET 8】<br/>
+    Docs/02 写的目标栈是 .NET 8 + WPF，但 ThirdParty/Kaleidoscope 主库是
+    net472 老式工程（TargetFrameworkVersion v4.7.2 + libs/ HintPath 引第三方 DLL）。
+    net8 工程无法 ProjectReference 它（TFM 不兼容），改成"引 DLL"又会丢掉
+    断点跨工程进库源码的能力，且库里的 System.Drawing / System.Data.SQLite /
+    HikVision SDK wrapper 都是 netfx 口径，在 net8 上要额外做兼容层。
+    net472 的实际代价：Win10/11 自带该运行时（NFR-08 要求 Win10/11 x64），
+    绿色部署反而更省事（不用带 100MB+ 自包含运行时）。
+    Kaleidoscope.UI 本身就有 net472 产物，ProjectReference 自动选定。
+
+    【界面口径】方案 E「中控大屏」：主色 #A78BFA 紫罗兰 + #22D3EE 霓虹青、
+    深底 #08080F、图标窄栏 56px、圆角 12px。
+    设计稿：Docs/ui_design_mockups.html（?variant=e）。
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 必须以 64 位运行：ThirdParty/Kaleidoscope 的相机 SDK wrapper（MvCameraControl.Net /
+         GxIAPINET）是 AMD64 产物，SQLite interop 也分 x64/x86 两套。net472 的 WinExe
+         默认 Prefer32Bit=true，会以 32 位启动，将来一旦用到库里的相机或 SQLite 就会
+         报 BadImageFormatException（位数不匹配）。库自己的 csproj 注释也明确要求
+         "AnyCPU + Prefer32Bit=false"。 -->
+    <Prefer32Bit>false</Prefer32Bit>
+    <RootNamespace>RFIDPostPro.App</RootNamespace>
+    <AssemblyName>RFIDPostPro</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
+    <Product>RFIDPostPro</Product>
+    <Version>0.0.1</Version>
+    <Company>华际光电</Company>
+    <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
+    <OutputPath>..\..\00_ExeBuild\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
+    <ProjectReference Include="..\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj" />
+    <ProjectReference Include="..\RFIDPostPro.Business\RFIDPostPro.Business.csproj" />
+    <!-- UI 控件库：圆角窗基类 / Kx 样式族 / 表单控件（方案 E 只取骨架能力，视觉自绘） -->
+    <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope.UI\Kaleidoscope.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      应用图标 app.ico 同时给两处用：
+        1. <ApplicationIcon>：嵌进 exe 的 PE 资源（资源管理器 / 任务栏 / 快捷方式默认取它）；
+        2. <Resource>：打成 WPF 资源包，供 Window.Icon 引用。
+      两处必须是同一张图，否则会出现「任务栏是图标 A、窗口/Alt+Tab 是图标 B」。
+      ico 不在 WPF 默认 Resource 通配里，需要显式声明（先 None Remove 防重复项）。
+    -->
+    <None Remove="Assets\app.ico" />
+    <Resource Include="Assets\app.ico" />
+    <!-- 界面里的品牌徽标（顶栏 26px）用同源 64px PNG：比直接显示 .ico 清晰 -->
+    <None Remove="Assets\app-64.png" />
+    <Resource Include="Assets\app-64.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- submodule 里的 XAML 会被 UseWPF 的通配扫进宿主编译，必须显式排除（MC3074） -->
+    <Page Remove="..\..\ThirdParty\Kaleidoscope\**\*.xaml" />
+    <ApplicationDefinition Remove="..\..\ThirdParty\Kaleidoscope\**\*.xaml" />
+    <Compile Remove="..\..\ThirdParty\Kaleidoscope\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      主题字典强制走 BAML 编译。
+      血泪：SDK 风格 WPF 工程的 Page 通配在 net472 目标下对本目录新增的
+      ResourceDictionary 有漏编现象——文件在磁盘上、_GenerateResource 也列出了，
+      但产出的 .g.resources 里始终只有最初那几个 xaml（实测 DialogShellLight.xaml
+      反复构建都进不去，导致浅色主题下弹窗外壳键全部取不到、标题栏白底白字）。
+      这里用 Update 显式钉住 SubType/Generator，强制它进 BAML。
+    -->
+    <Page Update="Themes\DialogShell.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Update="Themes\DialogShellLight.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+  </ItemGroup>
+
+</Project>

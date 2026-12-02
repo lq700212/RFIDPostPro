@@ -1,0 +1,107 @@
+﻿<ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.MappingEditorDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:MappingEditorViewModel}"
+        Title="添加工位映射"
+        TitleBackground="{DynamicResource Brush.HeaderGrad}"
+        Width="520" Height="430"
+        WindowStartupLocation="CenterOwner"
+        CaptionHeight="46"
+        ShowInTaskbar="False"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}">
+
+  <Grid Background="{DynamicResource PanelBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="20,18,20,12">
+      <StackPanel>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="读写器" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
+                    ItemsSource="{Binding ReaderOptions}"
+                    SelectedItem="{Binding SelectedReaderId, Mode=TwoWay}"
+                    ItemContainerStyle="{StaticResource AppComboBoxItem}" />
+        </Grid>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="天线" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
+                    ItemsSource="{Binding AntennaOptions}"
+                    SelectedIndex="{Binding SelectedAntennaIndex, Mode=TwoWay}"
+                    ItemContainerStyle="{StaticResource AppComboBoxItem}" />
+        </Grid>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="工位号" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
+                   FontFamily="{DynamicResource Fn.MonoFont}"
+                   MaxLength="4"
+                   Text="{Binding StationId, UpdateSourceTrigger=PropertyChanged}"
+                   ToolTip="必须是 4 位数字，例如 0012（报文里工位固定 4 位）" />
+        </Grid>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="96" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="工位名称" FontSize="13"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" HorizontalAlignment="Right"
+                     Margin="0,0,8,0" />
+          <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
+                   Text="{Binding StationName, UpdateSourceTrigger=PropertyChanged}"
+                   ToolTip="如：下线。可留空，界面只显示工位号。" />
+        </Grid>
+
+        <Border Style="{StaticResource AppSeparator}" />
+
+        <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" LineHeight="22"
+                   Text="工位号可以是任意 4 位数字，不要求连续。同一工位可被多个天线引用。" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
+            Padding="20,12">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="取消" Style="{StaticResource AppGhostButton}"
+                Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+        <Button Content="保存" Style="{StaticResource AppPrimaryButton}"
+                Command="{Binding SaveCommand}" IsDefault="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</ui:ChromeDialogWindow>

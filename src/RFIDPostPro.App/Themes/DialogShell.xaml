@@ -1,0 +1,137 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!--
+    Kaleidoscope.UI 弹窗外壳语义键（深色版，方案 E）。
+
+    【这是什么】库里的 ChromeDialogWindow / TitleBar 不写死颜色，
+    一律从宿主资源里按固定键名取（键名契约见库 Kaleidoscope.UI/README.md）。
+    本文件提供深色值，DialogShellLight.xaml 提供浅色值，键名必须完全一致。
+
+    【怎么换肤】ThemeService.Apply 同时替换 MergedDictionaries 里的
+    Theme*.xaml（索引 0）与本文件（索引 2），换字典后 DynamicResource 自动跟随。
+    只换主题字典不换本文件，会出现"主界面浅色、弹窗还是深色"的割裂
+    （首轮目检在浅色主题下打开导出提示框时抓获）。
+
+    【类型红线】Fn.ShellRadius 一族必须是 CornerRadius，不能是 sys:Double——
+    库代码直接把值赋给 Border.CornerRadiusProperty，类型不符会在运行期抛
+    "「12」不是属性「CornerRadius」的有效值"，弹窗一打开就弹运行错误框。
+  -->
+
+  <SolidColorBrush x:Key="Brush.Fresh.WinBg" Color="#0E0E1A" />
+  <SolidColorBrush x:Key="Brush.Fresh.Border" Color="#282A45" />
+  <SolidColorBrush x:Key="Brush.Fresh.CardBg" Color="#131322" />
+  <SolidColorBrush x:Key="Brush.Fresh.CloseHoverBg" Color="#E5484D" />
+
+  <!--
+    标题栏底色：淡紫品牌调（深色版）。
+    【为什么不跟主窗顶栏 BarBrush 同值】主窗顶栏是"通栏白/深"，弹窗标题栏需要
+    自己一个层级——与内容底色拉开一点，弹窗才像"浮在内容上的一块面板"。
+    浅色版用 #F1EDFD（淡紫），深色版用 #171334（深紫），与方案 E 紫罗兰主色同族。
+    【字色红线】Brush.TopbarFg 必须深浅两套：浅色底上若留白字就看不见了
+    （库 TitleBar 的标题/系统钮都取这个键）。
+  -->
+  <SolidColorBrush x:Key="Brush.HeaderGrad" Color="#171334" />
+
+  <SolidColorBrush x:Key="Brush.TopbarFg" Color="#EDE9FE" />
+  <SolidColorBrush x:Key="Brush.TopbarBorder" Color="#2E2857" />
+  <SolidColorBrush x:Key="Brush.Shell.TitleSubFg" Color="#A79BD6" />
+
+  <SolidColorBrush x:Key="Brush.GhostBg" Color="Transparent" />
+  <SolidColorBrush x:Key="Brush.GhostBorder" Color="Transparent" />
+  <SolidColorBrush x:Key="Brush.GhostFg" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.GhostHoverBg" Color="#2EFFFFFF" />
+  <SolidColorBrush x:Key="Brush.GhostPressedBg" Color="#44FFFFFF" />
+  <SolidColorBrush x:Key="Brush.GhostBorderHover" Color="#33FFFFFF" />
+
+  <SolidColorBrush x:Key="Brush.PrimaryGhostBg" Color="Transparent" />
+  <SolidColorBrush x:Key="Brush.PrimaryGhostBorder" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.PrimaryGhostFg" Color="#A78BFA" />
+
+  <CornerRadius x:Key="Fn.ShellRadius">12</CornerRadius>
+  <CornerRadius x:Key="Fn.ShellRadiusTop">12,12,0,0</CornerRadius>
+  <CornerRadius x:Key="Fn.ShellRadiusBottom">0,0,12,12</CornerRadius>
+  <CornerRadius x:Key="Fn.ShellMenuRadius">8</CornerRadius>
+  <CornerRadius x:Key="Fn.ShellCardRadius">12</CornerRadius>
+
+  <DropShadowEffect x:Key="Fx.WinShadow" BlurRadius="44" ShadowDepth="14"
+                    Direction="270" Color="#000000" Opacity="0.55" />
+  <DropShadowEffect x:Key="Fx.ShellMenuShadow" BlurRadius="20" ShadowDepth="8"
+                    Direction="270" Color="#000000" Opacity="0.45" />
+
+  <FontWeight x:Key="Fn.ShellTitleFontWeight">Bold</FontWeight>
+
+  <!-- Kx 族语义键（库 ShellStyles 引用） -->
+
+  <SolidColorBrush x:Key="Brush.Shell.Fg" Color="#E8EFF9" />
+  <SolidColorBrush x:Key="Brush.Shell.FgDim" Color="#8EA6C5" />
+  <SolidColorBrush x:Key="Brush.Shell.PanelBg" Color="#0E0E1A" />
+  <SolidColorBrush x:Key="Brush.Shell.CardBg" Color="#131322" />
+  <SolidColorBrush x:Key="Brush.Shell.Border" Color="#282A45" />
+  <SolidColorBrush x:Key="Brush.Shell.InputBorder" Color="#282A45" />
+  <SolidColorBrush x:Key="Brush.Shell.Primary" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.Shell.PrimaryHover" Color="#B9A2FC" />
+  <SolidColorBrush x:Key="Brush.Shell.PrimaryRing" Color="#24A78BFA" />
+  <SolidColorBrush x:Key="Brush.Shell.OnPrimary" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Shell.HoverBg" Color="#182A48" />
+  <SolidColorBrush x:Key="Brush.Shell.RingBg" Color="#2A2A45" />
+
+  <LinearGradientBrush x:Key="Brush.Shell.PrimaryGrad" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#8B5CF6" Offset="0" />
+    <GradientStop Color="#22D3EE" Offset="1" />
+  </LinearGradientBrush>
+
+  <SolidColorBrush x:Key="Brush.Shell.OkFg" Color="#10B981" />
+  <SolidColorBrush x:Key="Brush.Shell.WarnFg" Color="#F59E0B" />
+  <SolidColorBrush x:Key="Brush.Shell.NgFg" Color="#EF4444" />
+  <SolidColorBrush x:Key="Brush.Shell.StatusWarnFg" Color="#F59E0B" />
+  <SolidColorBrush x:Key="Brush.Shell.DimOkBg" Color="#2410B981" />
+  <SolidColorBrush x:Key="Brush.Shell.DimWarnBg" Color="#22F59E0B" />
+  <SolidColorBrush x:Key="Brush.Shell.DimNgBg" Color="#22EF4444" />
+  <SolidColorBrush x:Key="Brush.Shell.DimPriBg" Color="#24A78BFA" />
+
+  <SolidColorBrush x:Key="Brush.Shell.GridHeaderBg" Color="#152238" />
+  <SolidColorBrush x:Key="Brush.Shell.GridLine" Color="#2A3C5E" />
+  <SolidColorBrush x:Key="Brush.Shell.GridRowAltBg" Color="#12203A" />
+  <SolidColorBrush x:Key="Brush.Shell.GridEmptyBg" Color="#0D1729" />
+  <SolidColorBrush x:Key="Brush.Shell.GridSelBg" Color="#24A78BFA" />
+  <SolidColorBrush x:Key="Brush.Shell.RowHoverBg" Color="#182A48" />
+  <SolidColorBrush x:Key="Brush.Shell.RowSelectBg" Color="#24A78BFA" />
+  <SolidColorBrush x:Key="Brush.Shell.MenuHoverBg" Color="#182A48" />
+  <SolidColorBrush x:Key="Brush.Shell.SwitchOffBg" Color="#282A45" />
+  <SolidColorBrush x:Key="Brush.Shell.SysBtnHover" Color="#2EFFFFFF" />
+  <SolidColorBrush x:Key="Brush.Shell.SysBtnDisabled" Color="#4D8EA6C5" />
+
+  <SolidColorBrush x:Key="Brush.Shell.ThemeTrack" Color="#282A45" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeTrackBorder" Color="#3A3A5E" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeTrackOn" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeKnob" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeKnobOn" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeMoonFg" Color="#8EA6C5" />
+  <SolidColorBrush x:Key="Brush.Shell.ThemeSunFg" Color="#F59E0B" />
+
+  <!-- Fresh 族（库 ChromeStyles 引用） -->
+
+  <SolidColorBrush x:Key="Brush.Fresh.ButtonBg" Color="Transparent" />
+  <SolidColorBrush x:Key="Brush.Fresh.ButtonHoverBg" Color="#182A48" />
+  <SolidColorBrush x:Key="Brush.Fresh.ButtonHoverBorder" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.Fresh.ButtonPressedBg" Color="#24A78BFA" />
+  <SolidColorBrush x:Key="Brush.Fresh.FgStrong" Color="#E8EFF9" />
+  <SolidColorBrush x:Key="Brush.Fresh.FgMid" Color="#8EA6C5" />
+  <SolidColorBrush x:Key="Brush.Fresh.Accent" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.Fresh.AccentBorder" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Brush.Fresh.OnAccent" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Fresh.AccentHover" Color="#B9A2FC" />
+  <SolidColorBrush x:Key="Brush.Fresh.AccentPressed" Color="#8B5CF6" />
+  <SolidColorBrush x:Key="Brush.Fresh.Danger" Color="#EF4444" />
+  <SolidColorBrush x:Key="Brush.Fresh.DangerBorder" Color="#EF4444" />
+  <SolidColorBrush x:Key="Brush.Fresh.DangerHover" Color="#F87171" />
+  <SolidColorBrush x:Key="Brush.Fresh.DangerPressed" Color="#DC2626" />
+  <SolidColorBrush x:Key="Brush.Fresh.Success" Color="#10B981" />
+  <SolidColorBrush x:Key="Brush.Fresh.SuccessBorder" Color="#10B981" />
+  <SolidColorBrush x:Key="Brush.Fresh.SuccessHover" Color="#34D399" />
+  <SolidColorBrush x:Key="Brush.Fresh.SuccessPressed" Color="#059669" />
+  <SolidColorBrush x:Key="Brush.Fresh.InputBg" Color="#0D1729" />
+
+</ResourceDictionary>

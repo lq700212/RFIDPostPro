@@ -1,0 +1,111 @@
+using System.Windows;
+
+namespace RFIDPostPro.App.Views
+{
+    /// <summary>
+    /// 主窗（骨架见 MainWindow.xaml 头注释）。
+    ///
+    /// <para>
+    /// 【快捷键】Ctrl+1~5 切页面、F1 帮助、Ctrl+D 切主题（与帮助页一致）。
+    /// 写在 code-behind 是因为这是纯 View 层关注点（键盘路由），
+    /// 放进 VM 反而要引 InputBinding 依赖。
+    /// </para>
+    /// </summary>
+    public partial class MainWindow : Kaleidoscope.UI.Views.ChromeBorderlessWindow
+    {
+        public MainWindow()
+        {
+            InitializeComponent();
+            Loaded += OnLoaded;
+        }
+
+        private void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            // 快捷键（设计稿 help 页列出的那些）
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(1)),
+                System.Windows.Input.Key.D1, System.Windows.Input.ModifierKeys.Control));
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(2)),
+                System.Windows.Input.Key.D2, System.Windows.Input.ModifierKeys.Control));
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(3)),
+                System.Windows.Input.Key.D3, System.Windows.Input.ModifierKeys.Control));
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(4)),
+                System.Windows.Input.Key.D4, System.Windows.Input.ModifierKeys.Control));
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(5)),
+                System.Windows.Input.Key.D5, System.Windows.Input.ModifierKeys.Control));
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(0)),
+                System.Windows.Input.Key.D, System.Windows.Input.ModifierKeys.Control));
+
+            // F1 = 使用帮助（Windows 通用惯例，帮助页自己不在 Ctrl+1~6 序列里）
+            InputBindings.Add(new System.Windows.Input.KeyBinding(
+                new ViewModels.RelayCommand(() => SelectPage(7)),
+                System.Windows.Input.Key.F1, System.Windows.Input.ModifierKeys.None));
+        }
+
+        /// <summary>按数字切页面（0 = 切主题）。</summary>
+        private void SelectPage(int index)
+        {
+            ViewModels.MainViewModel vm = DataContext as ViewModels.MainViewModel;
+            if (vm == null) return;
+
+            switch (index)
+            {
+                case 1: vm.IsMainPageSelected = true; break;
+                case 2: vm.IsDevicesPageSelected = true; break;
+                case 3: vm.IsStationsPageSelected = true; break;
+                case 4: vm.IsRecordsPageSelected = true; break;
+                case 5: vm.IsDiagnosticsPageSelected = true; break;
+                case 7: vm.IsHelpPageSelected = true; break;
+                case 0:
+                    if (vm.ToggleThemeCommand.CanExecute(null))
+                        vm.ToggleThemeCommand.Execute(null);
+                    break;
+            }
+        }
+
+        // ================= 设置菜单（齿轮下拉） =================
+
+        /// <summary>齿轮：切换设置菜单的展开状态。</summary>
+        private void OnSettingsClick(object sender, RoutedEventArgs e)
+        {
+            SettingsPopup.IsOpen = !SettingsPopup.IsOpen;
+        }
+
+        /// <summary>菜单项执行完命令后收起菜单（Popup 自己不会因为点击内容而关闭）。</summary>
+        private void OnSetMenuActionClick(object sender, RoutedEventArgs e)
+        {
+            SettingsPopup.IsOpen = false;
+        }
+
+        // ================= 窗口控制（无边框窗自绘三钮） =================
+        //
+        // 【为什么放 code-behind 而不是 Command】最小化/最大化/关闭是纯 View 层的
+        // 窗口行为，VM 不该知道 Window 的存在（本项目红线：VM 不 new Window）。
+        // 这三个处理器只做 WindowState/Close 调用，没有任何业务状态。
+
+        /// <summary>最小化。</summary>
+        private void OnMinimizeClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        /// <summary>最大化 / 还原（同一个按钮切换）。</summary>
+        private void OnMaximizeRestoreClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+        }
+
+        /// <summary>关闭（走正常关闭流程，AppHost 的释放逻辑在 Window.Closing 里）。</summary>
+        private void OnCloseClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+    }
+}

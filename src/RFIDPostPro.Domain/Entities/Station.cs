@@ -1,0 +1,63 @@
+namespace RFIDPostPro.Domain.Entities
+{
+    /// <summary>
+    /// 工位（Station）——产线上的固定检测点。
+    ///
+    /// <para>
+    /// 【工位号不连续红线】旧版实测：2022 年旧线是 <c>4071</c>~<c>4094</c>（24 个），
+    /// 2024~2026 新线是 <c>0003</c>~<c>0007</c> + <c>0009</c>~<c>0012</c>（9 个，
+    /// **跳过 0001、0002、0008**）（Docs/01 §3.3）。
+    /// 所以工位号**绝不能**按 <c>1~N</c> 循环生成——那样会凭空多出 3 个不存在的工位，
+    /// 现场的载体在这些"幽灵工位"上永远读不到，界面看起来像"设备坏了"。
+    /// 新版一律用显式映射表，工位号是用户填的字符串（Docs/07 §4.3）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【4 位补零红线】工位号在报文里固定 4 位：<c>0003</c> ≠ <c>3</c>。
+    /// 同载体号一样，这里只存字符串，不存 int。
+    /// </para>
+    /// </summary>
+    public class Station
+    {
+        /// <summary>工位编号，4 位数字字符串（如 <c>"0003"</c>）。业务唯一键。</summary>
+        public string StationId { get; set; }
+
+        /// <summary>工位显示名（如"装配"），可为空——空时界面只显示编号。</summary>
+        public string DisplayName { get; set; }
+
+        /// <summary>是否启用。停用的工位不参与产线轨道展示，但历史记录照常可查。</summary>
+        public bool Enabled { get; set; }
+
+        /// <summary>在产线轨道上的排序序号（按真实工艺流程排，不是按工位号大小）。</summary>
+        public int SortOrder { get; set; }
+
+        public Station()
+        {
+            Enabled = true;
+        }
+
+        public Station(string stationId, string displayName, int sortOrder)
+        {
+            StationId = stationId;
+            DisplayName = displayName;
+            SortOrder = sortOrder;
+            Enabled = true;
+        }
+
+        /// <summary>界面上"编号 + 名称"的组合文本（如 <c>0003 装配</c>）。</summary>
+        public string DisplayText
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(DisplayName)
+                    ? StationId
+                    : StationId + " " + DisplayName;
+            }
+        }
+
+        public override string ToString()
+        {
+            return DisplayText;
+        }
+    }
+}

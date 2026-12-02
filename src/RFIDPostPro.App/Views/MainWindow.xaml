@@ -1,0 +1,527 @@
+<ui:ChromeBorderlessWindow x:Class="RFIDPostPro.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:sh="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:RFIDPostPro.App.Views"
+        xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="RFID 产线数据采集"
+        Icon="/Assets/app.ico"
+        Width="1440" Height="900" MinWidth="1180" MinHeight="720"
+        WindowStartupLocation="CenterScreen"
+        CaptionHeight="66" CornerRadius="12"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}"
+        Foreground="{DynamicResource FgBrush}"
+        d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
+
+  <Border CornerRadius="12" Background="{DynamicResource BgBrush}" ClipToBounds="True">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!--
+        ======================== 顶栏（66px，设计稿 v2） ========================
+        品牌（左上，图标保持当前样式）→ 横向导航 → 采集状态 → 右侧按钮组。
+        注意：本窗是 ChromeBorderlessWindow，顶栏整条属于 WindowChrome 拖动区，
+        每个可点击控件都要标 IsHitTestVisibleInChrome="True"，否则点了没反应。
+      -->
+      <Border Grid.Row="0" Height="66" Background="{DynamicResource BarBrush}"
+              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+              Padding="18,0,16,0">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <!-- 品牌徽标：与 exe / 任务栏 / 快捷方式同一个图标（app.ico 的 64px 同源 PNG） -->
+          <Image Grid.Column="0" Width="30" Height="30" VerticalAlignment="Center"
+                 Source="/Assets/app-64.png" RenderOptions.BitmapScalingMode="HighQuality" />
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                      Margin="11,0,0,0">
+            <TextBlock Text="{Binding AppTitle}" FontSize="19" FontWeight="Bold"
+                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" MaxWidth="320" />
+            <TextBlock Text="{Binding LineNameText}" FontSize="12.5"
+                       Foreground="{DynamicResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="8,1,0,0" />
+          </StackPanel>
+
+          <!-- 主导航：四页常驻（工位映射 / 通讯诊断 / 帮助收进齿轮菜单） -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                      Margin="18,0,0,0">
+            <RadioButton Style="{StaticResource TopNavItem}" Tag="◉" Content="运行总览"
+                         GroupName="TopNav"
+                         IsChecked="{Binding IsMainPageSelected, Mode=TwoWay}"
+                         sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <RadioButton Style="{StaticResource TopNavItem}" Tag="▤" Content="设备与通讯"
+                         GroupName="TopNav"
+                         IsChecked="{Binding IsDevicesPageSelected, Mode=TwoWay}"
+                         sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <RadioButton Style="{StaticResource TopNavItem}" Tag="▦" Content="数据查询"
+                         GroupName="TopNav"
+                         IsChecked="{Binding IsRecordsPageSelected, Mode=TwoWay}"
+                         sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+          </StackPanel>
+
+          <!-- 采集状态（可点暂停/继续）+ 异常设备提示 -->
+          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
+                      Margin="12,0,0,0">
+            <Button Command="{Binding ToggleCollectingCommand}"
+                    ToolTip="{Binding CollectingToolTip}"
+                    Cursor="Hand"
+                    AutomationProperties.Name="{Binding CollectingText}"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Template>
+                <!-- 外壳只负责点击与悬停反馈；胶囊本体一律 ChipPresenter，
+                     圆点与文字同中线、语义色跟随主题（不再由 VM 算画刷快照）。 -->
+                <ControlTemplate TargetType="Button">
+                  <ContentPresenter x:Name="Host" />
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Host" Property="Opacity" Value="0.86" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+              <ctrl:ChipPresenter Text="{Binding CollectingText}"
+                                  Tone="{Binding CollectingTone}"
+                                  ChipHeight="30"
+                                  ChipPadding="12,0"
+                                  ChipFontSize="13"
+                                  DotSize="7" />
+            </Button>
+
+            <Button Visibility="{Binding HasAbnormalDevice, Converter={StaticResource BoolToVis}}"
+                    Margin="6,0,0,0"
+                    Command="{Binding GoDevicesCommand}"
+                    ToolTip="查看设备连接详情"
+                    Cursor="Hand"
+                    AutomationProperties.Name="异常设备提示，点击打开设备与通讯"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <ContentPresenter x:Name="Host" />
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Host" Property="Opacity" Value="0.86" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+              <ctrl:ChipPresenter Text="{Binding AbnormalDeviceText}"
+                                  Tone="Warn"
+                                  ChipHeight="30"
+                                  ChipPadding="12,0"
+                                  ChipFontSize="13"
+                                  DotSize="7" />
+            </Button>
+          </StackPanel>
+
+          <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+            <!--
+              账号按钮：未登录点开登录框，已登录点开账号中心（改密 / 用户管理 / 退出）。
+              图标用库 KxIconButton（24×24 人物几何 + Wobble 点击动效），
+              登录后 Foreground 切主色，一眼能看出"当前有账号在线"。
+              【纪律】KxIconButton 的 Foreground 必须通过 Style 设置，不要实例绑定——
+              控件在悬停时临时把 HoverForeground 绑到 Foreground，实例 Binding 会被它解除。
+            -->
+            <ui:KxIconButton
+                Icon="M12,3 A4,4 0 1 0 12,11 A4,4 0 1 0 12,3 M4.5,21 C4.5,16.5 7.8,14.5 12,14.5 C16.2,14.5 19.5,16.5 19.5,21"
+                IconSize="16"
+                ClickMotion="Wobble"
+                Command="{Binding AccountCommand}"
+                ToolTip="{Binding AccountToolTip}"
+                AutomationProperties.Name="账号"
+                HoverForeground="{DynamicResource PrimaryBrush}"
+                GlowBrush="{DynamicResource PrimaryDimBrush}"
+                RingBrush="{DynamicResource BorderBrush}"
+                RippleBrush="{DynamicResource PrimaryBrush}"
+                sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <ui:KxIconButton.Style>
+                <Style TargetType="ui:KxIconButton">
+                  <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsLoggedIn}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ui:KxIconButton.Style>
+            </ui:KxIconButton>
+
+            <!-- 登录后显示账号名（未登录折叠，避免顶栏出现无名空位） -->
+            <TextBlock Text="{Binding AccountNameText}" FontSize="12.5" FontWeight="SemiBold"
+                       FontFamily="{DynamicResource Fn.MonoFont}"
+                       Foreground="{DynamicResource PrimaryBrush}"
+                       VerticalAlignment="Center" Margin="2,0,4,0"
+                       Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVis}}" />
+
+            <!--
+              日夜主题开关：库控件 KxThemeSwitchButton。
+              只做 IsDarkTheme 双向绑定，不要再绑 Click/Command 切主题。
+            -->
+            <ui:KxThemeSwitchButton
+                IsDarkTheme="{Binding IsDarkTheme, Mode=TwoWay}"
+                ToolTip="{Binding ThemeToolTip}"
+                Foreground="{DynamicResource MutedBrush}"
+                HoverForeground="{DynamicResource PrimaryBrush}"
+                GlowBrush="{DynamicResource PrimaryDimBrush}"
+                RingBrush="{DynamicResource BorderBrush}"
+                RippleBrush="{DynamicResource PrimaryBrush}"
+                sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+
+            <!-- 齿轮：打开设置菜单（设计稿 .setmenu / .setbtn.on） -->
+            <Button x:Name="SettingsButton" Content="⚙"
+                    ToolTip="设置与工具"
+                    Click="OnSettingsClick"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource AppIconButton}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsOpen, ElementName=SettingsPopup}" Value="True">
+                      <Setter Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
+                      <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+            </Button>
+
+            <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
+                   Placement="Bottom" HorizontalOffset="-343" VerticalOffset="6"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+              <Border Width="372" Padding="6"
+                      Background="{DynamicResource PanelBrush}"
+                      BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                      CornerRadius="13"
+                      Effect="{DynamicResource Fx.DialogShadow}">
+                <StackPanel>
+                  <TextBlock Text="设置与工具" FontSize="11.5" FontWeight="Bold"
+                             Foreground="{DynamicResource MutedBrush}" Margin="13,8,0,5" />
+
+                  <TextBlock Text="配置" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="13,3,0,3" />
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="工位映射"
+                          Command="{Binding GoStationsCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="⊞" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="工位映射" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="天线 ↔ 工位" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="页面"
+                                          Tone="Plain"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="通讯诊断"
+                          Command="{Binding GoDiagnosticsCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="⌁" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="通讯诊断" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="报文与收发计数" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="页面"
+                                          Tone="Plain"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
+                  <TextBlock Text="系统" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="13,7,0,3" />
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="软件授权"
+                          Command="{Binding OpenActivateCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="✓" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="软件授权" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="设备码 · 激活" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="弹窗"
+                                          Tone="Info"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="MES 服务器"
+                          Command="{Binding OpenMesCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="⇄" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="MES 服务器" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="地址 · 协议" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="弹窗"
+                                          Tone="Info"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="日志与数据"
+                          Command="{Binding OpenLogsDataCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="≡" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="日志与数据" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="保留 · 级别 · 目录" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="弹窗"
+                                          Tone="Info"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
+                  <TextBlock Text="其他" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="13,7,0,3" />
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="使用帮助"
+                          Command="{Binding GoHelpCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="?" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="使用帮助" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="上手 · 常见问题" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="页面"
+                                          Tone="Plain"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="关于软件"
+                          Command="{Binding OpenAboutCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="◈" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="关于软件" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="版本 · 版权" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="弹窗"
+                                          Tone="Info"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+                </StackPanel>
+              </Border>
+            </Popup>
+
+            <!-- 分组竖线：业务按钮（主题/设置）与窗口按钮（最小化/最大化/关闭）视觉分离 -->
+            <Border Width="1" Height="18" Margin="8,0"
+                    Background="{DynamicResource BorderBrush}"
+                    VerticalAlignment="Center" />
+
+            <!--
+              窗口三钮（Windows 常规顺序：最小化 → 最大化/还原 → 关闭）。
+              图标用 Segoe MDL2 Assets（Win10+ 系统自带）：
+                E921 最小化 / E922 最大化 / E923 还原 / E8BB 关闭
+            -->
+            <Button Style="{StaticResource WindowButton}"
+                    Content="&#xE921;" ToolTip="最小化"
+                    Click="OnMinimizeClick"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <Button Style="{StaticResource WindowButtonMax}" ToolTip="最大化 / 还原"
+                    Click="OnMaximizeRestoreClick"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <Button Style="{StaticResource WindowCloseButton}"
+                    Content="&#xE8BB;" ToolTip="关闭"
+                    Click="OnCloseClick"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="1" Background="{DynamicResource BgBrush}">
+        <!--
+          页面容器：只实例化当前页（CurrentPageContent 由 VM 决定，DataTemplate 选视图）。
+          设计稿 v2 已取消设置页：设置拆成齿轮菜单里的四个弹窗。
+        -->
+        <ContentControl Content="{Binding CurrentPageContent}">
+          <ContentControl.Resources>
+            <DataTemplate DataType="{x:Type vm:MainOverviewViewModel}">
+              <views:MainOverviewView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DevicesViewModel}">
+              <views:DevicesView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:StationsViewModel}">
+              <views:StationsView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:RecordsViewModel}">
+              <views:RecordsView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}">
+              <views:DiagnosticsView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:HelpViewModel}">
+              <views:HelpView />
+            </DataTemplate>
+          </ContentControl.Resources>
+        </ContentControl>
+      </Grid>
+
+      <Border Grid.Row="2" Height="36" Background="{DynamicResource BarBrush}"
+              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+        <Grid Margin="18,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <TextBlock Grid.Column="0" Text="{Binding FootRunText}"
+                     Style="{StaticResource TinyText}" FontSize="12" VerticalAlignment="Center" />
+
+          <TextBlock Grid.Column="2" Text="{Binding FootQueueText}"
+                     Style="{StaticResource TinyText}" FontSize="12"
+                     FontFamily="{DynamicResource Fn.MonoFont}"
+                     Margin="0,0,16,0" VerticalAlignment="Center" />
+
+          <TextBlock Grid.Column="3" Text="{Binding FootVersionText}"
+                     Style="{StaticResource TinyText}" FontSize="12"
+                     FontFamily="{DynamicResource Fn.MonoFont}"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</ui:ChromeBorderlessWindow>

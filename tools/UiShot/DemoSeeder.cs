@@ -1,0 +1,345 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using RFIDPostPro.App.ViewModels;
+using RFIDPostPro.Business;
+using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Infrastructure.Logging;
+
+namespace UiShot
+{
+    /// <summary>
+    /// 把界面喂成"有数据"的演示态，只用于 README / 文档截图。
+    ///
+    /// <para>
+    /// 【原则】不写死界面显示值，尽量走程序自己的处理路径：
+    /// 总览走 <c>OnRecordProduced</c>、日志走 <c>OnLogEntry</c>、
+    /// 诊断走 <c>FlushBuffer</c>、查询走 <c>DoQuery</c>。这样表格排序、KPI 汇总、
+    /// 状态胶囊都是程序真实算出来的，截图和实际运行逻辑一致。
+    /// </para>
+    ///
+    /// <para>
+    /// 【不会做的事】不启动采集、不连接设备、不写回 appsettings.json。
+    /// 设备"在线"只是内存里的连接标记，进程退出即消失。
+    /// </para>
+    /// </summary>
+    internal static class DemoSeeder
+    {
+        private static readonly string[] Carriers =
+        {
+            "0244", "0318", "0527", "0611", "0782", "0945", "1103", "1246",
+            "1377", "1489", "1592", "1706", "1814", "1928", "2043", "2157"
+        };
+
+        public static void Seed(AppHost host, MainViewModel vm)
+        {
+            DateTime now = DateTime.Now;
+            List<ReaderConfig> readers = EnabledReaders(host);
+
+            FakeDevicesOnline(host, readers);
+            MarkCollecting(host, vm, now);
+            vm.Devices.Reload();
+
+            SeedOverview(host, vm, now, readers);
+            SeedRecords(host, vm, now, readers);
+            SeedLogs(vm, now);
+            SeedDiagnostics(vm, now);
+        }
+
+        /// <summary>
+        /// 截图里的设备地址改成 192.168.1.11~16 的示例段。
+        /// 必须在 MainViewModel 构造前调用（设备行/读写器方块在构造时取一次地址）。
+        /// 只改内存配置，不调用 SaveConfigOnly，appsettings.json 不受影响。
+        /// </summary>
+        public static void MaskAddresses(AppHost host)
+        {
+            if (host.Settings == null || host.Settings.Reader == null
+                || host.Settings.Reader.Devices == null)
+                return;
+
+            for (int i = 0; i < host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = host.Settings.Reader.Devices[i];
+                if (cfg != null) cfg.Ip = "192.168.1." + (11 + i);
+            }
+        }
+
+        // ================= 设备在线 / 顶栏 =================
+
+        private static void FakeDevicesOnline(AppHost host, List<ReaderConfig> readers)
+        {
+            for (int i = 0; i < readers.Count; i++)
+            {
+                object client = host.FindReaderClient(readers[i].Id);
+                if (client != null) Reflect.SetField(client, "_connected", true);
+            }
+        }
+
+        private static void MarkCollecting(AppHost host, MainViewModel vm, DateTime now)
+        {
+            // 顶栏胶囊读 host.IsRunning；运行时长读 MainViewModel._startedAt
+            Reflect.SetField(host, "_running", true);
+            try { Reflect.SetField(vm, "_startedAt", now.AddHours(-5).AddMinutes(-37)); } catch { }
+            Reflect.Call(vm, "RefreshTopBar");
+            try { Reflect.Call(vm, "RefreshFoot"); } catch { }
+        }
+
+        // ================= 运行总览 =================
+
+        private static void SeedOverview(AppHost host, MainViewModel vm, DateTime now, List<ReaderConfig> readers)
+        {
+            MainOverviewViewModel ov = vm.Overview;
+            List<Station> stations = host.Settings.Stations;
+            if (stations == null || stations.Count == 0) return;
+
+            // 设备在线统计先算一遍（6/6），否则工位会全部判成断线
+            Reflect.Call(ov, "RefreshDeviceStats");
+
+            // 最近读取流水：走真实的事件处理，今日计数 / 工位计数 / 结果回填都自动完成。
+            // 从旧到新喂（OnRecordProduced 是 Insert(0)），最终列表顶部=最新。
+            for (int i = 11; i >= 0; i--)
+            {
+                Station st = stations[i % stations.Count];
+                ReaderConfig rc = readers[i % readers.Count];
+                ReadRecord r = MakeRecord(st, rc, now.AddSeconds(-(i * 7 + 4)), 9000 + i);
+                bool err = i == 2;
+                r.MesResult = err ? MesResult.Err : MesResult.Rec;
+                r.Status = err ? ReadStatus.Rejected : ReadStatus.Acked;
+                r.ResendCount = err ? 1 : 0;
+                r.AckedAt = r.ReadAt.AddMilliseconds(46);
+
+                Reflect.Call(ov, "OnRecordProduced", null, r);
+                Reflect.Call(ov, "OnRecordUpdated", null, r);
+            }
+
+            // 工位状态铺满四种：在读 4 / 空闲 3 / 停滞 1 / 无记录 1
+            for (int i = 0; i < ov.Stations.Count; i++)
+            {
+                StationRowViewModel row = ov.Stations[i];
+                Station st = FindStation(stations, row.StationId);
+                if (st == null) continue;
+
+                ReaderConfig rc = readers[i % readers.Count];
+                if (i < 4)
+                    row.RegisterRead(MakeRecord(st, rc, now.AddSeconds(-(i * 6 + 5)), 100 + i));
+                else if (i < 7)
+                    row.RegisterRead(MakeRecord(st, rc, now.AddMinutes(-(4 + (i - 4))), 200 + i));
+                else if (i == 7)
+                    row.RegisterRead(MakeRecord(st, rc, now.AddMinutes(-12), 300));
+            }
+
+            // 工位表的"今日读取"给演示累计值（真实运行里由每次读取累加）
+            long[] todayCounts = { 168, 152, 143, 137, 129, 118, 96, 84, 72 };
+            for (int i = 0; i < ov.Stations.Count && i < todayCounts.Length; i++)
+            {
+                Reflect.SetField(ov.Stations[i], "_todayCount", todayCounts[i]);
+                Reflect.Raise(ov.Stations[i], "TodayCountText");
+            }
+
+            // 仪表条累计值：今日读取 / 成功率展示大屏口径
+            Reflect.SetField(ov, "_todayReadCount", 1286L);
+            Reflect.SetField(ov, "_recCount", 1274L);
+            Reflect.SetField(ov, "_errCount", 12L);
+            try { Reflect.SetField(ov, "_startedAt", now.AddHours(-5).AddMinutes(-12)); } catch { }
+            try { Reflect.SetField(ov, "_lastAckAt", (DateTime?)now.AddSeconds(-6)); } catch { }
+
+            Queue<DateTime> times = (Queue<DateTime>)Reflect.GetField(ov, "_recentReadTimes");
+            times.Clear();
+            for (int i = 0; i < 23; i++) times.Enqueue(now.AddSeconds(-3 - i * 2));
+
+            Reflect.RaiseAll(ov,
+                "TodayReadText", "RecentMinuteText", "SuccessRateText", "SuccessRateValueText",
+                "SuccessUnitText", "IsSuccessUnknown", "HasMesFailures", "SuccessSubText",
+                "CollectingHintText", "StationFootText",
+                "OnlineDeviceText", "OnlineValueText", "OnlineTotalText", "OnlineSubText",
+                "ReaderOnlineText", "ShowOfflineBanner", "OfflineBannerTitle");
+        }
+
+        // ================= 数据查询 =================
+
+        private static void SeedRecords(AppHost host, MainViewModel vm, DateTime now, List<ReaderConfig> readers)
+        {
+            RecordsViewModel rv = vm.Records;
+            List<ReadRecord> all = (List<ReadRecord>)Reflect.GetField(rv, "_all");
+            all.Clear();
+
+            List<Station> stations = host.Settings.Stations;
+            if (stations == null || stations.Count == 0) return;
+
+            for (int i = 0; i < 280; i++)
+            {
+                Station st = stations[i % stations.Count];
+                ReaderConfig rc = readers[i % readers.Count];
+                ReadRecord r = MakeRecord(st, rc, now.AddMinutes(-i), 40000 + i);
+
+                bool err = i % 19 == 0;
+                r.MesResult = err ? MesResult.Err : MesResult.Rec;
+                r.Status = err ? ReadStatus.Rejected : ReadStatus.Acked;
+                r.ResendCount = i % 53 == 0 ? 1 : 0;
+                r.AckedAt = r.ReadAt.AddMilliseconds(38 + (i % 12));
+                all.Add(r);
+            }
+
+            // DoQuery 会重算 KPI、分页与 PageRows，和用户点"查询"完全同一条路径
+            Reflect.Call(rv, "DoQuery");
+        }
+
+        // ================= 日志 =================
+
+        private static void SeedLogs(MainViewModel vm, DateTime now)
+        {
+            LogsViewModel lv = vm.Logs;
+
+            // harness 启动时 Logger 会写一行 Debug 授权提示，截图里不要它：
+            // 清空视图与级别计数，再按演示内容重新灌（不删日志文件）
+            System.Collections.IList buffer =
+                (System.Collections.IList)Reflect.GetField(lv, "_buffer");
+            buffer.Clear();
+            lv.Rows.Clear();
+            Reflect.SetField(lv, "_infoCount", 0L);
+            Reflect.SetField(lv, "_warnCount", 0L);
+            Reflect.SetField(lv, "_errorCount", 0L);
+            Reflect.RaiseAll(lv, "InfoCountText", "WarnCountText", "ErrorCountText",
+                "HeaderSubText", "IsEmpty", "EmptyHintText");
+
+            string[] lines =
+            {
+                "应用启动完成，配置 appsettings.json 已加载",
+                "[R1] 连接成功 192.168.1.11:4001",
+                "[R2] 连接成功 192.168.1.12:4001",
+                "[R3] 连接成功 192.168.1.13:4001",
+                "采集已启动 · 48 个天线口轮询中",
+                "[MES] 连接成功 · 心跳间隔 10s",
+                "R1 天线 1 读到载体 X0244 → 工位 0003",
+                "上报成功 REC@X0244:0003",
+                "R2 天线 3 读到载体 X0318 → 工位 0004",
+                "上报成功 REC@X0318:0004",
+                "R3 天线 5 读到载体 X0527 → 工位 0005",
+                "上报成功 REC@X0527:0005",
+                "[MES] 最近回包 46 ms",
+                "R4 天线 2 读到载体 X0611 → 工位 0006",
+                "上报成功 REC@X0611:0006",
+                "R5 天线 7 读到载体 X0782 → 工位 0009",
+                "上报成功 REC@X0782:0009",
+                "R6 天线 4 读到载体 X0945 → 工位 0010",
+                "上报成功 REC@X0945:0010",
+                "R1 天线 6 读到载体 X1103 → 工位 0003",
+                "上报成功 REC@X1103:0003",
+                "R2 天线 8 读到载体 X1246 → 工位 0004",
+                "上报成功 REC@X1246:0004",
+                "R4 读超时 2 次，已标记断线并转入重连退避",
+                "重连 R4（第 1 次，5 秒后）",
+                "[R4] 重连成功 192.168.1.14:4001",
+                "上报失败：MES 连接超时（X1377 / 0007），进入待重发队列",
+                "重发成功 REC@X1377:0007（第 1 次重发）",
+                "R3 天线 1 读到载体 X1489 → 工位 0005",
+                "上报成功 REC@X1489:0005"
+            };
+
+            int count = lines.Length;
+            for (int i = 0; i < count; i++)
+            {
+                LogLevel level = LogLevel.Info;
+                if (i == 23) level = LogLevel.Warn;
+                if (i == 26) level = LogLevel.Error;
+
+                LogEntry e = new LogEntry
+                {
+                    Time = now.AddSeconds(-(count - i) * 9),
+                    Level = level,
+                    Message = lines[i]
+                };
+                Reflect.Call(lv, "OnLogEntry", null, e);
+            }
+        }
+
+        // ================= 通讯诊断 =================
+
+        private static void SeedDiagnostics(MainViewModel vm, DateTime now)
+        {
+            DiagnosticsViewModel dv = vm.Diagnostics;
+            object queue = Reflect.GetField(dv, "_buffer");
+            MethodInfo enqueue = queue.GetType().GetMethod("Enqueue");
+
+            // 一帧"选天线 + 读 EPC"的示意报文（A0 帧头 + 长度 + 载荷）
+            byte[] tx = { 0xA0, 0x04, 0x01, 0x02, 0x00, 0x5A, 0xA5 };
+            byte[] rx = { 0xA0, 0x0B, 0x02, 0x00, 0x00, 0x00, 0x31, 0x33, 0x35, 0x31, 0x00, 0x7C, 0xA5 };
+
+            // 发送 / 接收成对出现（同一链路），平均往返才有值；共 120 帧
+            for (int i = 0; i < 120; i++)
+            {
+                bool send = i % 2 == 0;
+                int channel = i / 2 % 6 + 1;
+                CommTraceEventArgs e = new CommTraceEventArgs
+                {
+                    IsSend = send,
+                    Channel = "R" + channel,
+                    Raw = send ? tx : rx,
+                    Note = send ? "选天线 " + channel : "EPC → X" + Carriers[i % Carriers.Length],
+                    Time = now.AddMilliseconds(-(120 - i) * 47),
+                    IsAbnormal = i == 37
+                };
+                enqueue.Invoke(queue, new object[] { e });
+            }
+
+            // FlushBuffer 会累计收发帧数、平均往返、异常数，并刷新报文流
+            Reflect.Call(dv, "FlushBuffer");
+
+            // 让按钮显示"停止抓包"（运行态），与 KPI/报文流一致
+            try
+            {
+                typeof(DiagnosticsViewModel)
+                    .GetProperty("IsCapturing")
+                    .SetValue(dv, true, null);
+            }
+            catch { }
+        }
+
+        // ================= 小工具 =================
+
+        private static List<ReaderConfig> EnabledReaders(AppHost host)
+        {
+            List<ReaderConfig> list = new List<ReaderConfig>();
+            if (host.Settings == null || host.Settings.Reader == null
+                || host.Settings.Reader.Devices == null)
+                return list;
+
+            for (int i = 0; i < host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = host.Settings.Reader.Devices[i];
+                if (cfg != null && cfg.Enabled) list.Add(cfg);
+            }
+            return list;
+        }
+
+        private static Station FindStation(List<Station> stations, string stationId)
+        {
+            for (int i = 0; i < stations.Count; i++)
+            {
+                if (stations[i] != null
+                    && string.Equals(stations[i].StationId, stationId, StringComparison.Ordinal))
+                    return stations[i];
+            }
+            return null;
+        }
+
+        private static ReadRecord MakeRecord(Station st, ReaderConfig rc, DateTime time, int seq)
+        {
+            return new ReadRecord
+            {
+                Id = seq,
+                CarrierId = Carriers[seq % Carriers.Length],
+                StationId = st.StationId,
+                StationName = st.DisplayName,
+                ReaderId = rc == null ? "R1" : rc.Id,
+                ReaderName = rc == null ? "设备一" : rc.Name,
+                Antenna = seq % 8 + 1,
+                ReadAt = time,
+                Status = ReadStatus.Acked,
+                MesResult = MesResult.Rec,
+                AckedAt = time.AddMilliseconds(42)
+            };
+        }
+    }
+}

@@ -1,0 +1,150 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- ======================== 基础色板（深色） ======================== -->
+
+  <SolidColorBrush x:Key="BgBrush" Color="#08080F" />
+  <SolidColorBrush x:Key="PanelBrush" Color="#0E0E1A" />
+  <SolidColorBrush x:Key="Panel2Brush" Color="#131322" />
+  <SolidColorBrush x:Key="BarBrush" Color="#0A0A13" />
+
+  <SolidColorBrush x:Key="BorderBrush" Color="#282A45" />
+  <SolidColorBrush x:Key="SeplineBrush" Color="#2A3C5E" />
+
+  <SolidColorBrush x:Key="FgBrush" Color="#E8EFF9" />
+  <SolidColorBrush x:Key="MutedBrush" Color="#8EA6C5" />
+
+  <SolidColorBrush x:Key="InputBrush" Color="#0D1729" />
+
+  <SolidColorBrush x:Key="RowAltBrush" Color="#12203A" />
+  <SolidColorBrush x:Key="RowHoverBrush" Color="#182A48" />
+  <SolidColorBrush x:Key="TheadBgBrush" Color="#152238" />
+  <SolidColorBrush x:Key="TheadFgBrush" Color="#9FB6D4" />
+
+  <SolidColorBrush x:Key="GridBrush" Color="#7E96BE" Opacity="0.10" />
+
+  <!-- ======================== 语义色（三态） ======================== -->
+  <SolidColorBrush x:Key="OkBrush" Color="#10B981" />
+  <SolidColorBrush x:Key="OkDimBrush" Color="#10B981" Opacity="0.14" />
+  <SolidColorBrush x:Key="WarnBrush" Color="#F59E0B" />
+  <SolidColorBrush x:Key="WarnDimBrush" Color="#F59E0B" Opacity="0.13" />
+  <SolidColorBrush x:Key="NgBrush" Color="#EF4444" />
+  <SolidColorBrush x:Key="NgDimBrush" Color="#EF4444" Opacity="0.13" />
+    <SolidColorBrush x:Key="NgBorderBrush" Color="#EF4444" Opacity="0.4" />
+    <SolidColorBrush x:Key="OverlayBrush" Color="#08080F" Opacity="0.6" />
+
+  <!-- ======================== 品牌主色（方案 E：紫罗兰 + 霓虹青） ======================== -->
+  <SolidColorBrush x:Key="PrimaryBrush" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Primary2Brush" Color="#22D3EE" />
+  <SolidColorBrush x:Key="PrimaryDimBrush" Color="#A78BFA" Opacity="0.14" />
+
+  <!-- 主按钮专用色（与浅色同键名）：深色底上亮一档，白字对比 ≥ 4.5:1 -->
+  <SolidColorBrush x:Key="BtnPrimaryBrush" Color="#8B5CF6" />
+  <SolidColorBrush x:Key="BtnPrimaryHoverBrush" Color="#7C3AED" />
+  <!-- 设备码/激活码专用前景：深底上用亮紫（#A78BFA），浅底对比不足，改用深紫 #6D28D9。
+       只这一处覆盖，不动全局 PrimaryBrush，避免影响浅色主题其它强调色。 -->
+  <SolidColorBrush x:Key="CodeFgBrush" Color="#A78BFA" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#22D3EE" />
+  <SolidColorBrush x:Key="OnColorBrush" Color="#FFFFFF" />
+
+  <LinearGradientBrush x:Key="BadgeGradBrush" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#8B5CF6" Offset="0" />
+    <GradientStop Color="#22D3EE" Offset="1" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="TitleGradBrush" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#4C1D95" Offset="0" />
+    <GradientStop Color="#22D3EE" Offset="1" />
+  </LinearGradientBrush>
+
+  <LinearGradientBrush x:Key="TrackBrush" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#282A45" Offset="0" />
+    <GradientStop Color="#282A45" Offset="0.33" />
+    <GradientStop Color="#131322" Offset="0.34" />
+    <GradientStop Color="#131322" Offset="0.66" />
+    <GradientStop Color="#282A45" Offset="0.67" />
+    <GradientStop Color="#282A45" Offset="1" />
+  </LinearGradientBrush>
+
+  <!--
+    轨道流动光带（设计稿 .track::after）：90px 宽，主色在中间 45%~55%，
+    两端渐隐成透明。GradientStop.Color 不吃 Brush，所以这里必须整条刷子写死，
+    不能只给一个 Color 键再拼透明端。
+  -->
+  <LinearGradientBrush x:Key="TrackFlowBrush" StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Color="#00A78BFA" Offset="0" />
+    <GradientStop Color="#A78BFA" Offset="0.45" />
+    <GradientStop Color="#A78BFA" Offset="0.55" />
+    <GradientStop Color="#00A78BFA" Offset="1" />
+  </LinearGradientBrush>
+
+  <!--
+    KPI 卡左侧 3px 强调竖条（设计稿 .kpi.accent::before 的 badgegrad）。
+    深色与浅色共用同一组端点色（方案 E 的 badgegrad 不分深浅）。
+  -->
+  <LinearGradientBrush x:Key="KpiAccentBrush" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#8B5CF6" Offset="0" />
+    <GradientStop Color="#22D3EE" Offset="1" />
+  </LinearGradientBrush>
+
+  <!--
+    流水行异常底色（设计稿 .fl.ng）：左端 ngdim，向右 42% 处渐隐成透明。
+    深色 ngdim = rgba(239,68,68,.13) → ARGB 0x21（.13 × 255）。
+  -->
+  <LinearGradientBrush x:Key="RowNgBrush" StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Color="#21EF4444" Offset="0" />
+    <GradientStop Color="#00EF4444" Offset="0.42" />
+  </LinearGradientBrush>
+
+  <!-- ======================== 卡片质感 ======================== -->
+  <SolidColorBrush x:Key="CardWellBrush" Color="#0C1524" />
+  <SolidColorBrush x:Key="CardLineBrush" Color="#26364F" />
+  <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#4D2B5E" />
+  <SolidColorBrush x:Key="GlassBgBrush" Color="#101A2E" Opacity="0.78" />
+  <SolidColorBrush x:Key="GlassLineBrush" Color="#22314F" Opacity="0.70" />
+
+  <DropShadowEffect x:Key="Fx.CardGlow" BlurRadius="26" ShadowDepth="0"
+                    Color="#E879F9" Opacity="0.14" />
+  <DropShadowEffect x:Key="Fx.PrimaryGlow" BlurRadius="14" ShadowDepth="2"
+                    Color="#A78BFA" Opacity="0.42" />
+  <!-- 主按钮轻投影：深色底上只用黑色柔影，不要紫色发光（会像霓虹灯） -->
+  <DropShadowEffect x:Key="Fx.BtnShadow" BlurRadius="10" ShadowDepth="2"
+                    Direction="270" Color="#000000" Opacity="0.35" />
+  <DropShadowEffect x:Key="Fx.DialogShadow" BlurRadius="44" ShadowDepth="14"
+                    Direction="270" Color="#000000" Opacity="0.55" />
+
+  <!-- ======================== 圆角与尺寸 ========================
+       数值对齐 Docs/ui_design_mockups_v2.html 的 v2 覆盖层：
+       radius 13 / pad 20 / gap 14 / app-bar 66 / dlg-title 46。
+       正文 13（设计稿 body 字号），表格与卡片头在各自样式中显式放大到 15~15.5。 -->
+  <sys:Double x:Key="Fn.CardRadius">13</sys:Double>
+  <sys:Double x:Key="Fn.BtnRadius">10</sys:Double>
+  <CornerRadius x:Key="CardCornerRadius">13</CornerRadius>
+  <CornerRadius x:Key="BtnCornerRadius">10</CornerRadius>
+  <CornerRadius x:Key="SmallCornerRadius">8</CornerRadius>
+  <CornerRadius x:Key="ChipCornerRadius">99</CornerRadius>
+
+  <sys:Double x:Key="Fn.Gap">14</sys:Double>
+  <sys:Double x:Key="Fn.Pad">20</sys:Double>
+  <Thickness x:Key="Fn.PadThickness">20</Thickness>
+  <sys:Double x:Key="Fn.FontSize">13</sys:Double>
+
+  <!-- 页面级共用字号（设计稿 v2「全局字号 / 控件放大」一节的最终值） -->
+  <sys:Double x:Key="Fn.TableFontSize">15</sys:Double>
+  <sys:Double x:Key="Fn.TableHeaderFontSize">13</sys:Double>
+  <sys:Double x:Key="Fn.CardTitleFontSize">15.5</sys:Double>
+  <sys:Double x:Key="Fn.NavFontSize">16</sys:Double>
+  <sys:Double x:Key="Fn.TinyFontSize">13</sys:Double>
+
+  <!-- ======================== 字体 ======================== -->
+  <FontFamily x:Key="Fn.UiFont">Microsoft YaHei UI, 微软雅黑, Segoe UI</FontFamily>
+  <FontFamily x:Key="Fn.MonoFont">Consolas, Cascadia Mono, Courier New</FontFamily>
+
+  <!-- ======================== 窗口骨架 ======================== -->
+  <sys:Double x:Key="Fn.AppBarHeight">66</sys:Double>
+  <sys:Double x:Key="Fn.AppFootHeight">36</sys:Double>
+  <sys:Double x:Key="Fn.RailWidth">208</sys:Double>
+  <sys:Double x:Key="Fn.DialogTitleHeight">46</sys:Double>
+
+</ResourceDictionary>
