@@ -72,6 +72,15 @@ namespace UiShot
 
                 MainViewModel vm = new MainViewModel(host);
 
+                // 调试助手只对 dev 可见（MainViewModel.SelectedPage 会拦截非 dev 跳转），
+                // 截图工具必须真实登录 dev，否则 05_diagnostics.png 会静默截成上一页。
+                // 走它自己的 SetCurrentUser 处理链，不改生产代码。
+                RFIDPostPro.Domain.Entities.UserAccount devAccount =
+                    host.Accounts == null ? null : host.Accounts.Verify("dev", "dev123");
+                if (devAccount == null)
+                    throw new InvalidOperationException("截图需要 dev 账号（用于进入仅开发者可见的调试助手页）");
+                Reflect.Call(vm, "SetCurrentUser", devAccount);
+
                 MainWindow win = new MainWindow
                 {
                     DataContext = vm,

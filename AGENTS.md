@@ -142,6 +142,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 弹窗"上圆下方"、下两角是方的 | WPF 的 `Border.CornerRadius` **只裁自身背景、不裁子元素**；弹窗内容根是实底 `Grid`（`Background=PanelBrush`），把库骨架卡片下两角的圆弧填成了方角 | 复用库 `KxShellDefaults.UseContentClip = true`（`App.OnStartup` 设一次，全部弹窗生效）——库会给内容挂 `RectangleGeometry` 圆角 Clip，半径=外弧−1px 边框内缘弧。**不要自己写裁剪代码**，库里已有根治开关 |
 | 弹窗标题图标在浅色主题下糊成一团 / 挤占标题 | `TitleIconChar` 用字符渲染，各弹窗各自选符号，观感不统一 | 14 个弹窗统一**不设 `TitleIconChar`**，标题栏只留标题 + 副题 + 关闭钮 |
 | 登录弹窗塞满冗余文案、窗口过高 | 品牌区 + 说明 + 出厂账号提示 + "回车直接登录"脚注堆在一起 | 只留账号/密码/错误提示三块，窗口按内容收缩（440×330）；出厂账号提示不要写在屏幕上（现场屏幕会被拍到），由管理员当面交付 |
+| 给页面加了"仅 dev 可见"的入口后，截图工具截出来的还是旧页面 | `MainViewModel.SelectedPage` 里加了 `if (value == AppPage.Diagnostics && !IsDeveloper) return;` 拦截，UiShot harness 没登录 dev，跳转被静默吞掉，**截图不报错但内容是上一页** | 离屏截图 harness 必须真实登录：`host.Accounts.Verify("dev","dev123")` + `Reflect.Call(vm,"SetCurrentUser",acct)`。凡是"入口按权限隐藏"的页面，改完都要**重新截图核对图里是不是那一页** |
+| 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -191,8 +193,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.1**，项目处于未发布阶段（`0.0.x`）。
-- **默认只递增补丁位**：`0.0.1 → 0.0.2`，即只改最后一位 `x`。
+- 当前版本 **v0.0.2**，项目处于未发布阶段（`0.0.x`）。
+- **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
   1. `src/RFIDPostPro.App/RFIDPostPro.App.csproj` 的 `<Version>`；

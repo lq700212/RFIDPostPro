@@ -61,7 +61,7 @@
                        VerticalAlignment="Center" Margin="8,1,0,0" />
           </StackPanel>
 
-          <!-- 主导航：四页常驻（工位映射 / 通讯诊断 / 帮助收进齿轮菜单） -->
+          <!-- 主导航：三页常驻（工位映射 / 调试助手（仅 dev） / 帮助收进齿轮菜单） -->
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
                       Margin="18,0,0,0">
             <RadioButton Style="{StaticResource TopNavItem}" Tag="◉" Content="运行总览"
@@ -248,8 +248,9 @@
                   </Button>
 
                   <Button Style="{StaticResource SetMenuItem}"
-                          AutomationProperties.Name="通讯诊断"
-                          Command="{Binding GoDiagnosticsCommand}" Click="OnSetMenuActionClick">
+                          AutomationProperties.Name="调试助手"
+                          Command="{Binding GoDiagnosticsCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -257,17 +258,17 @@
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
                       <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
-                        <TextBlock Text="⌁" Style="{StaticResource SetMenuIconText}" />
+                        <TextBlock Text="◈" Style="{StaticResource SetMenuIconText}" />
                       </Border>
                       <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="通讯诊断" FontSize="14.5" FontWeight="SemiBold"
+                        <TextBlock Text="调试助手" FontSize="14.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="报文与收发计数" FontSize="11.5"
+                        <TextBlock Text="通信体检 · 报文抓包" FontSize="11.5"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
                       </StackPanel>
                       <ctrl:ChipPresenter Grid.Column="2"
-                                          Text="页面"
-                                          Tone="Plain"
+                                          Text="开发者"
+                                          Tone="Warn"
                                           ShowDot="False"
                                           ShowBorder="True"
                                           ShowBackground="False"

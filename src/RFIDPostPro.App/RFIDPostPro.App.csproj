@@ -32,7 +32,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
     <Product>RFIDPostPro</Product>
-    <Version>0.0.1</Version>
+    <Version>0.0.2</Version>
     <Company>华际光电</Company>
     <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
     <OutputPath>..\..\00_ExeBuild\</OutputPath>

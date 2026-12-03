@@ -1,10 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.Business;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
+using RFIDPostPro.Infrastructure.Tcp;
 
 namespace RFIDPostPro.App.ViewModels
 {
@@ -70,6 +77,37 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand ToggleCaptureCommand { get; private set; }
         public ICommand ClearCommand { get; private set; }
 
+        // ==================== 通信体检（调试助手） ====================
+        //
+        // 【为什么体检和抓包放在同一个页面】
+        // 现场排障的真实顺序是：先确认"通不通"（体检），再确认"通了之后在传什么"（抓包）。
+        // 分成两个页面会逼着人来回切，而且体检失败时还要自己去另一个页面找证据。
+        // 合在一起后，体检的每一步都能直接给出原始报文，抓包就在下面。
+
+        /// <summary>体检步骤行（构造时先铺 6 个"待检测"，让用户知道要查什么）。</summary>
+        public ObservableCollection<ProbeRowViewModel> ProbeRows { get; private set; }
+
+        /// <summary>可检测的设备（来自 appsettings.json 的 reader.devices）。</summary>
+        public ObservableCollection<ProbeTargetOption> ProbeTargets { get; private set; }
+
+        public ICommand RunProbeCommand { get; private set; }
+        public ICommand ToggleProbePanelCommand { get; private set; }
+        public ICommand CopyProbeReportCommand { get; private set; }
+
+        private ProbeTargetOption _selectedProbeTarget;
+        private string _probeIp;
+        private string _probePortText;
+        private bool _isProbing;
+        private bool _isProbeExpanded = true;
+
+        private string _probeSummaryText = "点「开始检测」，自动检查 6 项。";
+        private string _probeSummaryTone = "Plain";
+        private string _probeNextActionText;
+        private bool _hasProbeNextAction;
+
+        /// <summary>本次体检的原始结果（总结与复制报告都读它，不受界面行数影响）。</summary>
+        private readonly List<ProbeStep> _probeSteps = new List<ProbeStep>();
+
         /// <summary>新行追加（View 判断贴底滚动）。</summary>
         public event EventHandler RowsAppended;
 
@@ -82,10 +120,18 @@ namespace RFIDPostPro.App.ViewModels
             DeviceOptions = new ObservableCollection<string> { "全部设备" };
             DirectionOptions = new ObservableCollection<string> { "全部方向", "仅发送", "仅接收" };
 
+            ProbeRows = new ObservableCollection<ProbeRowViewModel>();
+            ProbeTargets = new ObservableCollection<ProbeTargetOption>();
+
             ToggleCaptureCommand = new RelayCommand(ToggleCapture);
             ClearCommand = new RelayCommand(Clear);
+            RunProbeCommand = new RelayCommand(RunProbe);
+            ToggleProbePanelCommand = new RelayCommand(ToggleProbePanel);
+            CopyProbeReportCommand = new RelayCommand(CopyProbeReport);
 
             ReloadDeviceOptions();
+            ReloadProbeTargets();
+            ResetProbeRows();
 
             // UI 定时器批量消费缓冲（200ms 一批）
             System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
@@ -362,6 +408,387 @@ namespace RFIDPostPro.App.ViewModels
 
             DeviceOptions.Add("MES");
         }
+
+        /// <summary>
+        /// 每次进入本页时刷新设备清单。
+        /// <para>
+        /// 【为什么必须刷】体检下拉列的是"可检测设备"，来源是 appsettings.json 的
+        /// reader.devices。现场调试的常见动作是：先在「设备与通讯」页把 IP 改对，
+        /// 再来调试助手检测——如果下拉不刷新，选中的还是改之前的旧 IP，
+        /// 用户会以为"改了配置也没用"，白白折腾。
+        /// </para>
+        /// </summary>
+        public void Refresh()
+        {
+            ReloadDeviceOptions();
+            ReloadProbeTargets();
+        }
+
+        // ==================== 通信体检：公开属性 ====================
+
+        /// <summary>当前选中的待检设备（切换时自动带出 IP / 端口）。</summary>
+        public ProbeTargetOption SelectedProbeTarget
+        {
+            get { return _selectedProbeTarget; }
+            set
+            {
+                if (!Set(ref _selectedProbeTarget, value)) return;
+                if (value == null || value.Target == null) return;
+
+                ProbeIp = value.Target.Ip;
+                ProbePortText = value.Target.Port.ToString();
+            }
+        }
+
+        /// <summary>要检测的 IP（可从下拉带出，也可手改——现场设备未必按配置来）。</summary>
+        public string ProbeIp
+        {
+            get { return _probeIp; }
+            set { Set(ref _probeIp, value); }
+        }
+
+        /// <summary>要检测的端口（默认 4001）。</summary>
+        public string ProbePortText
+        {
+            get { return _probePortText; }
+            set { Set(ref _probePortText, value); }
+        }
+
+        /// <summary>是否正在检测（按钮变文字 + 禁止重复点）。</summary>
+        public bool IsProbing
+        {
+            get { return _isProbing; }
+            private set
+            {
+                if (Set(ref _isProbing, value))
+                {
+                    RaiseAll(nameof(ProbeButtonText), nameof(CanEditProbeTarget));
+                }
+            }
+        }
+
+        /// <summary>检测期间不允许改目标，避免"检测到一半换了 IP"。</summary>
+        public bool CanEditProbeTarget
+        {
+            get { return !_isProbing; }
+        }
+
+        public string ProbeButtonText
+        {
+            get { return _isProbing ? "检测中…" : "开始检测"; }
+        }
+
+        /// <summary>体检面板是否展开（抓包时想多留点高度就收起）。</summary>
+        public bool IsProbeExpanded
+        {
+            get { return _isProbeExpanded; }
+            private set { if (Set(ref _isProbeExpanded, value)) Raise(nameof(ProbePanelToggleText)); }
+        }
+
+        public string ProbePanelToggleText
+        {
+            get { return _isProbeExpanded ? "收起" : "展开"; }
+        }
+
+        /// <summary>一句人话结论。</summary>
+        public string ProbeSummaryText
+        {
+            get { return _probeSummaryText; }
+            private set { Set(ref _probeSummaryText, value); }
+        }
+
+        /// <summary>结论文案的语气（Ok / Warn / Ng / Info / Plain），直接喂给 ChipPresenter。</summary>
+        public string ProbeSummaryTone
+        {
+            get { return _probeSummaryTone; }
+            private set { Set(ref _probeSummaryTone, value); }
+        }
+
+        /// <summary>下一步该干什么（没有就为空，界面自动隐藏）。</summary>
+        public string ProbeNextActionText
+        {
+            get { return _probeNextActionText; }
+            private set { Set(ref _probeNextActionText, value); }
+        }
+
+        public bool HasProbeNextAction
+        {
+            get { return _hasProbeNextAction; }
+            private set { Set(ref _hasProbeNextAction, value); }
+        }
+
+        // ==================== 通信体检：命令实现 ====================
+
+        /// <summary>
+        /// 一键检测。
+        ///
+        /// <para>
+        /// 【为什么用 async void】命令接口是 <c>ICommand.Execute</c>，没有返回值；
+        /// 内部所有异常都已捕获，不会出现"未观察的异常把进程带崩"。
+        /// </para>
+        ///
+        /// <para>
+        /// 【线程】<see cref="ReaderProbe.Run"/> 是阻塞的，必须丢给 <c>Task.Run</c>；
+        /// 进度用 <see cref="Progress{T}"/> 回报，它在 UI 线程创建，回调会自动封送回来，
+        /// 所以 <see cref="OnProbeStep"/> 里可以直接改 <c>ObservableCollection</c>。
+        /// </para>
+        /// </summary>
+        private async void RunProbe()
+        {
+            if (_isProbing) return;
+
+            ProbeTarget target = BuildProbeTarget();
+            if (target == null) return;
+
+            IsProbing = true;
+            ResetProbeRows();
+            _probeSteps.Clear();
+
+            ProbeSummaryText = "正在检测，请稍候…";
+            ProbeSummaryTone = "Info";
+            ProbeNextActionText = "";
+            HasProbeNextAction = false;
+
+            IProgress<ProbeStep> progress = new Progress<ProbeStep>(OnProbeStep);
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    ReaderProbe.Run(target, 2500, 1500, progress, CancellationToken.None);
+                });
+            }
+            catch (Exception ex)
+            {
+                ProbeSummaryText = "检测过程出错：" + ex.Message;
+                ProbeSummaryTone = "Ng";
+            }
+            finally
+            {
+                IsProbing = false;
+            }
+
+            FinishProbe();
+        }
+
+        /// <summary>把引擎报回来的一步写到界面行上（按 Key 定位，重复报就更新）。</summary>
+        private void OnProbeStep(ProbeStep step)
+        {
+            if (step == null) return;
+
+            // 汇总缓冲：同一个 Key 后报的覆盖先报的（引擎会先报 Running 再报结论）
+            int index = _probeSteps.FindIndex(
+                x => string.Equals(x.Key, step.Key, StringComparison.OrdinalIgnoreCase));
+
+            if (index >= 0) _probeSteps[index] = step;
+            else _probeSteps.Add(step);
+
+            ProbeRowViewModel row = FindProbeRow(step.Key);
+            if (row != null) row.Apply(step);
+
+            // 检测中实时更新结论条，别让人干等
+            if (step.Level == ProbeLevel.Fail)
+            {
+                ProbeSummaryText = "发现问题：" + (step.Detail ?? "");
+                ProbeSummaryTone = "Ng";
+            }
+        }
+
+        private void FinishProbe()
+        {
+            ProbeLevel level;
+            string nextAction;
+            string conclusion = ReaderProbe.BuildConclusion(_probeSteps, out level, out nextAction);
+
+            ProbeSummaryText = conclusion;
+            ProbeSummaryTone = ProbeRowViewModel.ToneOf(level);
+            ProbeNextActionText = nextAction ?? "";
+            HasProbeNextAction = !string.IsNullOrWhiteSpace(nextAction);
+        }
+
+        private void ToggleProbePanel()
+        {
+            IsProbeExpanded = !IsProbeExpanded;
+        }
+
+        /// <summary>
+        /// 复制整份体检报告到剪贴板。
+        /// <para>
+        /// 现场排障最后一步往往是"把结果发给厂家"，没有复制功能就只能拍照。
+        /// 报告里包含原始报文，厂家一眼能看出设备回的是什么。
+        /// </para>
+        /// </summary>
+        private void CopyProbeReport()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("RFID 读写器通讯体检报告");
+            sb.AppendLine("时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("目标：" + (_probeIp ?? "") + " : " + (_probePortText ?? ""));
+            sb.AppendLine();
+
+            for (int i = 0; i < ProbeRows.Count; i++)
+            {
+                ProbeRowViewModel r = ProbeRows[i];
+                sb.AppendLine(r.IndexText + ". " + r.StepTitle + " —— " + r.StatusText);
+
+                if (!string.IsNullOrWhiteSpace(r.Detail))
+                    sb.AppendLine("   " + r.Detail);
+
+                if (!string.IsNullOrWhiteSpace(r.Advice))
+                    sb.AppendLine("   建议：" + r.Advice);
+
+                if (!string.IsNullOrWhiteSpace(r.Evidence))
+                {
+                    sb.AppendLine("   报文：");
+                    string[] lines = r.Evidence.Replace("\r\n", "\n").Split('\n');
+                    for (int k = 0; k < lines.Length; k++)
+                        sb.AppendLine("     " + lines[k]);
+                }
+
+                sb.AppendLine();
+            }
+
+            sb.AppendLine("结论：" + ProbeSummaryText);
+            if (HasProbeNextAction)
+                sb.AppendLine("下一步：" + ProbeNextActionText);
+
+            try
+            {
+                Clipboard.SetText(sb.ToString());
+                _main.Logs.AppendNotice("体检报告已复制到剪贴板");
+            }
+            catch (Exception ex)
+            {
+                _main.Logs.AppendNotice("复制体检报告失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>按配置铺出可检测的设备，一个都没有时给一个出厂默认值兜底。</summary>
+        private void ReloadProbeTargets()
+        {
+            ProbeTargets.Clear();
+
+            if (_host.Settings != null && _host.Settings.Reader != null)
+            {
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null) continue;
+
+                    int mapped = 0;
+                    if (cfg.Antennas != null)
+                    {
+                        for (int a = 0; a < cfg.Antennas.Count; a++)
+                        {
+                            AntennaMapping m = cfg.Antennas[a];
+                            if (m != null && m.Enabled && m.IsMapped) mapped++;
+                        }
+                    }
+
+                    ProbeTargets.Add(new ProbeTargetOption
+                    {
+                        Display = (cfg.Name ?? cfg.Id) + " · " + cfg.Ip + ":" + cfg.Port +
+                                  (cfg.Enabled ? "" : "（停用）"),
+                        Target = new ProbeTarget
+                        {
+                            DeviceId = cfg.Id,
+                            DeviceName = cfg.Name ?? cfg.Id,
+                            Ip = cfg.Ip,
+                            Port = cfg.Port,
+                            Enabled = cfg.Enabled,
+                            MappedAntennas = mapped
+                        }
+                    });
+                }
+            }
+
+            if (ProbeTargets.Count == 0)
+            {
+                ProbeTargets.Add(new ProbeTargetOption
+                {
+                    Display = "手动输入（配置里没有设备）",
+                    Target = new ProbeTarget
+                    {
+                        DeviceId = "manual",
+                        DeviceName = "手动输入",
+                        Ip = "192.168.0.178",   // R2000 模块出厂默认 IP
+                        Port = 4001,
+                        Enabled = true,
+                        MappedAntennas = 1
+                    }
+                });
+            }
+
+            SelectedProbeTarget = ProbeTargets[0];
+        }
+
+        /// <summary>把界面上的输入读成一个探测目标（IP 以手输为准，容错留空）。</summary>
+        private ProbeTarget BuildProbeTarget()
+        {
+            int port;
+            if (!int.TryParse((_probePortText ?? "").Trim(), out port))
+                port = 4001;
+
+            string ip = (_probeIp ?? "").Trim();
+
+            ProbeTargetOption option = _selectedProbeTarget;
+            if (option != null && option.Target != null)
+            {
+                return new ProbeTarget
+                {
+                    DeviceId = option.Target.DeviceId,
+                    DeviceName = option.Target.DeviceName,
+                    Ip = ip,
+                    Port = port,
+                    Enabled = option.Target.Enabled,
+                    MappedAntennas = option.Target.MappedAntennas
+                };
+            }
+
+            return new ProbeTarget
+            {
+                DeviceId = "manual",
+                DeviceName = "手动输入",
+                Ip = ip,
+                Port = port,
+                Enabled = true,
+                MappedAntennas = 1
+            };
+        }
+
+        /// <summary>
+        /// 复位成 6 个"待检测"行。
+        /// <para>
+        /// 【为什么要预铺满】空白面板等于"我不知道这页能干什么"。
+        /// 先列出要检查的 6 项，用户一眼知道覆盖范围，也知道检测会往哪走。
+        /// </para>
+        /// </summary>
+        private void ResetProbeRows()
+        {
+            ProbeRows.Clear();
+            ProbeRows.Add(new ProbeRowViewModel("config", "1", "配置核对",
+                "设备是否启用、IP 和端口填得对不对"));
+            ProbeRows.Add(new ProbeRowViewModel("subnet", "2", "本机网络环境",
+                "工控机网卡是否和设备在同一网段"));
+            ProbeRows.Add(new ProbeRowViewModel("ping", "3", "物理连通（Ping）",
+                "设备是否上电、网线是否通"));
+            ProbeRows.Add(new ProbeRowViewModel("tcp", "4", "TCP 端口",
+                "4001 端口能否建立连接"));
+            ProbeRows.Add(new ProbeRowViewModel("firmware", "5", "读取固件版本",
+                "设备是否按 R2000 协议应答"));
+            ProbeRows.Add(new ProbeRowViewModel("antenna", "6", "读取工作天线",
+                "设备当前使用的天线口"));
+        }
+
+        private ProbeRowViewModel FindProbeRow(string key)
+        {
+            for (int i = 0; i < ProbeRows.Count; i++)
+            {
+                if (string.Equals(ProbeRows[i].Key, key, StringComparison.OrdinalIgnoreCase))
+                    return ProbeRows[i];
+            }
+            return null;
+        }
     }
 
     /// <summary>报文流的一行。</summary>
@@ -421,5 +848,206 @@ namespace RFIDPostPro.App.ViewModels
         public bool IsSend { get; private set; }
         public bool IsAbnormal { get; private set; }
         public string Note { get; private set; }
+    }
+
+    /// <summary>
+    /// 体检下拉框的一项（显示文本 + 背后完整的探测目标）。
+    /// <para>
+    /// 【为什么不直接用字符串】下拉项里要带出 IP / 端口 / 是否启用 / 已映射天线数，
+    /// 从 "设备一 · 10.63.11.254 : 4001" 这种文本里反解析既脆弱又难维护。
+    /// </para>
+    /// </summary>
+    public sealed class ProbeTargetOption
+    {
+        /// <summary>下拉框显示文本。</summary>
+        public string Display { get; set; }
+
+        /// <summary>对应的探测目标。</summary>
+        public ProbeTarget Target { get; set; }
+
+        public override string ToString()
+        {
+            return Display ?? "";
+        }
+    }
+
+    /// <summary>
+    /// 体检步骤的一行（6 行固定步骤的界面载体）。
+    ///
+    /// <para>
+    /// 【为什么不做成"写完再渲染"】<br/>
+    /// 体检要 5~10 秒，逐行亮起来能让现场知道"它还在跑、跑到哪一步了"。
+    /// 每步的 <see cref="Tone"/> 直接喂给 <c>ChipPresenter</c>，
+    /// 颜色跟随主题，不在 VM 里存画刷快照（换肤后会失效，见 AGENTS.md 坑位表）。
+    /// </para>
+    /// </summary>
+    public class ProbeRowViewModel : ViewModelBase
+    {
+        public ProbeRowViewModel(string key, string indexText, string title, string hint)
+        {
+            Key = key;
+            IndexText = indexText;
+            _stepTitle = title;
+            _level = ProbeLevel.Pending;
+            _statusText = "待检测";
+            _tone = "Plain";
+            _iconText = "○";
+            _detail = hint ?? "";
+        }
+
+        /// <summary>稳定标识，与引擎的 <see cref="ProbeStep.Key"/> 对应。</summary>
+        public string Key { get; private set; }
+
+        /// <summary>序号（"1"~"6"）。</summary>
+        public string IndexText { get; private set; }
+
+        private string _stepTitle;
+        public string StepTitle
+        {
+            get { return _stepTitle; }
+            private set { Set(ref _stepTitle, value); }
+        }
+
+        private ProbeLevel _level;
+        public ProbeLevel Level
+        {
+            get { return _level; }
+            private set { Set(ref _level, value); }
+        }
+
+        private string _statusText;
+        public string StatusText
+        {
+            get { return _statusText; }
+            private set { Set(ref _statusText, value); }
+        }
+
+        /// <summary>"Ok" / "Warn" / "Ng" / "Info" / "Plain"，给 ChipPresenter 用。</summary>
+        private string _tone;
+        public string Tone
+        {
+            get { return _tone; }
+            private set { Set(ref _tone, value); }
+        }
+
+        private string _iconText;
+        public string IconText
+        {
+            get { return _iconText; }
+            private set { Set(ref _iconText, value); }
+        }
+
+        private string _detail;
+        public string Detail
+        {
+            get { return _detail; }
+            private set { Set(ref _detail, value); }
+        }
+
+        private string _advice;
+        public string Advice
+        {
+            get { return _advice; }
+            private set
+            {
+                if (Set(ref _advice, value))
+                    Raise(nameof(ShowAdvice));
+            }
+        }
+
+        private string _evidence;
+        public string Evidence
+        {
+            get { return _evidence; }
+            private set
+            {
+                if (!Set(ref _evidence, value)) return;
+                RaiseAll(nameof(ShowEvidence), nameof(EvidenceOneLine));
+            }
+        }
+
+        public bool ShowAdvice
+        {
+            get { return !string.IsNullOrWhiteSpace(_advice); }
+        }
+
+        public bool ShowEvidence
+        {
+            get { return !string.IsNullOrWhiteSpace(_evidence); }
+        }
+
+        /// <summary>
+        /// 证据的单行版本（卡片里只占一行，鼠标悬停看全文）。
+        /// <para>
+        /// 完整报文是多行的（发送/接收/口径/校验），直接铺开会把 6 格网格撑得参差不齐。
+        /// </para>
+        /// </summary>
+        public string EvidenceOneLine
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(_evidence)) return "";
+                return _evidence.Replace("\r\n", "  ").Replace("\n", "  ");
+            }
+        }
+
+        /// <summary>把引擎结果贴到这一行上。</summary>
+        public void Apply(ProbeStep step)
+        {
+            if (step == null) return;
+
+            if (!string.IsNullOrWhiteSpace(step.Title))
+                StepTitle = step.Title;
+
+            Level = step.Level;
+            StatusText = StatusOf(step.Level);
+            Tone = ToneOf(step.Level);
+            IconText = IconOf(step.Level);
+            Detail = step.Detail ?? "";
+            Advice = step.Advice ?? "";
+            Evidence = step.Evidence ?? "";
+        }
+
+        public static string ToneOf(ProbeLevel level)
+        {
+            switch (level)
+            {
+                case ProbeLevel.Pass: return "Ok";
+                case ProbeLevel.Warn: return "Warn";
+                case ProbeLevel.Fail: return "Ng";
+                case ProbeLevel.Running: return "Info";
+                default: return "Plain";
+            }
+        }
+
+        private static string StatusOf(ProbeLevel level)
+        {
+            switch (level)
+            {
+                case ProbeLevel.Pass: return "通过";
+                case ProbeLevel.Warn: return "注意";
+                case ProbeLevel.Fail: return "失败";
+                case ProbeLevel.Running: return "检测中";
+                case ProbeLevel.Skip: return "跳过";
+                default: return "待检测";
+            }
+        }
+
+        /// <summary>
+        /// 图标只用项目已验证过的字符（✓ ⚠ ◐ ○）。
+        /// 生僻符号在微软雅黑里缺字形时 WPF 不报错，只画一个空心方框（见 AGENTS.md 坑位表）。
+        /// </summary>
+        private static string IconOf(ProbeLevel level)
+        {
+            switch (level)
+            {
+                case ProbeLevel.Pass: return "✓";
+                case ProbeLevel.Warn: return "⚠";
+                case ProbeLevel.Fail: return "✕";
+                case ProbeLevel.Running: return "◐";
+                case ProbeLevel.Skip: return "–";
+                default: return "○";
+            }
+        }
     }
 }

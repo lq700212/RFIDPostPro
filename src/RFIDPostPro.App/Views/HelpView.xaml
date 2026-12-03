@@ -117,7 +117,7 @@
 
               <TextBlock Text="流水里一直是「重发」？" FontSize="15" FontWeight="SemiBold"
                          Foreground="{DynamicResource FgBrush}" />
-              <TextBlock Text="说明 MES 服务器没回复 REC。进「通讯诊断」看 MES 方向有没有回包。"
+              <TextBlock Text="说明 MES 服务器没回复 REC。请联系管理员用开发者账号登录，打开「调试助手」看 MES 方向有没有回包。"
                          Style="{StaticResource BodyMuted}" Margin="0,4,0,16" />
 
               <TextBlock Text="某些工位一直读不到？" FontSize="15" FontWeight="SemiBold"
@@ -202,11 +202,12 @@
             </Border>
 
             <Border Height="42" BorderBrush="{DynamicResource SeplineBrush}"
-                    BorderThickness="0,0,0,1">
+                    BorderThickness="0,0,0,1"
+                    Visibility="{Binding DataContext.IsDeveloper, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
               <Grid>
                 <TextBlock Text="5" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                            VerticalAlignment="Center" Margin="4,0,0,0" />
-                <TextBlock Text="通讯诊断" FontSize="14.5" Foreground="{DynamicResource FgBrush}"
+                <TextBlock Text="调试助手" FontSize="14.5" Foreground="{DynamicResource FgBrush}"
                            VerticalAlignment="Center" Margin="26,0,0,0" />
                 <TextBlock Text="Ctrl+5" FontSize="13.5" FontFamily="{DynamicResource Fn.MonoFont}"
                            Foreground="{DynamicResource MutedBrush}"

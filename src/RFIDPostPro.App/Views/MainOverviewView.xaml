@@ -92,9 +92,10 @@
           <TextBlock Grid.Column="2" Text="后台每 5 秒自动重连，已存数据不丢；下方为最后一次有效数据"
                      FontSize="14" Foreground="{DynamicResource NgBrush}"
                      VerticalAlignment="Center" Margin="10,0,0,0" />
-          <Button Grid.Column="4" Content="通讯诊断" Style="{StaticResource CardLink}"
+          <Button Grid.Column="4" Content="调试助手" Style="{StaticResource CardLink}"
                   Foreground="{DynamicResource NgBrush}"
-                  Command="{Binding GoDiagnosticsCommand}" VerticalAlignment="Center">
+                  Command="{Binding GoDiagnosticsCommand}" VerticalAlignment="Center"
+                  Visibility="{Binding DataContext.IsDeveloper, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
             <Button.Template>
               <ControlTemplate TargetType="Button">
                 <Border Background="Transparent" Padding="2,1">

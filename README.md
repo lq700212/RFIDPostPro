@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.1-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.2-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、9 个产线工位配置，支持深 / 浅双主题热切换。
@@ -26,7 +26,7 @@
 | --- | --- |
 | ![](Docs/images/desktop/01_overview.png)<br><sub>运行总览（含首屏实时日志）</sub> | ![](Docs/images/desktop/02_devices.png)<br><sub>设备与通讯</sub> |
 | ![](Docs/images/desktop/03_stations.png)<br><sub>工位映射</sub> | ![](Docs/images/desktop/04_records.png)<br><sub>数据查询</sub> |
-| ![](Docs/images/desktop/05_diagnostics.png)<br><sub>通讯诊断</sub> | ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> |
+| ![](Docs/images/desktop/05_diagnostics.png)<br><sub>调试助手（通信体检 + 报文抓包，仅 dev）</sub> | ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> |
 
 弹窗采用圆角卡片 + 淡紫标题栏，深浅两套主题同步换肤：
 
@@ -42,13 +42,18 @@
 | 设备与通讯 | `Ctrl+2` | 连接清单、断线提示、增删改设备、通讯参数一览 |
 | 工位映射 | `Ctrl+3` | 天线口 → 工位号对照，行内开关即改即存，支持校验 |
 | 数据查询 | `Ctrl+4` | 载体 / 工位 / 日期 / 结果组合筛选，KPI 汇总、分页、导出 CSV |
-| 通讯诊断 | `Ctrl+5` | 收发帧 / 异常 / 往返耗时统计，设备与方向筛选、HEX 切换 |
+| 调试助手 | `Ctrl+5` | 仅 `dev` 可见：一键 6 步通信体检（配置 / 网段 / Ping / TCP / 固件 / 天线），逐步给结论与整改动作，报告可直接发厂家；下方保留实时报文流 |
 | 使用帮助 | `F1` | 三步上手、常见问题、快捷键速查 |
 | 设置菜单 | 顶栏 ⚙ | MES 服务器、日志与数据、软件授权、关于软件 |
 
 **账号与权限**：未登录也能正常采集，只有权限入口受限。登录后可改自己的密码；
 最高权限账号额外可见"用户管理"，可新增 / 删除账号、重置任意账号密码。
 账号落盘 `data/users.json`，密码只存 SHA-256。
+
+**调试助手（仅 `dev`）**：现场通讯排障用。齿轮菜单 › 调试助手进入，一键跑完
+6 步体检——配置核对 → 本机网段 → Ping → TCP 4001 → 读固件版本 → 读工作天线——
+每步都给出结论、具体整改动作和原始报文，一键复制报告可直接发厂家。
+体检走独立探针，不影响生产采集链路；页面下方保留实时报文流对照。
 
 ## 快速开始
 
@@ -94,7 +99,7 @@ graph LR
 依赖单向向下：`App → Business → Infrastructure → Domain`，上层可以调下层，下层不反向依赖。
 
 - `Domain`：帧结构、解析器、校验插件、MES 报文编解码、配置模型，零第三方依赖。
-- `Infrastructure`：强制连接超时、失败即标记断连、每台读写器一个客户端实例、锁串行化；另含去重存储、待重发队列、按天日志与 CSV 导出。
+- `Infrastructure`：强制连接超时、失败即标记断连、每台读写器一个客户端实例、锁串行化；另含去重存储、待重发队列、按天日志与 CSV 导出，以及独立于采集链路的通信体检探针 `ReaderProbe`（自带双口径分帧判定）。
 - `Business`：六步流水线（解析 → 去重 → 建记录 → 入队 → 上报 → 归档）、天线轮转、退避重连、单消费者重发。
 - `App`：只做展示，开窗统一走 `DialogService`，ViewModel 不直接创建 Window。
 

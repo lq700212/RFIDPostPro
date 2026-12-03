@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.1";
+        private string _footVersionText = "v0.0.2";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -169,7 +169,17 @@ namespace RFIDPostPro.App.ViewModels
             set
             {
                 if (_selectedPage == value) return;
+
+                // 调试助手是开发者工具（内含裸报文与协议探测）：
+                // 菜单项对非 dev 已隐藏，这里再堵住 Ctrl+5 等任何直接跳转，
+                // 避免"藏了入口但还能进"的假权限。
+                if (value == AppPage.Diagnostics && !IsDeveloper) return;
+
                 _selectedPage = value;
+
+                // 进调试助手时刷新设备清单：
+                // 现场流程常常是"先改 IP，再来检测"，不刷新会拿着旧地址测。
+                if (value == AppPage.Diagnostics) Diagnostics.Refresh();
 
                 // 八个属性一起通知：RadioButton 的 IsChecked 是双向绑定，
                 // 不通知的话点另一个按钮时上一个按钮不会自动取消选中
@@ -322,6 +332,12 @@ namespace RFIDPostPro.App.ViewModels
         private void SetCurrentUser(UserAccount user)
         {
             _currentUser = user;
+
+            // 退出登录时如果正停在调试助手，退回总览：
+            // 否则页面还开着、权限却没了，等于绕过入口控制。
+            if (!IsDeveloper && _selectedPage == AppPage.Diagnostics)
+                SelectedPage = AppPage.Main;
+
             RaiseAll(nameof(CurrentUser), nameof(IsLoggedIn), nameof(IsDeveloper),
                      nameof(AccountNameText), nameof(AccountRoleText), nameof(AccountToolTip));
         }
@@ -358,7 +374,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
                 catch
                 {
-                    return "v0.0.1";
+                    return "v0.0.2";
                 }
             }
         }
@@ -553,7 +569,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.1";
+                FootVersionText = "v0.0.2";
             }
         }
 

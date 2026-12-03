@@ -10,34 +10,123 @@
         d:DataContext="{d:DesignInstance Type=vm:DiagnosticsViewModel}"
         d:DesignWidth="1440" d:DesignHeight="798">
 
+  <!--
+    ==================== 调试助手（通讯诊断升级版） ====================
+
+    【页面结构】上「体检」下「抓包」，一页走完现场排障的两步：
+      ① 通不通  —— 6 步自动检测，每步给结论 + 该怎么办 + 原始报文
+      ② 通什么  —— 报文流，实时看收发帧
+
+    【为什么合成一页】原来抓包在「通讯诊断」、体检要另开工具，
+    现场要在两个窗口之间对照报文，排障效率极低。合并后每步体检
+    的证据和报文流是同一个视角。
+
+    【傻瓜式的三个做法】
+      1. 步骤预铺满 6 行（先告诉人要查什么，而不是空白等操作）；
+      2. 每步失败都给具体动作（改哪张网卡、查什么线），不说"请检查网络"；
+      3. 结论条只给一句人话 + 一个下一步，不让现场自己判断。
+  -->
+
   <UserControl.Resources>
+    <!-- 步骤状态：图标底色 -->
+    <Style x:Key="ProbeIconBox" TargetType="Border">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="Ok">
+          <Setter Property="Background" Value="{DynamicResource OkDimBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Warn">
+          <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Ng">
+          <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Info">
+          <Setter Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 步骤状态：图标文字 -->
+    <Style x:Key="ProbeIconText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="Ok">
+          <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Warn">
+          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Ng">
+          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Info">
+          <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 步骤卡片：只有出问题时才描边，全绿时不花 -->
+    <Style x:Key="ProbeStepCard" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="11,8" />
+      <Setter Property="Margin" Value="0,0,10,10" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="Ng">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Warn">
+          <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="Info">
+          <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ProbeTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="ProbeDetail" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
+    <Style x:Key="ProbeAdvice" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
+    <Style x:Key="ProbeEvidence" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
     <Style x:Key="BandHeader" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SeplineBrush}" />
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Padding" Value="20,9" />
-    </Style>
-
-    <Style x:Key="KpiBox" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardLineBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="{DynamicResource CardCornerRadius}" />
-      <Setter Property="Padding" Value="16,12" />
-    </Style>
-
-    <Style x:Key="KpiLabel" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-      <Setter Property="Margin" Value="0,0,0,6" />
-    </Style>
-
-    <Style x:Key="KpiValue" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="28" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
-      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
     </Style>
 
     <Style x:Key="TraceLine" TargetType="TextBlock">
@@ -53,121 +142,240 @@
     <Grid Margin="20">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
-      <!-- ======================== KPI ======================== -->
-      <Grid Grid.Row="0" Margin="0,0,0,14">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-
-        <Border Grid.Column="0" Style="{StaticResource KpiBox}" Margin="0,0,14,0">
-          <StackPanel>
-            <TextBlock Text="发送帧" Style="{StaticResource KpiLabel}" />
-            <TextBlock Text="{Binding SentFramesText}" Style="{StaticResource KpiValue}" />
-          </StackPanel>
-        </Border>
-        <Border Grid.Column="1" Style="{StaticResource KpiBox}" Margin="0,0,14,0">
-          <StackPanel>
-            <TextBlock Text="接收帧" Style="{StaticResource KpiLabel}" />
-            <TextBlock Text="{Binding ReceivedFramesText}" Style="{StaticResource KpiValue}" />
-          </StackPanel>
-        </Border>
-        <Border Grid.Column="2" Style="{StaticResource KpiBox}" Margin="0,0,14,0"
-                ToolTip="只统计协议校验失败；无应答、未识别回包会标红但不计入此项">
-          <StackPanel>
-            <TextBlock Text="校验失败" Style="{StaticResource KpiLabel}" />
-            <TextBlock Text="{Binding ChecksumFailuresText}">
-              <TextBlock.Style>
-                <Style TargetType="TextBlock" BasedOn="{StaticResource KpiValue}">
-                  <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
-                </Style>
-              </TextBlock.Style>
-            </TextBlock>
-          </StackPanel>
-        </Border>
-        <Border Grid.Column="3" Style="{StaticResource KpiBox}">
-          <StackPanel>
-            <TextBlock Text="平均往返" Style="{StaticResource KpiLabel}" />
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="{Binding AverageRoundTripText}" Style="{StaticResource KpiValue}" />
-              <TextBlock Text="ms" FontSize="19" Foreground="{DynamicResource MutedBrush}"
-                         VerticalAlignment="Bottom" Margin="3,0,0,3" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-      </Grid>
-
-      <!-- ======================== 筛选 ======================== -->
-      <Border Grid.Row="1" Background="{DynamicResource PanelBrush}"
+      <!-- ============================================================
+           体检卡
+           ============================================================ -->
+      <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
               BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
               CornerRadius="{DynamicResource CardCornerRadius}"
-              Padding="16,11" Margin="0,0,0,14">
+              Margin="0,0,0,14">
         <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
 
-          <ComboBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150"
-                    ItemsSource="{Binding DeviceOptions}"
-                    SelectedItem="{Binding DeviceFilter, Mode=TwoWay}" />
+          <!-- ==== 标题栏 ==== -->
+          <Border Grid.Row="0" Style="{StaticResource BandHeader}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
 
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="132"
-                    Margin="9,0,0,0"
-                    ItemsSource="{Binding DirectionOptions}"
-                    SelectedItem="{Binding DirectionFilter, Mode=TwoWay}" />
+              <Border Grid.Column="0" Width="24" Height="24" CornerRadius="8"
+                      Background="{DynamicResource PrimaryDimBrush}">
+                <TextBlock Text="◈" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
 
-          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="只显示异常" FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                       VerticalAlignment="Center" />
-            <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
-                      IsChecked="{Binding OnlyAbnormal, Mode=TwoWay}" />
-          </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="通信体检" FontSize="15.5" FontWeight="Bold"
+                           Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0" />
+                <TextBlock Text="选设备 → 点开始 → 按提示做" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           Margin="10,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
 
-          <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
-                      Margin="18,0,0,0">
-            <TextBlock Text="十六进制" FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                       VerticalAlignment="Center" />
-            <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
-                      IsChecked="{Binding ShowHex, Mode=TwoWay}" />
-          </StackPanel>
+              <Button Grid.Column="2" Content="复制报告"
+                      Style="{StaticResource AppGhostButton}"
+                      Height="28" Padding="10,0" FontSize="12.5"
+                      Margin="0,0,6,0"
+                      AutomationProperties.Name="复制体检报告"
+                      Command="{Binding CopyProbeReportCommand}" />
 
-          <Button Grid.Column="5" Content="清空" Style="{StaticResource AppSmallButton}"
-                  Margin="18,0,0,0" Command="{Binding ClearCommand}" />
+              <Button Grid.Column="3" Content="{Binding ProbePanelToggleText}"
+                      Style="{StaticResource AppGhostButton}"
+                      Height="28" Padding="10,0" FontSize="12.5"
+                      AutomationProperties.Name="展开或收起体检面板"
+                      Command="{Binding ToggleProbePanelCommand}" />
+            </Grid>
+          </Border>
 
-          <Button Grid.Column="6" Content="{Binding CaptureButtonText}"
-                  Style="{StaticResource AppPrimaryButton}"
-                  Height="32" Padding="14,0" FontSize="13.5"
-                  Margin="9,0,0,0" Command="{Binding ToggleCaptureCommand}" />
+          <!-- ==== 控制条：选设备 + IP + 端口 + 开始 ==== -->
+          <Border Grid.Row="1" Padding="16,12,16,6">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="258" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="148" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="92" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+
+              <TextBlock Grid.Column="0" Text="检测对象" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="0,0,8,0" />
+
+              <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Height="32"
+                        ItemsSource="{Binding ProbeTargets}"
+                        DisplayMemberPath="Display"
+                        SelectedItem="{Binding SelectedProbeTarget, Mode=TwoWay}"
+                        IsEnabled="{Binding CanEditProbeTarget}"
+                        ToolTip="选择要检测的读写器；右边的 IP 可以直接改，不必和配置一致" />
+
+              <TextBlock Grid.Column="2" Text="IP" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="14,0,8,0" />
+
+              <TextBox Grid.Column="3" Style="{StaticResource AppTextBox}" Height="32"
+                       FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                       Text="{Binding ProbeIp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       IsEnabled="{Binding CanEditProbeTarget}"
+                       AutomationProperties.Name="要检测的设备 IP" />
+
+              <TextBlock Grid.Column="4" Text="端口" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="12,0,8,0" />
+
+              <TextBox Grid.Column="5" Style="{StaticResource AppTextBox}" Height="32"
+                       FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                       Text="{Binding ProbePortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       IsEnabled="{Binding CanEditProbeTarget}"
+                       AutomationProperties.Name="要检测的设备端口" />
+
+              <Button Grid.Column="6" Content="{Binding ProbeButtonText}"
+                      Style="{StaticResource AppPrimaryButton}"
+                      Height="32" Padding="16,0" FontSize="13.5"
+                      Margin="16,0,0,0"
+                      AutomationProperties.Name="开始通信检测"
+                      Command="{Binding RunProbeCommand}" />
+            </Grid>
+          </Border>
+
+          <!-- ==== 结论条 ==== -->
+          <Border Grid.Row="2" Margin="16,6,16,0" Padding="12,9"
+                  Background="{DynamicResource Panel2Brush}"
+                  CornerRadius="9">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+
+              <ctrl:ChipPresenter Grid.Column="0"
+                                  Text="体检结论"
+                                  Tone="{Binding ProbeSummaryTone}"
+                                  ChipHeight="24" ChipPadding="9,0" ChipFontSize="12"
+                                  DotSize="7" VerticalAlignment="Top" />
+
+              <StackPanel Grid.Column="1" Margin="11,0,0,0">
+                <TextBlock Text="{Binding ProbeSummaryText}"
+                           FontSize="13.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource FgBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ProbeNextActionText}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           TextWrapping="Wrap" Margin="0,3,0,0"
+                           Visibility="{Binding HasProbeNextAction, Converter={StaticResource BoolToVis}}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- ==== 6 步检测结果（可收起） ==== -->
+          <ItemsControl Grid.Row="3" ItemsSource="{Binding ProbeRows}"
+                        Margin="16,10,6,6"
+                        Visibility="{Binding IsProbeExpanded, Converter={StaticResource BoolToVis}}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:ProbeRowViewModel}">
+                <Border Style="{StaticResource ProbeStepCard}">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource ProbeIconBox}"
+                            VerticalAlignment="Top">
+                      <TextBlock Text="{Binding IconText}"
+                                 Style="{StaticResource ProbeIconText}" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Margin="9,0,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="{Binding IndexText}"
+                                   FontSize="11.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+
+                        <TextBlock Grid.Column="1" Text="{Binding StepTitle}"
+                                   Style="{StaticResource ProbeTitle}"
+                                   VerticalAlignment="Center" />
+
+                        <ctrl:ChipPresenter Grid.Column="2"
+                                            Text="{Binding StatusText}"
+                                            Tone="{Binding Tone}"
+                                            ShowDot="False"
+                                            ChipHeight="19" ChipPadding="7,0"
+                                            ChipFontSize="11"
+                                            ChipFontWeight="Normal" />
+                      </Grid>
+
+                      <TextBlock Text="{Binding Detail}" Style="{StaticResource ProbeDetail}" />
+
+                      <TextBlock Text="{Binding Advice}"
+                                 Style="{StaticResource ProbeAdvice}"
+                                 Visibility="{Binding ShowAdvice, Converter={StaticResource BoolToVis}}" />
+
+                      <TextBlock Text="{Binding EvidenceOneLine}"
+                                 Style="{StaticResource ProbeEvidence}"
+                                 ToolTip="{Binding Evidence}"
+                                 Visibility="{Binding ShowEvidence, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </Grid>
       </Border>
 
-      <!-- ======================== 报文流 ======================== -->
-      <Border Grid.Row="2" Background="{DynamicResource PanelBrush}"
+      <!-- ============================================================
+           报文流（抓包）
+           ============================================================ -->
+      <Border Grid.Row="1" Background="{DynamicResource PanelBrush}"
               BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
               CornerRadius="{DynamicResource CardCornerRadius}"
               ClipToBounds="True">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
 
+          <!-- ==== 标题 + 实时计数 + 抓包开关 ==== -->
           <Border Grid.Row="0" Style="{StaticResource BandHeader}">
             <Grid>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Width="24" Height="24" CornerRadius="8"
                         Background="{DynamicResource PrimaryDimBrush}">
                   <TextBlock Text="⌁" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
@@ -176,24 +384,72 @@
                 <TextBlock Text="报文流" FontSize="15.5" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                            VerticalAlignment="Center" />
-                <TextBlock Text="{Binding HeaderSubText}" FontSize="12.5"
-                           Foreground="{DynamicResource MutedBrush}"
-                           Margin="9,0,0,0" VerticalAlignment="Center" />
+                <ctrl:ChipPresenter Text="抓包中"
+                                    Tone="Info"
+                                    ChipHeight="22" ChipPadding="8,0" ChipFontSize="11.5"
+                                    DotSize="6"
+                                    Margin="9,0,0,0"
+                                    Visibility="{Binding IsCapturing, Converter={StaticResource BoolToVis}}" />
               </StackPanel>
 
-              <ctrl:ChipPresenter Text="抓包中"
-                                  Tone="Info"
-                                  ChipHeight="24"
-                                  ChipPadding="9,0"
-                                  ChipFontSize="12"
-                                  DotSize="7"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Center"
-                                  Visibility="{Binding IsCapturing, Converter={StaticResource BoolToVis}}" />
+              <TextBlock Grid.Column="1" FontSize="12.5" VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedBrush}" Margin="16,0,0,0">
+                <Run Text="发送 " /><Run Text="{Binding SentFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="  ·  接收 " /><Run Text="{Binding ReceivedFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="  ·  校验失败 " /><Run Text="{Binding ChecksumFailuresText, Mode=OneWay}" Foreground="{DynamicResource WarnBrush}" /><Run Text="  ·  平均 " /><Run Text="{Binding AverageRoundTripText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text=" ms" />
+              </TextBlock>
+
+              <Button Grid.Column="2" Content="{Binding CaptureButtonText}"
+                      Style="{StaticResource AppPrimaryButton}"
+                      Height="30" Padding="14,0" FontSize="13"
+                      AutomationProperties.Name="开始或停止抓包"
+                      Command="{Binding ToggleCaptureCommand}" />
             </Grid>
           </Border>
 
-          <Grid Grid.Row="1">
+          <!-- ==== 筛选 ==== -->
+          <Border Grid.Row="1" Padding="16,9"
+                  Background="{DynamicResource PanelBrush}"
+                  BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <ComboBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150" Height="30"
+                        ItemsSource="{Binding DeviceOptions}"
+                        SelectedItem="{Binding DeviceFilter, Mode=TwoWay}" />
+
+              <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="128" Height="30"
+                        Margin="9,0,0,0"
+                        ItemsSource="{Binding DirectionOptions}"
+                        SelectedItem="{Binding DirectionFilter, Mode=TwoWay}" />
+
+              <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="只显示异常" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" />
+                <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
+                          IsChecked="{Binding OnlyAbnormal, Mode=TwoWay}" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
+                          Margin="18,0,0,0">
+                <TextBlock Text="十六进制" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" />
+                <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
+                          IsChecked="{Binding ShowHex, Mode=TwoWay}" />
+              </StackPanel>
+
+              <Button Grid.Column="5" Content="清空" Style="{StaticResource AppSmallButton}"
+                      Height="30" Margin="18,0,0,0" Command="{Binding ClearCommand}" />
+            </Grid>
+          </Border>
+
+          <!-- ==== 报文列表 ==== -->
+          <Grid Grid.Row="2">
             <!--
               报文流用 ListBox 而不是 ScrollViewer + ItemsControl：
               5000 行 TextBlock 不虚拟化时，滚动与每次追加都会重排全部行，
@@ -263,15 +519,15 @@
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
-              <TextBlock Text="⌁" FontSize="38" Opacity="0.35"
+              <TextBlock Text="⌁" FontSize="34" Opacity="0.35"
                          Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
-              <TextBlock Text="{Binding EmptyTitleText}" FontSize="19" FontWeight="SemiBold"
+              <TextBlock Text="{Binding EmptyTitleText}" FontSize="17" FontWeight="SemiBold"
                          Foreground="{DynamicResource FgBrush}" HorizontalAlignment="Center"
-                         Margin="0,10,0,0" />
-              <TextBlock Text="{Binding EmptyHintText}" FontSize="13"
+                         Margin="0,9,0,0" />
+              <TextBlock Text="{Binding EmptyHintText}" FontSize="12.5"
                          Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"
                          TextWrapping="Wrap" MaxWidth="560" TextAlignment="Center"
-                         Margin="0,6,0,0" />
+                         Margin="0,5,0,0" />
             </StackPanel>
           </Grid>
         </Grid>
