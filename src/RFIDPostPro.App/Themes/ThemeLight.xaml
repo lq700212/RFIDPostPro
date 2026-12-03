@@ -31,6 +31,9 @@
   <SolidColorBrush x:Key="WarnDimBrush" Color="#FDF3E2" />
   <SolidColorBrush x:Key="NgBrush" Color="#CF4343" />
   <SolidColorBrush x:Key="NgDimBrush" Color="#FDEEEE" />
+  <!-- 信息/管理身份色（账号角色分级用）：管理员=蓝，行业惯例；普通账号走 Muted，最高权限走 Warn。 -->
+  <SolidColorBrush x:Key="InfoBrush" Color="#2563EB" />
+  <SolidColorBrush x:Key="InfoDimBrush" Color="#E8F0FE" />
     <SolidColorBrush x:Key="NgBorderBrush" Color="#CF4343" Opacity="0.4" />
     <SolidColorBrush x:Key="OverlayBrush" Color="#F8F8FD" Opacity="0.7" />
 

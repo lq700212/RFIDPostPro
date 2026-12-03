@@ -431,7 +431,8 @@
                            Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 <Button Content="工位映射" Style="{StaticResource CardLink}"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Command="{Binding GoStationsCommand}" />
+                        Command="{Binding GoStationsCommand}"
+                        Visibility="{Binding DataContext.IsDeveloper, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
               </Grid>
             </Border>
           </Grid>

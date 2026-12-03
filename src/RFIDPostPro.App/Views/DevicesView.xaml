@@ -19,7 +19,7 @@
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
-    <Grid Margin="20" Visibility="{Binding IsEmpty, Converter={StaticResource InverseBool}}">
+    <Grid Margin="20" Visibility="{Binding HasReaders, Converter={StaticResource BoolToVis}}">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />

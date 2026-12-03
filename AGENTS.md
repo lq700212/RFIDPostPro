@@ -123,6 +123,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 同一按钮在无障碍树里重复 N 份 | N 个页面 View 同时挂在视觉树上 | 用 `ContentControl` + `DataTemplate`，只实例化当前页 |
 | 表格里每行按钮都叫"详情"，无法定位 | 按钮无障碍名相同 | 绑 `AutomationProperties.Name` 带上行标识（如"详情：设备一"） |
 | 弹窗内容区出现不必要的滚动条 | 窗口高度比内容矮 1px | 把窗口 `Height` 调大到内容刚好不滚 |
+| 空态提示和表格/内容区同时显示、叠在一起 | `InverseBool` 转换器返回 `bool`，直接绑 `Visibility` 类型不匹配，绑定**静默失败**并回落默认值 `Visible` | 要"取反后控制显隐"就在 VM 上写一个正向布尔属性（`HasGroups` / `HasReaders`），绑 `BoolToVis`；`InverseBool` 只用于 bool 到 bool 的场景（如 `IsEnabled`） |
+| 表格里一排输入框的无障碍名全是同一句 ToolTip，自动化工具报"无法唯一定位" | 单元格输入框没设 `AutomationProperties.Name`，UIA 回落到 `ToolTip` 文本 | 每行输入框绑带行标识的名称（如"设备一 天线 0 工位号"），由行 VM 拼好 |
 | 弹窗阴影底部一条直边灰带、上边完全没影 | `Fx.WinShadow` 的 Blur/Depth 超出库给阴影留的画布（`KxShellDefaults.ShadowMargin` 默认 14px），模糊被窗口矩形硬裁 | 阴影参数必须活在 14px 内：`BlurRadius ≤16`、`ShadowDepth ≤3`（本项目 0.0.3 定为 16/2）。**不要靠加大 `ShadowMargin` 换"更柔的阴影"**——留白从内容区让出，实测调到 18px 时「关于软件」弹窗内容溢出、出竖向滚动条 |
 | 断线横幅压住 KPI 卡片上沿 | 横幅和 KPI 都在 `Grid.Row=0` 且用了负 Margin | 横幅占独立一行，KPI 顺移 |
 | 库的子类控件设了 `Foreground` 不生效、图标发黑 | 子类没重设 `DefaultStyleKeyProperty`，继承了父类的样式键，`Generic.xaml` 里给子类写的默认样式永远不应用 | 每个下沉子类静态构造里都要 `DefaultStyleKeyProperty.OverrideMetadata(typeof(子类), new FrameworkPropertyMetadata(typeof(子类)))` |
@@ -136,6 +138,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 切深浅色后日志正文 / 诊断报文变成看不清的深色 | VM 用 `ThemeService.GetBrush("FgBrush")` 拿到的是**一次性画刷快照**；换肤只替换资源字典，快照不跟着变 | 颜色一律在 XAML 用 `DynamicResource` + `DataTrigger` 按状态分支；必须由 VM 计算的颜色（如顶栏采集胶囊）在 `ThemeService.Changed` 里重算并通知 |
 | 离屏截图 harness 一启动就抛「找不到资源 Themes/*.xaml / assets/app.ico」 | `App.xaml` 与 `MainWindow.xaml` 里的**相对资源 URI 按入口程序集解析**；harness 的入口是 UiShot.exe，不是 RFIDPostPro.exe。`Application.ResourceAssembly` 在 Application 实例创建后不可再改 | harness 里手动加载三个主题字典（绝对 pack URI 显式带 `RFIDPostPro;component`），并把 `/Assets/app.ico`、`app-64.png` 以同路径 `<Resource Include ... Link="Assets\..." />` 链进 harness 项目；不要改主程序 XAML |
 | 按 Alt/Tab 时按钮外圈出现 1px 黑色虚线 | 自定义 `Style` 没设 `FocusVisualStyle`，继承系统默认焦点视觉；系统模板（Calendar/DateGrid/库控件）从 `SystemParameters.FocusVisualStyleKey` 取默认值 | `Controls.xaml` 定义 `AppFocusVisual`（主色半透明圆角描边），所有自定义样式加 `FocusVisualStyle` Setter；再用 `<Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}" BasedOn="{StaticResource AppFocusVisual}" />` 覆盖系统键兜底。焦点框只在键盘导航时出现，静态截图看不到，必须真机按 Tab 目检 |
+| 输入框聚焦时像"双框/重影"（外圈淡紫 + 内圈紫） | 输入控件模板在 `IsFocused` 时已把边框换主色，Style 又挂了 `AppFocusVisual`（`Margin="-3"` 的外圈描边），两层叠加 | 输入类控件（`TextBox` / `PasswordBox` / `DatePicker` / `ComboBox`）一律 `FocusVisualStyle="{x:Null}"`，聚焦只靠模板边框；`ComboBox` 模板补 `IsKeyboardFocusWithin` 触发器；只读框（设备码）也不挂 |
 | 通讯诊断页抓包几分钟后滚动卡顿 | `ScrollViewer + ItemsControl` 不虚拟化，5000 行 `TextBlock+Run` 每次追加/滚动都全量重排 | 报文流用虚拟化 `ListBox`（`VirtualizingStackPanel.VirtualizationMode=Recycling`），`ItemContainerStyle` 去掉选中/焦点外观；自动滚底要递归查找模板里的 `ScrollViewer`（`x:Name` 拿不到） |
 | 诊断页"校验失败"永远 0、"只显示异常"永远空 | 异常标记只在 `Transact` 返回 null 时推断，重试成功后校验失败丢失；`ReaderPoller.RaiseAttempt(..., false)` 恒 false | `IReaderClient.FrameIssue` 在客户端内部检测并上报校验失败/结构不合法；无应答补一条 `RaiseAttempt(false, null, "无应答：...", true)`；`CommTraceEventArgs.IsChecksumFailure` 单独统计 |
 | 默认主题改浅色后启动仍闪一帧深色 | `/App.xaml` 的合并字典写死深色，`UiSettings` 构造函数默认 `dark`，`ThemeService.IsDark` 默认 true | 三处同时改：`App.xaml` 合并 `ThemeLight.xaml` + `DialogShellLight.xaml`、`UiSettings.Theme="light"`（只有明确 `dark` 才深色）、`ThemeService.IsDark=false` |
@@ -145,6 +148,9 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 登录弹窗塞满冗余文案、窗口过高 | 品牌区 + 说明 + 出厂账号提示 + "回车直接登录"脚注堆在一起 | 只留账号/密码/错误提示三块，窗口按内容收缩（440×330）；出厂账号提示不要写在屏幕上（现场屏幕会被拍到），由管理员当面交付 |
 | 给页面加了"仅 dev 可见"的入口后，截图工具截出来的还是旧页面 | `MainViewModel.SelectedPage` 里加了 `if (value == AppPage.Diagnostics && !IsDeveloper) return;` 拦截，UiShot harness 没登录 dev，跳转被静默吞掉，**截图不报错但内容是上一页** | 离屏截图 harness 必须真实登录：`host.Accounts.Verify("dev","dev123")` + `Reflect.Call(vm,"SetCurrentUser",acct)`。凡是"入口按权限隐藏"的页面，改完都要**重新截图核对图里是不是那一页** |
 | 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
+| 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画"满月"（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
+| 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；账号中心/用户管理的角色胶囊同一口径 |
+| 权限不同、区块多少不同的弹窗底部总有一大块空白（如账号中心非 dev 看不到"用户管理"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`（账号中心 470 宽：管理员 490 高、dev 549 高），不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -194,16 +200,16 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.2**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.8**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
   1. `src/RFIDPostPro.App/RFIDPostPro.App.csproj` 的 `<Version>`；
   2. `CHANGELOG.md` 顶部新增 `## [0.0.x] — YYYY-MM-DD` 小节；
-  3. `MainViewModel._footVersionText` 与 `HelpViewModel.VersionText` 的兜底字符串
+  3. `MainViewModel._footVersionText` 与 `SetCurrentUser` 里的兜底字符串
      （运行时读 `Assembly.GetName().Version`，兜底值也要跟着改，否则异常路径会显示旧号）；
   4. `README.md` 等文档里若写死了版本号，一并改。
-- 页脚与帮助页显示 `Assembly.GetName().Version.ToString(3)`，由 csproj `<Version>` 决定：
+- 页脚显示 `Assembly.GetName().Version.ToString(3)`，由 csproj `<Version>` 决定：
   改完 csproj 需重新构建才生效（输出的 exe 属性里也能核对到同一版本号）。
 - 版本号只增不减；不要为了"整齐"回退或跳号。
 

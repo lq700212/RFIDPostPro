@@ -17,10 +17,79 @@
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Padding" Value="20,10" />
     </Style>
+
+    <!--
+      ======================== 表格内联编辑框 ========================
+      【为什么不用弹窗】改一个天线要开一次弹窗（选设备、选天线、填工位号），
+      48 个口逐个配就是 48 次弹窗。这里直接把单元格做成输入框：
+      平时透明无边框（看起来还是表格），鼠标移上去才显示边框，点一下就能改。
+      【为什么不用 AppTextBox】那是 40 高、带实底和边框的表单输入框，
+      直接放进 40 高的行里会撑爆行高，而且整张表会像一堆表单。
+    -->
+    <Style x:Key="MappingCellTextBox" TargetType="TextBox">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
+      <Setter Property="ToolTip" Value="点击直接编辑，回车保存 / Esc 撤销" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Root"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="6">
+              <ScrollViewer x:Name="PART_ContentHost"
+                            Margin="{TemplateBinding Padding}"
+                            VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource Panel2Brush}" />
+                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource InputBrush}" />
+                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 工位号列：等宽字体，未映射标橙；校验失败标红框并把错误写在 ToolTip 里。 -->
+    <Style x:Key="MappingStationIdBox" TargetType="TextBox" BasedOn="{StaticResource MappingCellTextBox}">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsMapped}" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding HasStationIdError}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+          <Setter Property="ToolTip" Value="{Binding StationIdError}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 工位名称列：比工位号略大，读起来不费劲。 -->
+    <Style x:Key="MappingStationNameBox" TargetType="TextBox" BasedOn="{StaticResource MappingCellTextBox}">
+      <Setter Property="FontSize" Value="15" />
+    </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
-    <Grid Margin="20" Visibility="{Binding IsEmpty, Converter={StaticResource InverseBool}}">
+    <Grid Margin="20" Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
@@ -42,7 +111,7 @@
                                 ChipPadding="9,0"
                                 ChipFontSize="12"
                                 Margin="14,0,0,0"
-                                Visibility="{Binding HasUnmapped, Converter={StaticResource InverseBool}}" />
+                                Visibility="{Binding AllMapped, Converter={StaticResource BoolToVis}}" />
 
             <ctrl:ChipPresenter Text="存在未映射天线"
                                 Tone="Warn"
@@ -87,14 +156,9 @@
                            Margin="9,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
 
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                          VerticalAlignment="Center">
-                <Button Content="编辑映射" Style="{StaticResource AppPrimaryButton}"
-                        Height="32" Padding="13,0" FontSize="13.5"
-                        Command="{Binding AddMappingCommand}" />
-                <Button Content="校验" Style="{StaticResource AppSmallButton}"
-                        Margin="8,0,0,0" Command="{Binding ValidateCommand}" />
-              </StackPanel>
+              <Button Content="校验" Style="{StaticResource AppSmallButton}"
+                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Command="{Binding ValidateCommand}" />
             </Grid>
           </Border>
 
@@ -154,7 +218,7 @@
                       </StackPanel>
                     </Border>
 
-                    <!-- 天线行 -->
+                    <!-- 天线行：工位号 / 名称直接是输入框，点哪改哪 -->
                     <ItemsControl ItemsSource="{Binding Rows}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:MappingRowViewModel}">
@@ -187,38 +251,68 @@
                                          Foreground="{DynamicResource MutedBrush}"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                              <TextBlock Grid.Column="1" Text="{Binding StationId}"
-                                         FontSize="14" FontFamily="{DynamicResource Fn.MonoFont}"
-                                         VerticalAlignment="Center" Margin="14,0,0,0">
-                                <TextBlock.Style>
-                                  <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
-                                    <Style.Triggers>
-                                      <DataTrigger Binding="{Binding IsMapped}" Value="False">
-                                        <Setter Property="Text" Value="—" />
-                                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
-                                      </DataTrigger>
-                                    </Style.Triggers>
-                                  </Style>
-                                </TextBlock.Style>
-                              </TextBlock>
+                              <!-- 工位号：4 位数字，点一下全选，直接输入覆盖 -->
+                              <Grid Grid.Column="1" Margin="7,0">
+                                <TextBox x:Name="StationIdBox"
+                                         Style="{StaticResource MappingStationIdBox}"
+                                         Text="{Binding StationIdInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="{Binding StationIdAutomationName}"
+                                         MaxLength="4"
+                                         PreviewMouseLeftButtonDown="MappingCell_PreviewMouseLeftButtonDown"
+                                         GotKeyboardFocus="MappingCell_GotKeyboardFocus"
+                                         LostFocus="MappingCell_LostFocus"
+                                         PreviewKeyDown="MappingCell_PreviewKeyDown" />
 
-                              <TextBlock Grid.Column="2" Text="{Binding StationName}"
-                                         FontSize="15" VerticalAlignment="Center"
-                                         Margin="14,0,0,0">
-                                <TextBlock.Style>
-                                  <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
-                                    <Style.Triggers>
-                                      <DataTrigger Binding="{Binding IsMapped}" Value="False">
-                                        <Setter Property="Text" Value="未映射" />
-                                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
-                                        <Setter Property="FontSize" Value="13" />
-                                      </DataTrigger>
-                                    </Style.Triggers>
-                                  </Style>
-                                </TextBlock.Style>
-                              </TextBlock>
+                                <TextBlock Text="—" FontSize="14"
+                                           FontFamily="{DynamicResource Fn.MonoFont}"
+                                           Foreground="{DynamicResource WarnBrush}"
+                                           VerticalAlignment="Center" Margin="7,0,0,0"
+                                           IsHitTestVisible="False">
+                                  <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                      <Setter Property="Visibility" Value="Collapsed" />
+                                      <Style.Triggers>
+                                        <MultiDataTrigger>
+                                          <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMapped}" Value="False" />
+                                            <Condition Binding="{Binding StationIdInput}" Value="" />
+                                            <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=StationIdBox}" Value="False" />
+                                          </MultiDataTrigger.Conditions>
+                                          <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </TextBlock.Style>
+                                </TextBlock>
+                              </Grid>
+
+                              <!-- 工位名称：未映射行禁用（先有工位号才有名称） -->
+                              <Grid Grid.Column="2" Margin="7,0">
+                                <TextBox x:Name="StationNameBox"
+                                         Style="{StaticResource MappingStationNameBox}"
+                                         Text="{Binding StationNameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="{Binding StationNameAutomationName}"
+                                         MaxLength="20"
+                                         IsEnabled="{Binding IsMapped}"
+                                         LostFocus="MappingCell_LostFocus"
+                                         PreviewKeyDown="MappingCell_PreviewKeyDown" />
+
+                                <TextBlock Text="未映射" FontSize="13"
+                                           Foreground="{DynamicResource WarnBrush}"
+                                           VerticalAlignment="Center" Margin="7,0,0,0"
+                                           IsHitTestVisible="False">
+                                  <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                      <Setter Property="Visibility" Value="Collapsed" />
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMapped}" Value="False">
+                                          <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </TextBlock.Style>
+                                </TextBlock>
+                              </Grid>
 
                               <CheckBox Grid.Column="3" Style="{StaticResource AppSwitch}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -240,8 +334,8 @@
             <Grid>
               <TextBlock Text="{Binding MappedText}" FontSize="13"
                          Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-              <TextBlock Text="未映射的天线读到标签也不会上报（没有工位号）" FontSize="13"
-                         Foreground="{DynamicResource MutedBrush}"
+              <TextBlock Text="点击工位号或名称直接编辑 · 未映射的天线读到标签也不会上报"
+                         FontSize="13" Foreground="{DynamicResource MutedBrush}"
                          HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
           </Border>
@@ -257,13 +351,9 @@
         <TextBlock Text="还没有映射" FontSize="19" FontWeight="SemiBold"
                    Foreground="{DynamicResource FgBrush}" HorizontalAlignment="Center"
                    Margin="0,10,0,0" />
-        <TextBlock Text="先添加读写器" FontSize="13"
+        <TextBlock Text="请先在「设备与通讯」页添加读写器" FontSize="13"
                    Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"
                    Margin="0,6,0,0" />
-        <Button Content="添加" Style="{StaticResource AppPrimaryButton}"
-                Height="32" Padding="13,0" FontSize="13.5"
-                HorizontalAlignment="Center" Margin="0,16,0,0"
-                Command="{Binding AddMappingCommand}" />
       </StackPanel>
     </Border>
   </Grid>

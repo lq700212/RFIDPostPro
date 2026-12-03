@@ -135,8 +135,15 @@
           <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
             <!--
               账号按钮：未登录点开登录框，已登录点开账号中心（改密 / 用户管理 / 退出）。
-              图标用库 KxIconButton（24×24 人物几何 + Wobble 点击动效），
-              登录后 Foreground 切主色，一眼能看出"当前有账号在线"。
+              图标用库 KxIconButton（24×24 人物几何 + Wobble 点击动效）。
+
+              权限分级配色（行业惯例，颜色越醒目权限越高）：
+                普通账号 = 中性灰（Muted，最低调）
+                管理员   = 蓝（Info，管理身份）
+                最高权限 = 橙（Warn，高危权限；与"断线红/在线绿"状态色不混）
+              着色一律走 DynamicResource + Tone 分支，VM 只给语义字符串，
+              不要用 ThemeService.GetBrush 的画刷快照（换肤不会跟着变）。
+
               【纪律】KxIconButton 的 Foreground 必须通过 Style 设置，不要实例绑定——
               控件在悬停时临时把 HoverForeground 绑到 Foreground，实例 Binding 会被它解除。
             -->
@@ -156,20 +163,37 @@
                 <Style TargetType="ui:KxIconButton">
                   <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                   <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsLoggedIn}" Value="True">
-                      <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                    <DataTrigger Binding="{Binding AccountRoleTone}" Value="Info">
+                      <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding AccountRoleTone}" Value="Warn">
+                      <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
                     </DataTrigger>
                   </Style.Triggers>
                 </Style>
               </ui:KxIconButton.Style>
             </ui:KxIconButton>
 
-            <!-- 登录后显示账号名（未登录折叠，避免顶栏出现无名空位） -->
+            <!-- 登录后显示账号名（未登录折叠，避免顶栏出现无名空位），颜色跟角色走 -->
             <TextBlock Text="{Binding AccountNameText}" FontSize="12.5" FontWeight="SemiBold"
                        FontFamily="{DynamicResource Fn.MonoFont}"
-                       Foreground="{DynamicResource PrimaryBrush}"
                        VerticalAlignment="Center" Margin="2,0,4,0"
-                       Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVis}}" />
+                       Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVis}}">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding AccountRoleTone}" Value="Info">
+                      <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding AccountRoleTone}" Value="Warn">
+                      <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+
 
             <!--
               日夜主题开关：库控件 KxThemeSwitchButton。
@@ -215,10 +239,12 @@
                              Foreground="{DynamicResource MutedBrush}" Margin="13,8,0,5" />
 
                   <TextBlock Text="配置" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                             Margin="13,3,0,3" />
+                             Margin="13,3,0,3"
+                             Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}" />
                   <Button Style="{StaticResource SetMenuItem}"
                           AutomationProperties.Name="工位映射"
-                          Command="{Binding GoStationsCommand}" Click="OnSetMenuActionClick">
+                          Command="{Binding GoStationsCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -377,39 +403,6 @@
                   </Button>
 
                   <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
-                  <TextBlock Text="其他" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                             Margin="13,7,0,3" />
-
-                  <Button Style="{StaticResource SetMenuItem}"
-                          AutomationProperties.Name="使用帮助"
-                          Command="{Binding GoHelpCommand}" Click="OnSetMenuActionClick">
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
-                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
-                        <TextBlock Text="?" Style="{StaticResource SetMenuIconText}" />
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="使用帮助" FontSize="14.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="上手 · 常见问题" FontSize="11.5"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
-                      </StackPanel>
-                      <ctrl:ChipPresenter Grid.Column="2"
-                                          Text="页面"
-                                          Tone="Plain"
-                                          ShowDot="False"
-                                          ShowBorder="True"
-                                          ShowBackground="False"
-                                          ChipHeight="19"
-                                          ChipPadding="7,0"
-                                          ChipFontSize="11"
-                                          ChipFontWeight="Normal" />
-                    </Grid>
-                  </Button>
 
                   <Button Style="{StaticResource SetMenuItem}"
                           AutomationProperties.Name="关于软件"
@@ -491,9 +484,6 @@
             </DataTemplate>
             <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}">
               <views:DiagnosticsView />
-            </DataTemplate>
-            <DataTemplate DataType="{x:Type vm:HelpViewModel}">
-              <views:HelpView />
             </DataTemplate>
           </ContentControl.Resources>
         </ContentControl>

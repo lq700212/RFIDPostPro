@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.3";
+        private string _footVersionText = "v0.0.8";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -62,7 +62,6 @@ namespace RFIDPostPro.App.ViewModels
         public LogsViewModel Logs { get; private set; }
         public DiagnosticsViewModel Diagnostics { get; private set; }
         public SettingsViewModel Settings { get; private set; }
-        public HelpViewModel Help { get; private set; }
 
         // ---------- 命令 ----------
         public ICommand ToggleThemeCommand { get; private set; }
@@ -72,7 +71,6 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoStationsCommand { get; private set; }
         public ICommand GoRecordsCommand { get; private set; }
         public ICommand GoDiagnosticsCommand { get; private set; }
-        public ICommand GoHelpCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
@@ -92,7 +90,6 @@ namespace RFIDPostPro.App.ViewModels
             Logs = new LogsViewModel(host, this);
             Diagnostics = new DiagnosticsViewModel(host, this);
             Settings = new SettingsViewModel(host, this);
-            Help = new HelpViewModel();
 
             ToggleThemeCommand = new RelayCommand(ToggleTheme);
             ToggleCollectingCommand = new RelayCommand(ToggleCollecting);
@@ -101,7 +98,6 @@ namespace RFIDPostPro.App.ViewModels
             GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
             GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
             GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
-            GoHelpCommand = new RelayCommand(() => SelectedPage = AppPage.Help);
             OpenActivateCommand = new RelayCommand(() =>
             {
                 DialogService.ShowActivate(Settings.RefreshLicense);
@@ -157,7 +153,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>页面枚举（内部用，界面通过 IsXxxSelected 绑定）。</summary>
         private enum AppPage
         {
-            Main, Devices, Stations, Records, Diagnostics, Help
+            Main, Devices, Stations, Records, Diagnostics
         }
 
         private AppPage _selectedPage = AppPage.Main;
@@ -170,10 +166,10 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_selectedPage == value) return;
 
-                // 调试助手是开发者工具（内含裸报文与协议探测）：
-                // 菜单项对非 dev 已隐藏，这里再堵住 Ctrl+5 等任何直接跳转，
+                // 调试助手与工位映射都是开发者工具：
+                // 菜单项对非 dev 已隐藏，这里再堵住 Ctrl+数字 等任何直接跳转，
                 // 避免"藏了入口但还能进"的假权限。
-                if (value == AppPage.Diagnostics && !IsDeveloper) return;
+                if ((value == AppPage.Diagnostics || value == AppPage.Stations) && !IsDeveloper) return;
 
                 _selectedPage = value;
 
@@ -181,13 +177,12 @@ namespace RFIDPostPro.App.ViewModels
                 // 现场流程常常是"先改 IP，再来检测"，不刷新会拿着旧地址测。
                 if (value == AppPage.Diagnostics) Diagnostics.Refresh();
 
-                // 八个属性一起通知：RadioButton 的 IsChecked 是双向绑定，
+                // 五个属性一起通知：RadioButton 的 IsChecked 是双向绑定，
                 // 不通知的话点另一个按钮时上一个按钮不会自动取消选中
                 RaiseAll(
                     nameof(IsMainPageSelected), nameof(IsDevicesPageSelected),
                     nameof(IsStationsPageSelected), nameof(IsRecordsPageSelected),
                     nameof(IsDiagnosticsPageSelected),
-                    nameof(IsHelpPageSelected),
                     nameof(CurrentPageContent));
             }
         }
@@ -212,7 +207,6 @@ namespace RFIDPostPro.App.ViewModels
                     case AppPage.Stations: return Stations;
                     case AppPage.Records: return Records;
                     case AppPage.Diagnostics: return Diagnostics;
-                    case AppPage.Help: return Help;
                     default: return Overview;
                 }
             }
@@ -248,12 +242,6 @@ namespace RFIDPostPro.App.ViewModels
             set { if (value) SelectedPage = AppPage.Diagnostics; }
         }
 
-        public bool IsHelpPageSelected
-        {
-            get { return _selectedPage == AppPage.Help; }
-            set { if (value) SelectedPage = AppPage.Help; }
-        }
-
         // ================= 顶栏 =================
 
         /// <summary>
@@ -285,6 +273,33 @@ namespace RFIDPostPro.App.ViewModels
         public string AccountRoleText
         {
             get { return _currentUser == null ? "" : Infrastructure.Security.UserAccountStore.RoleText(_currentUser.Role); }
+        }
+
+        /// <summary>
+        /// 顶栏角色语义色（ChipPresenter.Tone / 图标与账号名的着色依据）。
+        /// <para>
+        /// 【为什么用 Tone 字符串而不是 Brush】VM 取 <c>ThemeService.GetBrush</c> 拿到的是
+        /// 一次性画刷快照，换深浅色不会跟着变（本项目血泪坑）。这里只给语义，
+        /// 颜色由 XAML 用 DynamicResource 解析，换肤自动跟随。
+        /// </para>
+        /// <para>
+        /// 分级口径（与账号中心/用户管理的角色胶囊一致）：
+        /// 普通账号=Plain（中性灰，最低调）；管理员=Info（蓝，管理身份）；
+        /// 最高权限=Warn（橙，高危权限，和"设备断线"的红/绿状态色不混）。
+        /// </para>
+        /// </summary>
+        public string AccountRoleTone
+        {
+            get
+            {
+                if (_currentUser == null) return "Plain";
+                switch (_currentUser.Role)
+                {
+                    case UserRole.Developer: return "Warn";
+                    case UserRole.Admin: return "Info";
+                    default: return "Plain";
+                }
+            }
         }
 
         /// <summary>人物按钮的悬停提示：未登录引导登录，已登录显示身份。</summary>
@@ -333,13 +348,14 @@ namespace RFIDPostPro.App.ViewModels
         {
             _currentUser = user;
 
-            // 退出登录时如果正停在调试助手，退回总览：
+            // 退出登录时如果正停在开发者页面，退回总览：
             // 否则页面还开着、权限却没了，等于绕过入口控制。
-            if (!IsDeveloper && _selectedPage == AppPage.Diagnostics)
+            if (!IsDeveloper && (_selectedPage == AppPage.Diagnostics || _selectedPage == AppPage.Stations))
                 SelectedPage = AppPage.Main;
 
             RaiseAll(nameof(CurrentUser), nameof(IsLoggedIn), nameof(IsDeveloper),
-                     nameof(AccountNameText), nameof(AccountRoleText), nameof(AccountToolTip));
+                     nameof(AccountNameText), nameof(AccountRoleText), nameof(AccountRoleTone),
+                     nameof(AccountToolTip));
         }
 
         public string AppTitle
@@ -374,7 +390,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
                 catch
                 {
-                    return "v0.0.3";
+                    return "v0.0.5";
                 }
             }
         }
@@ -569,7 +585,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.3";
+                FootVersionText = "v0.0.8";
             }
         }
 
@@ -636,17 +652,22 @@ namespace RFIDPostPro.App.ViewModels
         /// </summary>
         private void ApplyTheme(bool dark)
         {
+            // 换字典必须留在 UI 线程（实测 5~7ms，WPF 的 DynamicResource 全树重解析）。
             ThemeService.Apply(dark);
 
-            // 写回配置并保存（下次启动保持）
+            // 写回配置并落盘：JSON 序列化 + 临时文件替换 + 日志 flush 是同步磁盘 IO，
+            // 首次实测可达 ~50ms。它和换肤在同一拍，直接叠加成"切主题卡一下"，
+            // 所以放到后台——配置对象是共享引用的，后台拿到的一定是最新值。
             if (_host.Settings != null && _host.Settings.Ui != null)
             {
                 _host.Settings.Ui.Theme = dark ? "dark" : "light";
-                _host.SaveConfigOnly();
+                System.Threading.Tasks.Task.Run(() => _host.SaveConfigOnly());
             }
 
-            RefreshThemeText();
-            Settings?.RefreshFromHost();
+            // 顶栏文案由 ThemeService.Changed 的订阅统一刷新（Apply 内部同步触发），
+            // 这里不要再调一次 RefreshThemeText()，避免同一拍重复刷新顶栏。
+            // 也不要顺手 Settings.RefreshFromHost()——主题不在设置弹窗里编辑，
+            // 那个调用会连带刷新 MES/日志/许可证（含读文件/验签），与换肤无关却占换肤帧。
         }
 
         private void OnHostNotice(object sender, string message)

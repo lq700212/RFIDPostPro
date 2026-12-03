@@ -55,6 +55,10 @@
             <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
           </DataTrigger>
+          <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Info">
+            <Setter Property="Background" Value="{DynamicResource InfoDimBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}" />
+          </DataTrigger>
           <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
             <Setter Property="Background" Value="{DynamicResource RowAltBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
@@ -90,6 +94,9 @@
               <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ng">
                 <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
               </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Info">
+                <Setter Property="Fill" Value="{DynamicResource InfoBrush}" />
+              </DataTrigger>
               <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
                 <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
               </DataTrigger>
@@ -115,6 +122,9 @@
               </DataTrigger>
               <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Ng">
                 <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Info">
+                <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
               </DataTrigger>
               <DataTrigger Binding="{Binding Tone, ElementName=Self}" Value="Plain">
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />

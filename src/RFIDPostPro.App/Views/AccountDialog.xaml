@@ -9,9 +9,9 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:AccountViewModel}"
         Title="账号中心"
-        Subtitle="当前账号 · 安全"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="520" Height="712"
+        Width="470"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
@@ -20,79 +20,82 @@
 
   <Grid Background="{DynamicResource PanelBrush}">
     <Grid.RowDefinitions>
-      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled"
-                  Padding="24,20,24,16">
-      <StackPanel>
+    <StackPanel Grid.Row="0" Margin="22,18,22,14">
 
-        <!-- 当前身份 -->
-        <Border Background="{DynamicResource Panel2Brush}"
-                BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}"
-                Padding="16,14" Margin="0,0,0,16">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+      <!-- 当前身份：头像 + 账号 + 角色，一行压到底 -->
+      <Border Background="{DynamicResource Panel2Brush}"
+              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+              CornerRadius="{DynamicResource CardCornerRadius}"
+              Padding="13,11" Margin="0,0,0,16">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12"
-                    Background="{DynamicResource PrimaryDimBrush}"
-                    VerticalAlignment="Center">
-              <TextBlock Text="◉" FontSize="21"
-                         Foreground="{DynamicResource PrimaryBrush}"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
+          <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10"
+                  Background="{DynamicResource PrimaryDimBrush}"
+                  VerticalAlignment="Center">
+            <TextBlock Text="◉" FontSize="17"
+                       Foreground="{DynamicResource PrimaryBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
 
-            <StackPanel Grid.Column="1" Margin="13,0,0,0"
-                        VerticalAlignment="Center">
-              <TextBlock Text="{Binding UserName}" FontSize="16.5" FontWeight="Bold"
-                         FontFamily="{DynamicResource Fn.MonoFont}"
-                         Foreground="{DynamicResource FgBrush}" />
-              <TextBlock Text="当前登录账号" FontSize="12"
-                         Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
-            </StackPanel>
+          <StackPanel Grid.Column="1" Margin="11,0,0,0"
+                      VerticalAlignment="Center">
+            <TextBlock Text="{Binding UserName}" FontSize="15" FontWeight="Bold"
+                       FontFamily="{DynamicResource Fn.MonoFont}"
+                       Foreground="{DynamicResource FgBrush}" />
+            <TextBlock Text="当前登录账号" FontSize="11.5"
+                       Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+          </StackPanel>
 
-            <ctrl:ChipPresenter Grid.Column="2"
-                                Text="{Binding RoleText}"
-                                Tone="{Binding RoleTone}"
-                                ShowDot="False"
-                                ChipHeight="24"
-                                ChipFontSize="12"
-                                VerticalAlignment="Center" />
-          </Grid>
-        </Border>
+          <ctrl:ChipPresenter Grid.Column="2"
+                              Text="{Binding RoleText}"
+                              Tone="{Binding RoleTone}"
+                              ShowDot="False"
+                              ChipHeight="22"
+                              ChipFontSize="11.5"
+                              VerticalAlignment="Center" />
+        </Grid>
+      </Border>
 
-        <!-- 修改密码 -->
-        <TextBlock Text="修改密码" FontSize="14" FontWeight="Bold"
-                   Foreground="{DynamicResource FgBrush}" Margin="0,0,0,4" />
-        <TextBlock Text="需要先验证原密码；新密码至少 6 位，修改后立即生效。"
-                   FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
-                   TextWrapping="Wrap" Margin="0,0,0,10" />
+      <!-- 修改密码：标题与规则说明同一行，省掉一段说明文字 -->
+      <Grid Margin="0,0,0,10">
+        <TextBlock Text="修改密码" FontSize="13.5" FontWeight="Bold"
+                   Foreground="{DynamicResource FgBrush}" />
+        <TextBlock Text="新密码至少 6 位" FontSize="11.5"
+                   Foreground="{DynamicResource MutedBrush}"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+      </Grid>
 
-        <TextBlock Text="原密码" FontSize="12.5"
-                   Foreground="{DynamicResource FgBrush}" Margin="0,0,0,5" />
-        <PasswordBox x:Name="OldPasswordInput" Style="{StaticResource AppPasswordBox}"
-                     AutomationProperties.Name="原密码" />
+      <TextBlock Text="原密码" FontSize="12"
+                 Foreground="{DynamicResource FgBrush}" Margin="0,0,0,4" />
+      <PasswordBox x:Name="OldPasswordInput" Style="{StaticResource AppPasswordBox}"
+                   Height="36" Padding="12,0" FontSize="14"
+                   AutomationProperties.Name="原密码" />
 
-        <TextBlock Text="新密码" FontSize="12.5"
-                   Foreground="{DynamicResource FgBrush}" Margin="0,10,0,5" />
-        <PasswordBox x:Name="NewPasswordInput" Style="{StaticResource AppPasswordBox}"
-                     AutomationProperties.Name="新密码" />
+      <TextBlock Text="新密码" FontSize="12"
+                 Foreground="{DynamicResource FgBrush}" Margin="0,9,0,4" />
+      <PasswordBox x:Name="NewPasswordInput" Style="{StaticResource AppPasswordBox}"
+                   Height="36" Padding="12,0" FontSize="14"
+                   AutomationProperties.Name="新密码" />
 
-        <TextBlock Text="确认新密码" FontSize="12.5"
-                   Foreground="{DynamicResource FgBrush}" Margin="0,10,0,5" />
-        <PasswordBox x:Name="ConfirmPasswordInput" Style="{StaticResource AppPasswordBox}"
-                     AutomationProperties.Name="确认新密码" />
+      <TextBlock Text="确认新密码" FontSize="12"
+                 Foreground="{DynamicResource FgBrush}" Margin="0,9,0,4" />
+      <PasswordBox x:Name="ConfirmPasswordInput" Style="{StaticResource AppPasswordBox}"
+                   Height="36" Padding="12,0" FontSize="14"
+                   AutomationProperties.Name="确认新密码" />
 
-        <!-- 状态提示固定占位，避免红字出现时按钮条跳动 -->
-        <TextBlock Text="{Binding StatusText}" FontSize="12.5"
-                   Height="20" Margin="0,8,0,0"
+      <!-- 状态提示与保存按钮同排：提示占左，按钮靠右，少占一整行 -->
+      <Grid Margin="0,10,0,0">
+        <TextBlock Text="{Binding StatusText}" FontSize="12"
+                   Margin="0,0,12,0"
                    VerticalAlignment="Center"
                    TextTrimming="CharacterEllipsis">
           <TextBlock.Style>
@@ -106,39 +109,47 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
-
         <Button Content="保存新密码" Style="{StaticResource AppPrimaryButton}"
-                HorizontalAlignment="Left" Margin="0,6,0,0"
+                Height="34" Padding="16,0" FontSize="13"
+                HorizontalAlignment="Right"
                 Click="OnChangePasswordClick"
                 AutomationProperties.Name="保存新密码" />
+      </Grid>
 
-        <Border Style="{StaticResource AppSeparator}" Margin="0,18,0,14" />
-
-        <!-- 用户管理（仅 dev） -->
-        <StackPanel Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
-          <TextBlock Text="用户管理" FontSize="14" FontWeight="Bold"
-                     Foreground="{DynamicResource FgBrush}" />
-          <TextBlock Text="新增/删除账号、重置任意账号密码（最高权限专用）。"
-                     FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
-                     TextWrapping="Wrap" Margin="0,3,0,9" />
-          <Button Content="打开用户管理" Style="{StaticResource AppSmallButton}"
-                  HorizontalAlignment="Left"
+      <!-- 用户管理（仅 dev）：左侧说明 + 右侧入口，一行解决 -->
+      <StackPanel Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
+        <Border Style="{StaticResource AppSeparator}" Margin="0,14,0,12" />
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock Text="用户管理" FontSize="13" FontWeight="Bold"
+                       Foreground="{DynamicResource FgBrush}" />
+            <TextBlock Text="新增/删除账号、重置密码" FontSize="11.5"
+                       Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+          </StackPanel>
+          <Button Grid.Column="1" Content="打开用户管理" Style="{StaticResource AppSmallButton}"
+                  Height="30" Padding="12,0" FontSize="12.5"
+                  VerticalAlignment="Center"
                   Click="OnOpenUserManagerClick"
                   AutomationProperties.Name="打开用户管理" />
-        </StackPanel>
+        </Grid>
       </StackPanel>
-    </ScrollViewer>
+    </StackPanel>
 
     <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
-            Padding="24,14">
+            Padding="22,10">
       <Grid>
         <Button Content="退出登录" Style="{StaticResource AppDangerButton}"
-                Height="34" Padding="14,0" FontSize="13.5"
+                Height="32" Padding="13,0" FontSize="12.5"
                 HorizontalAlignment="Left"
                 Click="OnLogoutClick"
                 AutomationProperties.Name="退出登录" />
         <Button Content="关闭" Style="{StaticResource AppGhostButton}"
+                Height="32" Padding="15,0" FontSize="12.5"
                 HorizontalAlignment="Right" IsCancel="True"
                 Click="OnCloseClick" />
       </Grid>

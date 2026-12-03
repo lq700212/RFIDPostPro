@@ -401,6 +401,17 @@ namespace RFIDPostPro.App.ViewModels
 
         // ================= 构建 =================
 
+        /// <summary>
+        /// 工位显示名/天线数变化后重建工位轨道（映射页内联编辑时调用）。
+        /// <para>
+        /// 只重建集合、不动设备连接：每行的实时状态由下一轮 RefreshState 恢复。
+        /// </para>
+        /// </summary>
+        public void ReloadStations()
+        {
+            BuildStations();
+        }
+
         private void BuildStations()
         {
             Stations.Clear();

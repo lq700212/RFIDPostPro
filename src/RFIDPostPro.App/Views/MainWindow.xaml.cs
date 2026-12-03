@@ -6,7 +6,7 @@ namespace RFIDPostPro.App.Views
     /// 主窗（骨架见 MainWindow.xaml 头注释）。
     ///
     /// <para>
-    /// 【快捷键】Ctrl+1~5 切页面、F1 帮助、Ctrl+D 切主题（与帮助页一致）。
+    /// 【快捷键】Ctrl+1~5 切页面、Ctrl+D 切主题。
     /// 写在 code-behind 是因为这是纯 View 层关注点（键盘路由），
     /// 放进 VM 反而要引 InputBinding 依赖。
     /// </para>
@@ -21,7 +21,7 @@ namespace RFIDPostPro.App.Views
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            // 快捷键（设计稿 help 页列出的那些）
+            // 快捷键
             InputBindings.Add(new System.Windows.Input.KeyBinding(
                 new ViewModels.RelayCommand(() => SelectPage(1)),
                 System.Windows.Input.Key.D1, System.Windows.Input.ModifierKeys.Control));
@@ -40,11 +40,6 @@ namespace RFIDPostPro.App.Views
             InputBindings.Add(new System.Windows.Input.KeyBinding(
                 new ViewModels.RelayCommand(() => SelectPage(0)),
                 System.Windows.Input.Key.D, System.Windows.Input.ModifierKeys.Control));
-
-            // F1 = 使用帮助（Windows 通用惯例，帮助页自己不在 Ctrl+1~6 序列里）
-            InputBindings.Add(new System.Windows.Input.KeyBinding(
-                new ViewModels.RelayCommand(() => SelectPage(7)),
-                System.Windows.Input.Key.F1, System.Windows.Input.ModifierKeys.None));
         }
 
         /// <summary>按数字切页面（0 = 切主题）。</summary>
@@ -60,7 +55,6 @@ namespace RFIDPostPro.App.Views
                 case 3: vm.IsStationsPageSelected = true; break;
                 case 4: vm.IsRecordsPageSelected = true; break;
                 case 5: vm.IsDiagnosticsPageSelected = true; break;
-                case 7: vm.IsHelpPageSelected = true; break;
                 case 0:
                     if (vm.ToggleThemeCommand.CanExecute(null))
                         vm.ToggleThemeCommand.Execute(null);

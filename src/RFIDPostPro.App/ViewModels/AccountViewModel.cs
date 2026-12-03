@@ -42,7 +42,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string RoleText { get { return UserAccountStore.RoleText(_user.Role); } }
 
-        /// <summary>角色胶囊语义色（dev=橙、admin=紫、普通=灰），与用户管理列表同一口径。</summary>
+        /// <summary>角色胶囊语义色（dev=橙、admin=蓝、普通=灰），与用户管理列表/顶栏账号色同一口径。</summary>
         public string RoleTone
         {
             get

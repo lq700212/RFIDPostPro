@@ -69,6 +69,18 @@ namespace RFIDPostPro.App.ViewModels
             get { return Devices.Count == 0; }
         }
 
+        /// <summary>
+        /// 有设备（内容区显示条件）。
+        /// <para>
+        /// 【为什么不写 IsEmpty 取反】`InverseBool` 转换器返回 bool，绑到 Visibility
+        /// 类型不匹配、绑定静默失败并回落默认值 Visible，空态时表格和提示会叠在一起。
+        /// </para>
+        /// </summary>
+        public bool HasReaders
+        {
+            get { return Devices.Count > 0; }
+        }
+
         /// <summary>卡头副标题（"6 台 · 5 在线"）。</summary>
         public string HeaderSubText
         {
@@ -116,6 +128,7 @@ namespace RFIDPostPro.App.ViewModels
 
             RefreshConnectionStates();
             Raise(nameof(IsEmpty));
+            Raise(nameof(HasReaders));
         }
 
         private void RefreshConnectionStates()

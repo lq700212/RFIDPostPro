@@ -90,20 +90,6 @@ namespace RFIDPostPro.App.Services
             return dialog.ShowDialog();
         }
 
-        /// <summary>添加工位映射弹窗。</summary>
-        public static bool? ShowMappingEditor(MappingEditorViewModel vm)
-        {
-            if (vm == null) return false;
-
-            MappingEditorDialog dialog = new MappingEditorDialog();
-            dialog.DataContext = vm;
-
-            Window owner = GetOwner();
-            if (owner != null) dialog.Owner = owner;
-
-            return dialog.ShowDialog();
-        }
-
         /// <summary>导出数据弹窗（返回 true = 确认导出）。</summary>
         public static bool? ShowExportDialog(int recordCount)
         {

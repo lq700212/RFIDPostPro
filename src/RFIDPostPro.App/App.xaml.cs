@@ -52,7 +52,7 @@ namespace RFIDPostPro.App
             // ② 授权产品身份（必须在任何 LicenseGate 调用之前）
             //    · HostProductId 决定设备码前缀与验签时的产品比对，默认是 HJVision(0xFFFF)，
             //      不改的话本机设备码会印成 HUAJI-，签出来的码也会被当成别的产品。
-            //    · 授权记录落到 data\LicenseState.ini（与设计稿/帮助页文案一致），
+            //    · 授权记录落到 data\LicenseState.ini（与设计稿文案一致），
             //      随 00_ExeBuild\data 一起备份；该目录已在 .gitignore 里，不会误提交。
             LicenseGate.HostProductId = LicenseCodec.ProductRfid;
             LicenseGate.StateIniPathOverride = Path.Combine(
