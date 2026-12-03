@@ -260,7 +260,6 @@
                                          MaxLength="4"
                                          PreviewMouseLeftButtonDown="MappingCell_PreviewMouseLeftButtonDown"
                                          GotKeyboardFocus="MappingCell_GotKeyboardFocus"
-                                         LostFocus="MappingCell_LostFocus"
                                          PreviewKeyDown="MappingCell_PreviewKeyDown" />
 
                                 <TextBlock Text="—" FontSize="14"
@@ -294,8 +293,7 @@
                                          AutomationProperties.Name="{Binding StationNameAutomationName}"
                                          MaxLength="20"
                                          IsEnabled="{Binding IsMapped}"
-                                         LostFocus="MappingCell_LostFocus"
-                                         PreviewKeyDown="MappingCell_PreviewKeyDown" />
+                                                                                  PreviewKeyDown="MappingCell_PreviewKeyDown" />
 
                                 <TextBlock Text="未映射" FontSize="13"
                                            Foreground="{DynamicResource WarnBrush}"
@@ -332,11 +330,39 @@
                   BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
                   Padding="16,9">
             <Grid>
-              <TextBlock Text="{Binding MappedText}" FontSize="13"
-                         Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-              <TextBlock Text="点击工位号或名称直接编辑 · 未映射的天线读到标签也不会上报"
-                         FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                         HorizontalAlignment="Right" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding StatusText}" FontSize="13"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                         Margin="0,0,16,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Warn">
+                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Ok">
+                        <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Ng">
+                        <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="还原" Style="{StaticResource AppGhostButton}"
+                        Height="30" Padding="13,0" FontSize="12.5"
+                        IsEnabled="{Binding HasUnsavedChanges}"
+                        Command="{Binding RevertCommand}"
+                        AutomationProperties.Name="还原映射修改" />
+                <Button Content="保存修改" Style="{StaticResource AppPrimaryButton}"
+                        Height="30" Padding="15,0" FontSize="12.5" Margin="8,0,0,0"
+                        IsEnabled="{Binding CanSave}"
+                        Command="{Binding SaveCommand}"
+                        AutomationProperties.Name="保存映射修改" />
+              </StackPanel>
             </Grid>
           </Border>
         </Grid>

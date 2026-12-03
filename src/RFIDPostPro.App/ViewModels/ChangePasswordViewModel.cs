@@ -5,20 +5,21 @@ using RFIDPostPro.Infrastructure.Security;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
-    /// 账号中心弹窗 VM（顶部人物按钮 → 已登录时打开）。
+    /// 修改密码弹窗 VM（顶栏账号菜单 → 修改密码）。
     ///
     /// <para>
-    /// 【职责】展示当前账号与角色、修改自己的密码、退出登录；
-    /// dev 额外能看到"用户管理"入口（由 View 判断 <see cref="IsDeveloper"/> 显隐）。
+    /// 【职责】只做一件事：改当前登录账号自己的密码。
+    /// 用户管理、切换账号、退出登录都已从原「账号中心」拆到顶栏账号下拉菜单，
+    /// 弹窗里不再承载这些入口（一个弹窗一个职责，菜单才是入口集合）。
     /// </para>
     ///
     /// <para>
-    /// 【为什么改密要验原密码】登录态在内存里，谁都能走到这台工控机前点"账号中心"；
+    /// 【为什么改密要验原密码】登录态在内存里，谁都能走到这台工控机前点开改密；
     /// 不验原密码等于给了"任何人改掉当前登录账号密码"的机会。
     /// 改密成功后本 VM 不保存新密码（PasswordBox 读完即弃）。
     /// </para>
     /// </summary>
-    public class AccountViewModel : ViewModelBase
+    public class ChangePasswordViewModel : ViewModelBase
     {
         private readonly UserAccountStore _store;
         private readonly UserAccount _user;
@@ -26,7 +27,7 @@ namespace RFIDPostPro.App.ViewModels
         private string _statusText = "";
         private bool _isError;
 
-        public AccountViewModel(UserAccountStore store, UserAccount user)
+        public ChangePasswordViewModel(UserAccountStore store, UserAccount user)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (user == null) throw new ArgumentNullException(nameof(user));
@@ -36,9 +37,6 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         public string UserName { get { return (_user.Name ?? "").Trim(); } }
-
-        /// <summary>仓储引用（仅供账号中心打开"用户管理"时传 owner 用，界面不直接读写）。</summary>
-        internal UserAccountStore Store { get { return _store; } }
 
         public string RoleText { get { return UserAccountStore.RoleText(_user.Role); } }
 
@@ -56,9 +54,7 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
-        public bool IsDeveloper { get { return _user.Role == UserRole.Developer; } }
-
-        /// <summary>改密/用户管理的结果提示。</summary>
+        /// <summary>改密结果提示。</summary>
         public string StatusText
         {
             get { return _statusText; }
@@ -72,9 +68,6 @@ namespace RFIDPostPro.App.ViewModels
             get { return _isError; }
             private set { Set(ref _isError, value); }
         }
-
-        /// <summary>用户点了"退出登录"（View 关窗后由 MainViewModel 清登录态）。</summary>
-        public bool LoggedOut { get; private set; }
 
         /// <summary>
         /// 修改自己的密码。三个输入全部由 View 的 PasswordBox 传入。
@@ -114,12 +107,6 @@ namespace RFIDPostPro.App.ViewModels
 
             SetStatus("密码已修改，下次登录请使用新密码。", false);
             return true;
-        }
-
-        /// <summary>标记退出登录（View 在关闭前调用）。</summary>
-        public void MarkLoggedOut()
-        {
-            LoggedOut = true;
         }
 
         private void SetStatus(string text, bool isError)

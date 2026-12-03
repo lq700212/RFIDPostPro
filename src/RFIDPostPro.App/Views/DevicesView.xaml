@@ -16,6 +16,105 @@
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="Padding" Value="20,10" />
     </Style>
+
+    <!--
+      ======================== 表格内联编辑框 ========================
+      【为什么不用 AppTextBox】那是 40 高、带实底和边框的表单输入框，
+      直接放进 52~58 高的行里会撑爆行高，而且整张表会像一堆表单。
+      这里平时透明无边框（看起来还是表格），鼠标移上去才显边框，点一下就能改。
+      与工位映射页 MappingCellTextBox 同一口径（那边是 30 高，这边一行要放
+      名称 + 位置两个框，所以压到 26/24）。
+    -->
+    <Style x:Key="DeviceCellTextBox" TargetType="TextBox">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
+      <Setter Property="ToolTip" Value="点击直接编辑，改完点「保存修改」生效" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Root"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="6">
+              <ScrollViewer x:Name="PART_ContentHost"
+                            Margin="{TemplateBinding Padding}"
+                            VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource Panel2Brush}" />
+                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource InputBrush}" />
+                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 设备名：断线标红（与只读时代一致），校验失败标红框。 -->
+    <Style x:Key="DeviceNameBox" TargetType="TextBox" BasedOn="{StaticResource DeviceCellTextBox}">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="14.5" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsConnected}" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Enabled}" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding HasNameError}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+          <Setter Property="ToolTip" Value="{Binding NameError}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 位置说明：副行，字号更小、颜色更淡。 -->
+    <Style x:Key="DeviceLocationBox" TargetType="TextBox" BasedOn="{StaticResource DeviceCellTextBox}">
+      <Setter Property="Height" Value="24" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+
+    <!-- 地址：等宽字体，IP 与端口分开两个框。 -->
+    <Style x:Key="DeviceAddressBox" TargetType="TextBox" BasedOn="{StaticResource DeviceCellTextBox}">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="FontSize" Value="13.5" />
+    </Style>
+
+    <Style x:Key="DeviceIpBox" TargetType="TextBox" BasedOn="{StaticResource DeviceAddressBox}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasIpError}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+          <Setter Property="ToolTip" Value="{Binding IpError}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="DevicePortBox" TargetType="TextBox" BasedOn="{StaticResource DeviceAddressBox}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasPortError}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+          <Setter Property="ToolTip" Value="{Binding PortError}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
@@ -33,6 +132,7 @@
               ClipToBounds="True">
         <Grid>
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
@@ -79,6 +179,7 @@
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="300" />
                   <ColumnDefinition Width="110" />
+                  <ColumnDefinition Width="64" />
                   <ColumnDefinition Width="88" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="1" Text="名称" FontSize="13" FontWeight="SemiBold"
@@ -90,13 +191,16 @@
                 <TextBlock Grid.Column="3" Text="状态" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
+                <TextBlock Grid.Column="4" Text="顺序" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TheadFgBrush}"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" />
               </Grid>
             </Border>
 
             <ItemsControl Grid.Row="1" ItemsSource="{Binding Devices}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:DeviceRowViewModel}">
-                  <Border Height="52" BorderBrush="{DynamicResource SeplineBrush}"
+                  <Border Height="58" BorderBrush="{DynamicResource SeplineBrush}"
                           BorderThickness="0,0,0,1">
                     <Border.Style>
                       <Style TargetType="Border">
@@ -121,6 +225,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="300" />
                         <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="88" />
                       </Grid.ColumnDefinitions>
 
@@ -141,33 +246,38 @@
                         </Ellipse.Style>
                       </Ellipse>
 
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
-                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold">
-                          <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                              <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
-                              <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                  <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Enabled}" Value="False">
-                                  <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                </DataTrigger>
-                              </Style.Triggers>
-                            </Style>
-                          </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock Text="{Binding Location}" FontSize="13"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      <!-- 名称 + 位置：两行输入框，点哪改哪 -->
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,10,0">
+                        <TextBox Style="{StaticResource DeviceNameBox}"
+                                 Text="{Binding NameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding NameAutomationName}"
+                                 MaxLength="20" />
+                        <TextBox Style="{StaticResource DeviceLocationBox}"
+                                 Text="{Binding LocationInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding LocationAutomationName}"
+                                 MaxLength="20" Margin="0,2,0,0" />
                       </StackPanel>
 
-                      <TextBlock Grid.Column="2" Text="{Binding AddressText}" FontSize="13.5"
-                                 FontFamily="{DynamicResource Fn.MonoFont}"
-                                 Foreground="{DynamicResource MutedBrush}"
-                                 VerticalAlignment="Center" Margin="14,0,0,0" />
+                      <!-- 地址：IP + 端口（端口固定 62 宽，等宽字体） -->
+                      <Grid Grid.Column="2" VerticalAlignment="Center" Margin="14,0,14,0">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="62" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Style="{StaticResource DeviceIpBox}"
+                                 Text="{Binding IpInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding IpAutomationName}" />
+                        <TextBlock Grid.Column="1" Text=":" FontSize="13.5"
+                                   FontFamily="{DynamicResource Fn.MonoFont}"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="1,0" />
+                        <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
+                                 Text="{Binding PortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding PortAutomationName}" />
+                      </Grid>
 
-                      <!-- 状态胶囊统一走 ChipPresenter：圆点与文字同中线，语义色跟随换肤
-                           （原手写 Border + 内嵌 Style 的写法已淘汰） -->
+                      <!-- 状态胶囊统一走 ChipPresenter：圆点与文字同中线，语义色跟随换肤 -->
                       <ctrl:ChipPresenter Grid.Column="3"
                                           Text="{Binding StatusText}"
                                           Tone="{Binding StatusTone}"
@@ -178,7 +288,26 @@
                                           HorizontalAlignment="Left"
                                           VerticalAlignment="Center" />
 
-                      <Button Grid.Column="4" Content="详情" Style="{StaticResource AppSmallButton}"
+                      <!-- 顺序：↑↓ 只改界面顺序，点保存才写入配置 -->
+                      <StackPanel Grid.Column="4" Orientation="Horizontal"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Content="↑" Style="{StaticResource AppSmallButton}"
+                                Width="26" Height="24" Padding="0" FontSize="12"
+                                IsEnabled="{Binding CanMoveUp}"
+                                AutomationProperties.Name="{Binding MoveUpAutomationName}"
+                                Command="{Binding DataContext.MoveUpCommand,
+                                          RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" />
+                        <Button Content="↓" Style="{StaticResource AppSmallButton}"
+                                Width="26" Height="24" Padding="0" FontSize="12" Margin="4,0,0,0"
+                                IsEnabled="{Binding CanMoveDown}"
+                                AutomationProperties.Name="{Binding MoveDownAutomationName}"
+                                Command="{Binding DataContext.MoveDownCommand,
+                                          RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+
+                      <Button Grid.Column="5" Content="详情" Style="{StaticResource AppSmallButton}"
                               Height="28" Padding="10,0" FontSize="12.5"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Margin="0,0,14,0"
@@ -192,6 +321,47 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </Grid>
+
+          <!-- 底部状态条：默认说明 / 未保存提示 / 校验错误 / 已保存 + 保存按钮 -->
+          <Border Grid.Row="2" Background="{DynamicResource Panel2Brush}"
+                  BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
+                  Padding="16,9">
+            <Grid>
+              <TextBlock Text="{Binding StatusText}" FontSize="13"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                         Margin="0,0,16,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Warn">
+                        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Ok">
+                        <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding StatusTone}" Value="Ng">
+                        <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="还原" Style="{StaticResource AppGhostButton}"
+                        Height="30" Padding="13,0" FontSize="12.5"
+                        IsEnabled="{Binding HasUnsavedChanges}"
+                        Command="{Binding RevertCommand}"
+                        AutomationProperties.Name="还原设备修改" />
+                <Button Content="保存修改" Style="{StaticResource AppPrimaryButton}"
+                        Height="30" Padding="15,0" FontSize="12.5" Margin="8,0,0,0"
+                        IsEnabled="{Binding HasUnsavedChanges}"
+                        Command="{Binding SaveCommand}"
+                        AutomationProperties.Name="保存设备修改" />
+              </StackPanel>
+            </Grid>
+          </Border>
         </Grid>
       </Border>
 

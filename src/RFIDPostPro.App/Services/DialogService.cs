@@ -196,28 +196,27 @@ namespace RFIDPostPro.App.Services
         }
 
         /// <summary>
-        /// 账号中心弹窗（已登录时点顶栏人物按钮）。
-        /// 返回 true = 用户点了"退出登录"（调用方要清空当前登录态）。
+        /// 修改密码弹窗（顶栏账号菜单 → 修改密码）。
+        /// 返回 true = 本次打开期间改密成功过。
         /// </summary>
-        public static bool ShowAccount(Infrastructure.Security.UserAccountStore store,
-                                       Domain.Entities.UserAccount user)
+        public static bool? ShowChangePassword(Infrastructure.Security.UserAccountStore store,
+                                               Domain.Entities.UserAccount user)
         {
             if (store == null || user == null) return false;
 
-            AccountViewModel vm = new AccountViewModel(store, user);
-            AccountDialog dialog = new AccountDialog();
+            ChangePasswordViewModel vm = new ChangePasswordViewModel(store, user);
+            ChangePasswordDialog dialog = new ChangePasswordDialog();
             dialog.DataContext = vm;
 
             Window owner = GetOwner();
             if (owner != null) dialog.Owner = owner;
 
-            dialog.ShowDialog();
-            return vm.LoggedOut;
+            return dialog.ShowDialog();
         }
 
         /// <summary>
-        /// 用户管理弹窗（仅 dev 可进；入口在账号中心）。
-        /// <paramref name="ownerDialog"/> 为账号中心本身，保证弹窗叠在它上面而不是主窗。
+        /// 用户管理弹窗（仅 dev 可进；入口在顶栏账号下拉菜单）。
+        /// <paramref name="ownerDialog"/> 为调用方指定的宿主窗，保证弹窗叠在它上面而不是主窗。
         /// </summary>
         public static bool? ShowUserManager(Infrastructure.Security.UserAccountStore store,
                                             Window ownerDialog = null)

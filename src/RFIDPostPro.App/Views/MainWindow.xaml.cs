@@ -62,6 +62,32 @@ namespace RFIDPostPro.App.Views
             }
         }
 
+        // ================= 账号菜单（人物按钮下拉） =================
+
+        /// <summary>
+        /// 人物按钮：未登录直接开登录框；已登录展开账号菜单
+        /// （修改密码 / 用户管理 / 切换账号 / 退出登录）。
+        /// </summary>
+        private void OnAccountClick(object sender, RoutedEventArgs e)
+        {
+            ViewModels.MainViewModel vm = DataContext as ViewModels.MainViewModel;
+            if (vm == null) return;
+
+            if (!vm.IsLoggedIn)
+            {
+                if (vm.LoginCommand.CanExecute(null)) vm.LoginCommand.Execute(null);
+                return;
+            }
+
+            AccountPopup.IsOpen = !AccountPopup.IsOpen;
+        }
+
+        /// <summary>菜单项执行完命令后收起账号菜单（Popup 自己不会因为点击内容而关闭）。</summary>
+        private void OnAccountMenuActionClick(object sender, RoutedEventArgs e)
+        {
+            AccountPopup.IsOpen = false;
+        }
+
         // ================= 设置菜单（齿轮下拉） =================
 
         /// <summary>齿轮：切换设置菜单的展开状态。</summary>

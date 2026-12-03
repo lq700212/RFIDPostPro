@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Net;
 using System.Windows.Input;
-using System.Windows.Media;
 using RFIDPostPro.App.Services;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
@@ -12,19 +13,24 @@ namespace RFIDPostPro.App.ViewModels
     /// 设备与通讯页 VM（设计稿 page=devices）。
     ///
     /// <para>
-    /// 【设计稿的减法】Docs/07 §三之二：设备表从 7 列砍到 5 列
-    /// （状态点 / 名称 / 地址 / 状态 / 详情），天线配置全部移进"设备详情"弹窗。
-    /// 理由：天线 8 格挤在列表里既看不清也点不准，而且列表是"看"的、详情是"配"的，
-    /// 混在一起两边都做不好。
+    /// 【内联编辑】名称 / 位置 / IP / 端口直接在表格里改，不再为"改个 IP"开一次弹窗。
+    /// 只有"添加设备"仍走弹窗（新设备要初始化天线掩码，且带连接测试）。
     /// </para>
     ///
     /// <para>
-    /// 【断线行整行淡红】Docs/07 §三之二「保留的」第 1 条：
-    /// 不标红操作员会以为在正常采集。这是"删了会做错"的元素。
+    /// 【显式保存】输入框只改草稿，点「保存修改」才写配置并落盘；「还原」丢弃本次修改。
+    /// 与工位映射页同一口径：现场工程师改完一组再一起生效，避免半截配置被轮询器读到。
+    /// </para>
+    ///
+    /// <para>
+    /// 【上下排序】每行 ↑↓ 调整设备顺序，顺序随保存写入配置。
+    /// 工位映射页按设备顺序分组，所以顺序也是业务可见的（装配段在前、包装段在后）。
     /// </para>
     /// </summary>
     public class DevicesViewModel : ViewModelBase
     {
+        private const string DefaultStatusText = "点击名称 / 位置 / 地址直接编辑，改完点「保存修改」生效";
+
         private readonly AppHost _host;
         private readonly MainViewModel _main;
 
@@ -32,6 +38,10 @@ namespace RFIDPostPro.App.ViewModels
 
         private string _headerSubText;
         private DeviceRowViewModel _selectedDevice;
+        private string _statusText = DefaultStatusText;
+        private string _statusTone = "Plain";
+        private bool _hasUnsavedChanges;
+        private bool _orderDirty;
 
         // ---- 通讯参数（折叠区，只读展示，改值在设置页） ----
         public string ConnectTimeoutText { get; private set; }
@@ -46,6 +56,10 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand AddDeviceCommand { get; private set; }
         public ICommand ReconnectAllCommand { get; private set; }
         public ICommand ShowDetailCommand { get; private set; }
+        public ICommand SaveCommand { get; private set; }
+        public ICommand RevertCommand { get; private set; }
+        public ICommand MoveUpCommand { get; private set; }
+        public ICommand MoveDownCommand { get; private set; }
 
         public DevicesViewModel(AppHost host, MainViewModel main)
         {
@@ -57,6 +71,10 @@ namespace RFIDPostPro.App.ViewModels
             AddDeviceCommand = new RelayCommand(AddDevice);
             ReconnectAllCommand = new RelayCommand(ReconnectAll);
             ShowDetailCommand = new RelayCommand(p => ShowDetail(p as DeviceRowViewModel));
+            SaveCommand = new RelayCommand(Save);
+            RevertCommand = new RelayCommand(Revert);
+            MoveUpCommand = new RelayCommand(p => Move(p as DeviceRowViewModel, -1));
+            MoveDownCommand = new RelayCommand(p => Move(p as DeviceRowViewModel, 1));
 
             host.ReaderStateChanged += (s, e) => UiInvoke(RefreshConnectionStates);
 
@@ -94,6 +112,27 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _selectedDevice, value); }
         }
 
+        /// <summary>是否有未保存的修改（含排序变化）。</summary>
+        public bool HasUnsavedChanges
+        {
+            get { return _hasUnsavedChanges; }
+            private set { Set(ref _hasUnsavedChanges, value); }
+        }
+
+        /// <summary>表格底部状态提示（默认说明 / 有未保存修改 / 校验错误 / 已保存）。</summary>
+        public string StatusText
+        {
+            get { return _statusText; }
+            private set { Set(ref _statusText, value); }
+        }
+
+        /// <summary>状态提示语义色：Plain / Warn / Ok / Ng（XAML 用 DataTrigger 分支）。</summary>
+        public string StatusTone
+        {
+            get { return _statusTone; }
+            private set { Set(ref _statusTone, value); }
+        }
+
         /// <summary>从宿主配置重载设备列表（配置变更后调）。</summary>
         public void Reload()
         {
@@ -105,12 +144,12 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     ReaderConfig cfg = _host.Settings.Reader.Devices[i];
                     if (cfg == null) continue;
-                    Devices.Add(new DeviceRowViewModel(cfg, _host));
+                    Devices.Add(new DeviceRowViewModel(cfg, _host, this));
                 }
             }
 
             // 通讯参数回显（只读，改值去设置页）
-            if (_host.Settings != null)
+            if (_host.Settings != null && _host.Settings.Reader != null)
             {
                 ConnectTimeoutText = _host.Settings.Reader.ConnectTimeoutMs + " ms";
                 ReadTimeoutText = _host.Settings.Reader.ReadTimeoutMs + " ms";
@@ -127,8 +166,41 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             RefreshConnectionStates();
+            RefreshMoveState();
+
+            _orderDirty = false;
+            HasUnsavedChanges = false;
+
             Raise(nameof(IsEmpty));
             Raise(nameof(HasReaders));
+        }
+
+        /// <summary>某行输入变化：重算脏标记并更新状态提示。</summary>
+        internal void OnRowEdited()
+        {
+            bool dirty = _orderDirty;
+            if (!dirty)
+            {
+                for (int i = 0; i < Devices.Count; i++)
+                {
+                    if (Devices[i].IsDirty) { dirty = true; break; }
+                }
+            }
+
+            if (dirty == _hasUnsavedChanges)
+            {
+                if (dirty) SetStatus("有未保存的修改", "Warn");
+                return;
+            }
+
+            HasUnsavedChanges = dirty;
+            SetStatus(dirty ? "有未保存的修改" : DefaultStatusText, dirty ? "Warn" : "Plain");
+        }
+
+        private void SetStatus(string text, string tone)
+        {
+            StatusText = text;
+            StatusTone = tone;
         }
 
         private void RefreshConnectionStates()
@@ -145,8 +217,104 @@ namespace RFIDPostPro.App.ViewModels
             HeaderSubText = Devices.Count + " 台 · " + online + " 在线";
         }
 
+        private void RefreshMoveState()
+        {
+            for (int i = 0; i < Devices.Count; i++)
+                Devices[i].SetMoveState(i > 0, i < Devices.Count - 1);
+        }
+
+        /// <summary>上移 / 下移一行（只动界面顺序，点保存才写配置）。</summary>
+        private void Move(DeviceRowViewModel row, int offset)
+        {
+            if (row == null) return;
+
+            int index = Devices.IndexOf(row);
+            int target = index + offset;
+            if (index < 0 || target < 0 || target >= Devices.Count) return;
+
+            Devices.Move(index, target);
+            _orderDirty = true;
+            RefreshMoveState();
+            OnRowEdited();
+        }
+
+        /// <summary>
+        /// 保存：先整表校验，全部通过才写配置并落盘。
+        /// 地址/端口没变时只落盘不重建连接（改个名称不该让 6 台设备全部重连）。
+        /// </summary>
+        private void Save()
+        {
+            if (_host.Settings == null || _host.Settings.Reader == null) return;
+
+            // 保存设备后会重建工位映射页（设备名/顺序变了），
+            // 工位页若有草稿会被一起丢弃，必须先让用户处理。
+            if (_main != null && _main.Stations != null && _main.Stations.HasUnsavedChanges)
+            {
+                SetStatus("工位映射页有未保存的修改，请先保存或还原后再保存设备配置", "Ng");
+                return;
+            }
+
+            for (int i = 0; i < Devices.Count; i++)
+            {
+                string error = Devices[i].Validate();
+                if (!string.IsNullOrEmpty(error))
+                {
+                    SetStatus("第 " + (i + 1) + " 行「" + Devices[i].DisplayName + "」：" + error, "Ng");
+                    return;
+                }
+            }
+
+            bool needReconnect = false;
+            for (int i = 0; i < Devices.Count; i++)
+            {
+                if (Devices[i].ConnectionChanged) { needReconnect = true; break; }
+            }
+
+            for (int i = 0; i < Devices.Count; i++)
+                Devices[i].ApplyToConfig();
+
+            // 界面顺序即配置顺序（工位映射页按这个顺序分组）
+            List<ReaderConfig> ordered = new List<ReaderConfig>(Devices.Count);
+            for (int i = 0; i < Devices.Count; i++)
+                ordered.Add(Devices[i].Config);
+
+            _host.Settings.Reader.Devices.Clear();
+            _host.Settings.Reader.Devices.AddRange(ordered);
+
+            if (needReconnect)
+                _host.SaveAndApply();
+            else
+                _host.SaveConfigOnly();
+
+            Reload();
+
+            if (_main != null && _main.Stations != null)
+                _main.Stations.Reload();
+
+            SetStatus("已保存，配置已生效", "Ok");
+            if (_main != null && _main.Logs != null)
+                _main.Logs.AppendNotice("设备配置已保存（" + Devices.Count + " 台）");
+        }
+
+        /// <summary>还原：丢弃本次所有草稿（含排序），重新按配置生成列表。</summary>
+        private void Revert()
+        {
+            Reload();
+            SetStatus(DefaultStatusText, "Plain");
+        }
+
         private void AddDevice()
         {
+            if (_main != null && _main.Stations != null && _main.Stations.HasUnsavedChanges)
+            {
+                DialogService.ShowMessage("添加设备", "工位映射页有未保存的修改，请先保存或还原后再添加设备。");
+                return;
+            }
+
+            if (HasUnsavedChanges &&
+                DialogService.ShowConfirmClear("添加设备", "当前有未保存的修改，继续添加会放弃这些修改。是否继续？") != true)
+                return;
+
             ReaderConfig cfg = Infrastructure.Storage.DefaultSettingsFactory.CreateNewReader(_host.Settings.Reader.Devices);
 
             DeviceEditorViewModel editor = new DeviceEditorViewModel(cfg, true, _host);
@@ -160,11 +328,18 @@ namespace RFIDPostPro.App.ViewModels
             Reload();
             _main.Devices.Reload();
             _main.Stations.Reload();
+            SetStatus("已添加设备：" + cfg.Name, "Ok");
         }
 
         private void ShowDetail(DeviceRowViewModel row)
         {
             if (row == null) return;
+
+            if (HasUnsavedChanges)
+            {
+                DialogService.ShowMessage("设备详情", "请先保存或还原当前修改，再打开设备详情。");
+                return;
+            }
 
             DeviceDetailViewModel detail = new DeviceDetailViewModel(row.Config, _host);
             bool? ok = DialogService.ShowDeviceDetail(detail);
@@ -183,50 +358,164 @@ namespace RFIDPostPro.App.ViewModels
         }
     }
 
-    /// <summary>设备列表的一行。</summary>
+    /// <summary>设备列表的一行（草稿态）。</summary>
     public class DeviceRowViewModel : ViewModelBase
     {
+        private readonly ReaderConfig _config;
         private readonly AppHost _host;
+        private readonly DevicesViewModel _owner;
+
+        private string _nameInput;
+        private string _locationInput;
+        private string _ipInput;
+        private string _portInput;
+
+        private string _nameError;
+        private string _ipError;
+        private string _portError;
+
         private bool _isConnected;
         private string _statusText = "未连接";
+        private bool _canMoveUp;
+        private bool _canMoveDown;
 
-        public DeviceRowViewModel(ReaderConfig config, AppHost host)
+        public DeviceRowViewModel(ReaderConfig config, AppHost host, DevicesViewModel owner)
         {
-            Config = config;
+            _config = config;
             _host = host;
+            _owner = owner;
+
+            _nameInput = config.Name ?? "";
+            _locationInput = config.Location ?? "";
+            _ipInput = config.Ip ?? "";
+            _portInput = config.Port.ToString();
+
             RefreshConnection();
         }
 
-        public ReaderConfig Config { get; private set; }
+        public ReaderConfig Config { get { return _config; } }
 
-        public string Id { get { return Config.Id; } }
+        public string Id { get { return _config.Id; } }
 
-        public string Name { get { return Config.Name; } }
+        /// <summary>显示名（草稿优先，空则回落内部 Id）。</summary>
+        public string DisplayName
+        {
+            get
+            {
+                string name = (_nameInput ?? "").Trim();
+                return name.Length == 0 ? Id : name;
+            }
+        }
 
-        public string Location { get { return Config.Location; } }
+        public string NameInput
+        {
+            get { return _nameInput; }
+            set
+            {
+                if (!Set(ref _nameInput, value)) return;
+                ClearNameError();
+                RaiseAll(nameof(DisplayName), nameof(DetailAutomationName),
+                         nameof(MoveUpAutomationName), nameof(MoveDownAutomationName),
+                         nameof(NameAutomationName), nameof(LocationAutomationName),
+                         nameof(IpAutomationName), nameof(PortAutomationName));
+                NotifyEdited();
+            }
+        }
 
-        public string AddressText { get { return Config.AddressText; } }
+        public string LocationInput
+        {
+            get { return _locationInput; }
+            set
+            {
+                if (!Set(ref _locationInput, value)) return;
+                ClearNameError();
+                NotifyEdited();
+            }
+        }
+
+        public string IpInput
+        {
+            get { return _ipInput; }
+            set
+            {
+                if (!Set(ref _ipInput, value)) return;
+                ClearIpError();
+                NotifyEdited();
+            }
+        }
+
+        public string PortInput
+        {
+            get { return _portInput; }
+            set
+            {
+                if (!Set(ref _portInput, value)) return;
+                ClearPortError();
+                NotifyEdited();
+            }
+        }
+
+        public string NameError { get { return _nameError; } }
+        public bool HasNameError { get { return !string.IsNullOrEmpty(_nameError); } }
+        public string IpError { get { return _ipError; } }
+        public bool HasIpError { get { return !string.IsNullOrEmpty(_ipError); } }
+        public string PortError { get { return _portError; } }
+        public bool HasPortError { get { return !string.IsNullOrEmpty(_portError); } }
+
+        /// <summary>草稿是否与已保存配置不同。</summary>
+        public bool IsDirty
+        {
+            get
+            {
+                if (!Same(_nameInput, _config.Name)) return true;
+                if (!Same(_locationInput, _config.Location)) return true;
+                if (!Same(_ipInput, _config.Ip)) return true;
+                return !string.Equals((_portInput ?? "").Trim(),
+                                      _config.Port.ToString(), StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>地址或端口变了（保存时需要重建连接）。</summary>
+        public bool ConnectionChanged
+        {
+            get
+            {
+                if (!Same(_ipInput, _config.Ip)) return true;
+
+                int port;
+                return !int.TryParse((_portInput ?? "").Trim(), out port) || port != _config.Port;
+            }
+        }
 
         /// <summary>
         /// "详情"按钮的无障碍名称（带设备名，保证每行唯一）。
         /// <para>
-        /// 【为什么需要】目检时发现 6 行的按钮都叫"详情"，无障碍树里是 6 个同名节点，
+        /// 【为什么需要】6 行的按钮都叫"详情"，无障碍树里是 6 个同名节点，
         /// 屏幕阅读器用户和自动化工具都无法区分要点哪一行。
-        /// 给每行拼上设备名后变成"详情：设备一"，既唯一又更好读。
         /// </para>
         /// </summary>
-        public string DetailAutomationName
-        {
-            get { return "详情：" + (string.IsNullOrWhiteSpace(Name) ? Id : Name); }
-        }
+        public string DetailAutomationName { get { return "详情：" + DisplayName; } }
+
+        public string MoveUpAutomationName { get { return "上移：" + DisplayName; } }
+
+        public string MoveDownAutomationName { get { return "下移：" + DisplayName; } }
+
+        /// <summary>行内输入框的无障碍名（带设备名，保证每行唯一）。</summary>
+        public string NameAutomationName { get { return DisplayName + " 名称"; } }
+
+        public string LocationAutomationName { get { return DisplayName + " 位置"; } }
+
+        public string IpAutomationName { get { return DisplayName + " IP 地址"; } }
+
+        public string PortAutomationName { get { return DisplayName + " 端口"; } }
 
         /// <summary>是否启用（停用的设备显示"已停用"）。</summary>
-        public bool Enabled { get { return Config.Enabled; } }
+        public bool Enabled { get { return _config.Enabled; } }
 
         public bool IsConnected
         {
             get { return _isConnected; }
-            private set { if (Set(ref _isConnected, value)) RaiseAll(nameof(StatusText), nameof(StatusTone), nameof(RowBackground), nameof(NameBrush)); }
+            private set { if (Set(ref _isConnected, value)) RaiseAll(nameof(StatusText), nameof(StatusTone)); }
         }
 
         public string StatusText
@@ -245,24 +534,70 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
-        /// <summary>断线行整行淡红（Docs/07「保留的」第 1 条）。</summary>
-        public Brush RowBackground
+        /// <summary>断线行整行淡红（Docs/07「保留的」第 1 条）由 XAML DataTrigger 绑定 IsConnected 实现，
+        /// 不要在 VM 里返回画刷快照（换肤不会跟着变）。</summary>
+        public bool CanMoveUp
         {
-            get
-            {
-                if (!Config.Enabled) return null;
-                return _isConnected ? null : ThemeService.GetBrush("NgDimBrush");
-            }
+            get { return _canMoveUp; }
         }
 
-        /// <summary>断线设备名标红。</summary>
-        public Brush NameBrush
+        public bool CanMoveDown
         {
-            get
+            get { return _canMoveDown; }
+        }
+
+        internal void SetMoveState(bool canUp, bool canDown)
+        {
+            if (_canMoveUp != canUp) { _canMoveUp = canUp; Raise(nameof(CanMoveUp)); }
+            if (_canMoveDown != canDown) { _canMoveDown = canDown; Raise(nameof(CanMoveDown)); }
+        }
+
+        /// <summary>
+        /// 整表校验本行；返回 null = 通过，否则返回给状态条显示的错误文案。
+        /// 校验失败同时把错误挂到对应输入框（红框 + ToolTip）。
+        /// </summary>
+        public string Validate()
+        {
+            SetNameError(null);
+            SetIpError(null);
+            SetPortError(null);
+
+            string name = (_nameInput ?? "").Trim();
+            if (name.Length == 0) { SetNameError("名称不能为空"); return _nameError; }
+            if (name.Length > 20) { SetNameError("名称最多 20 个字符"); return _nameError; }
+
+            string location = (_locationInput ?? "").Trim();
+            if (location.Length > 20) { SetNameError("位置说明最多 20 个字符"); return _nameError; }
+
+            string ip = (_ipInput ?? "").Trim();
+            IPAddress address;
+            if (!IPAddress.TryParse(ip, out address))
             {
-                if (!Config.Enabled) return ThemeService.GetBrush("MutedBrush");
-                return _isConnected ? ThemeService.GetBrush("FgBrush") : ThemeService.GetBrush("NgBrush");
+                SetIpError("IP 地址格式不正确");
+                return _ipError;
             }
+
+            int port;
+            if (!int.TryParse((_portInput ?? "").Trim(), out port) || port < 1 || port > 65535)
+            {
+                SetPortError("端口必须是 1~65535");
+                return _portError;
+            }
+
+            return null;
+        }
+
+        /// <summary>把草稿写回配置对象（调用前必须先 Validate 通过）。</summary>
+        public void ApplyToConfig()
+        {
+            _config.Name = (_nameInput ?? "").Trim();
+            _config.Location = (_locationInput ?? "").Trim();
+            _config.Ip = (_ipInput ?? "").Trim();
+
+            int port;
+            _config.Port = int.TryParse((_portInput ?? "").Trim(), out port) && port >= 1 && port <= 65535
+                ? port
+                : 4001;
         }
 
         public void RefreshConnection()
@@ -286,6 +621,43 @@ namespace RFIDPostPro.App.ViewModels
                 int fails = _host.Monitor == null ? 0 : _host.Monitor.GetFailCount(Config.Id);
                 StatusText = fails > 0 ? "断线重连中" : "未连接";
             }
+        }
+
+        private void NotifyEdited()
+        {
+            Raise(nameof(IsDirty));
+            if (_owner != null) _owner.OnRowEdited();
+        }
+
+        private void ClearNameError() { if (_nameError != null) SetNameError(null); }
+        private void ClearIpError() { if (_ipError != null) SetIpError(null); }
+        private void ClearPortError() { if (_portError != null) SetPortError(null); }
+
+        private void SetNameError(string value)
+        {
+            if (string.Equals(_nameError, value, StringComparison.Ordinal)) return;
+            _nameError = value;
+            RaiseAll(nameof(NameError), nameof(HasNameError));
+        }
+
+        private void SetIpError(string value)
+        {
+            if (string.Equals(_ipError, value, StringComparison.Ordinal)) return;
+            _ipError = value;
+            RaiseAll(nameof(IpError), nameof(HasIpError));
+        }
+
+        private void SetPortError(string value)
+        {
+            if (string.Equals(_portError, value, StringComparison.Ordinal)) return;
+            _portError = value;
+            RaiseAll(nameof(PortError), nameof(HasPortError));
+        }
+
+        private static bool Same(string input, string configValue)
+        {
+            return string.Equals((input ?? "").Trim(), (configValue ?? "").Trim(),
+                                 StringComparison.Ordinal);
         }
     }
 }

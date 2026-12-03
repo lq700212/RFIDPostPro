@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.8";
+        private string _footVersionText = "v0.0.10";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -75,7 +75,10 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
         public ICommand OpenAboutCommand { get; private set; }
-        public ICommand AccountCommand { get; private set; }
+        public ICommand LoginCommand { get; private set; }
+        public ICommand ChangePasswordCommand { get; private set; }
+        public ICommand OpenUserManagerCommand { get; private set; }
+        public ICommand LogoutCommand { get; private set; }
 
         public MainViewModel(AppHost host)
         {
@@ -114,7 +117,10 @@ namespace RFIDPostPro.App.ViewModels
                 DialogService.ShowLogsData(Settings);
             });
             OpenAboutCommand = new RelayCommand(() => DialogService.ShowAbout(this));
-            AccountCommand = new RelayCommand(OpenAccount);
+            LoginCommand = new RelayCommand(Login);
+            ChangePasswordCommand = new RelayCommand(OpenChangePassword);
+            OpenUserManagerCommand = new RelayCommand(OpenUserManager);
+            LogoutCommand = new RelayCommand(Logout);
 
             // 标题取配置里的公司名/产线名（按客户交付只改配置）
             if (host.Settings != null && host.Settings.Ui != null)
@@ -313,10 +319,13 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
-        /// 顶栏人物按钮：未登录 → 登录框；已登录 → 账号中心。
-        /// 账号中心里点"退出登录"会带回 LoggedOut，这里负责清登录态并写一条日志。
+        /// 登录 / 切换账号：打开登录框，成功后才替换当前账号。
+        /// <para>
+        /// 【为什么切换账号不先登出】登录框可以取消；先登出会让"点错了"直接丢登录态。
+        /// 这里等新账号验证通过才切换，取消时原账号保持不变。
+        /// </para>
         /// </summary>
-        private void OpenAccount()
+        private void Login()
         {
             if (_host.Accounts == null)
             {
@@ -324,21 +333,40 @@ namespace RFIDPostPro.App.ViewModels
                 return;
             }
 
-            if (_currentUser == null)
-            {
-                UserAccount user;
-                bool? ok = DialogService.ShowLogin(_host.Accounts, out user);
-                if (ok != true || user == null) return;
+            UserAccount user;
+            bool? ok = DialogService.ShowLogin(_host.Accounts, out user);
+            if (ok != true || user == null) return;
 
-                SetCurrentUser(user);
+            string previous = AccountNameText;
+
+            SetCurrentUser(user);
+
+            if (string.IsNullOrEmpty(previous))
                 Logs?.AppendNotice("已登录：" + AccountNameText + "（" + AccountRoleText + "）");
-                return;
-            }
+            else
+                Logs?.AppendNotice("已切换账号：" + previous + " → " + AccountNameText + "（" + AccountRoleText + "）");
+        }
+
+        /// <summary>修改当前账号密码（顶栏账号菜单 → 修改密码）。</summary>
+        private void OpenChangePassword()
+        {
+            if (_host.Accounts == null || _currentUser == null) return;
+            DialogService.ShowChangePassword(_host.Accounts, _currentUser);
+        }
+
+        /// <summary>用户管理（仅 dev；顶栏账号菜单里的入口）。</summary>
+        private void OpenUserManager()
+        {
+            if (_host.Accounts == null || !IsDeveloper) return;
+            DialogService.ShowUserManager(_host.Accounts);
+        }
+
+        /// <summary>退出登录：清登录态并写一条日志（顶栏账号菜单 → 退出登录）。</summary>
+        private void Logout()
+        {
+            if (_currentUser == null) return;
 
             string name = AccountNameText;
-            bool loggedOut = DialogService.ShowAccount(_host.Accounts, _currentUser);
-            if (!loggedOut) return;
-
             SetCurrentUser(null);
             Logs?.AppendNotice("已退出登录：" + name);
         }
@@ -390,7 +418,8 @@ namespace RFIDPostPro.App.ViewModels
                 }
                 catch
                 {
-                    return "v0.0.5";
+                    // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
+                    return "v0.0.10";
                 }
             }
         }
@@ -585,7 +614,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.8";
+                FootVersionText = "v0.0.10";
             }
         }
 

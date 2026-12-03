@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | Docs/02 写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，当前 **V2.6.1** / `6d8a58c`） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对） |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，当前 **V2.6.4**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对） |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -149,8 +149,15 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 给页面加了"仅 dev 可见"的入口后，截图工具截出来的还是旧页面 | `MainViewModel.SelectedPage` 里加了 `if (value == AppPage.Diagnostics && !IsDeveloper) return;` 拦截，UiShot harness 没登录 dev，跳转被静默吞掉，**截图不报错但内容是上一页** | 离屏截图 harness 必须真实登录：`host.Accounts.Verify("dev","dev123")` + `Reflect.Call(vm,"SetCurrentUser",acct)`。凡是"入口按权限隐藏"的页面，改完都要**重新截图核对图里是不是那一页** |
 | 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
 | 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画"满月"（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
-| 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；账号中心/用户管理的角色胶囊同一口径 |
-| 权限不同、区块多少不同的弹窗底部总有一大块空白（如账号中心非 dev 看不到"用户管理"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`（账号中心 470 宽：管理员 490 高、dev 549 高），不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
+| 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；修改密码弹窗/用户管理的角色胶囊同一口径 |
+| 权限不同、区块多少不同的弹窗底部总有一大块空白（如用户管理非 dev 看不到"添加用户"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`，不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
+| 弹窗右上角 × 悬停是浅蓝、不是宿主配的红色 | 库 `TitleBar` 三钮只设了 `Background`，WPF 默认 Button 模板由系统主题画 hover chrome，红色被压在下面 | 通讯库 V2.6.4 起三钮自带最小 `ControlTemplate`（Border + ContentPresenter + TemplateBinding），**不要删这段模板**；自己写系统钮同理，必须给模板 |
+| 账号/登录按钮点击左右摇摆，观感像"抖动" | `KxIconButton.ClickMotion="Wobble"` 是"提醒/呼叫"语义（手机配对），常规入口用它会抢注意力 | 常规入口用 `ClickMotion="Nod"`（V2.6.4 新增，垂直轻点头）+ `MotionDuration="0.36"`；Wobble 只留给需要提醒的按钮 |
+| 设备页/工位页改了输入框，界面显示变了但配置没变、或改一半就被写进配置 | 行内编辑是**草稿模式**：`NameInput`/`IpInput`/`StationIdInput` 等只是 VM 草稿，`ApplyToConfig()` 只在点「保存修改」时调用；若在 `LostFocus` 里提交，失焦即生效，等于回到"改完立即写配置" | 输入框只绑草稿属性（`UpdateSourceTrigger=PropertyChanged`），**不要在 LostFocus/TextChanged 里写配置**；保存时先整表 `Validate()`，全通过再 `ApplyToConfig()` + `SaveConfigOnly`/`SaveAndApply` |
+| 设备页点保存后，工位映射页刚改的草稿全没了 | 设备保存会 `Stations.Reload()`（设备名/顺序变了必须重建分组），工位页未保存草稿被静默丢弃 | `DevicesViewModel.Save()` 开头检查 `_main.Stations.HasUnsavedChanges`，有草稿就拦下并在状态条提示"请先保存或还原工位映射" |
+| 改工位号后名称不跟着变，或把用户手改的名称覆盖掉 | 工位名称按工位号共享，但用户可能想给同一工位号起不同别名 | 行 VM 记 `_nameTouched`：名称框被手动改过就置 true；改工位号时只有 `!_nameTouched` 才自动带名（先查其他行草稿，再查 `Settings.Stations`）；`RevertStationName()` 要把标记复位 |
+| 账号按钮点了没反应 / 还是弹旧账号中心 | 账号中心已删除，拆成「修改密码」弹窗 + 顶栏账号下拉菜单；旧的 `AccountCommand`/`ShowAccount` 已不存在 | 入口矩阵：未登录点账号=直接弹登录框；已登录=展开 `AccountPopup`（修改密码 / 用户管理仅 dev / 切换账号 / 退出登录）。切换账号走 `LoginCommand`，取消保持原登录态；退出登录走 `LogoutCommand`，不二次确认 |
+| 弹窗菜单项点一下没关、要点两下 | `Popup` 的 `StaysOpen="False"` 只对外部点击生效，菜单项自身的 Click 不会自动收起 | 每个菜单项 `Click="OnAccountMenuActionClick"`（或 `OnSetMenuActionClick`），handler 里先 `popup.IsOpen = false` 再让 Command 执行 |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -200,7 +207,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.8**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.10**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：

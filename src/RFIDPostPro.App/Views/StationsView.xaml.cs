@@ -10,9 +10,14 @@ namespace RFIDPostPro.App.Views
     /// 工位映射页（逻辑见 <see cref="ViewModels.StationsViewModel"/>）。
     ///
     /// <para>
-    /// 【为什么事件写在 code-behind】单元格输入框需要"回车提交并跳到下一行、
+    /// 【为什么事件写在 code-behind】单元格输入框需要"回车跳到下一行、
     /// Esc 撤销、点一下全选"这类纯视图行为。做成附加行为或命令会引入一层
     /// 额外的交互对象，收益不抵复杂度；这里只做转发，校验与落盘全在 VM。
+    /// </para>
+    ///
+    /// <para>
+    /// 【失焦不提交】输入只改草稿，点页面右下角「保存修改」才写配置并落盘。
+    /// 现场工程师可以整段配完、核对一遍再一次性生效。
     /// </para>
     /// </summary>
     public partial class StationsView : UserControl
@@ -43,11 +48,6 @@ namespace RFIDPostPro.App.Views
             if (box != null && box.Name == "StationIdBox") box.SelectAll();
         }
 
-        private void MappingCell_LostFocus(object sender, RoutedEventArgs e)
-        {
-            Commit(sender as TextBox);
-        }
-
         private void MappingCell_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             TextBox box = sender as TextBox;
@@ -55,14 +55,14 @@ namespace RFIDPostPro.App.Views
 
             if (e.Key == Key.Enter)
             {
-                Commit(box);
-                e.Handled = true;
-
+                // 只跳行，不落盘：草稿由「保存修改」统一提交。
                 // 跳到下一行同一列，方便连续录入 48 个口。
                 box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Down));
+                e.Handled = true;
             }
             else if (e.Key == Key.Escape)
             {
+                // 放弃本单元格的草稿，恢复配置里的值（不影响其他单元格）。
                 MappingRowViewModel row = GetRow(box);
                 if (row != null)
                 {
@@ -80,15 +80,6 @@ namespace RFIDPostPro.App.Views
         private static MappingRowViewModel GetRow(TextBox box)
         {
             return box == null ? null : box.DataContext as MappingRowViewModel;
-        }
-
-        private static void Commit(TextBox box)
-        {
-            MappingRowViewModel row = GetRow(box);
-            if (row == null) return;
-
-            if (box.Name == "StationIdBox") row.CommitStationId();
-            else row.CommitStationName();
         }
     }
 }

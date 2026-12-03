@@ -132,10 +132,11 @@
             </Button>
           </StackPanel>
 
-          <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel x:Name="AccountArea" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
             <!--
-              账号按钮：未登录点开登录框，已登录点开账号中心（改密 / 用户管理 / 退出）。
-              图标用库 KxIconButton（24×24 人物几何 + Wobble 点击动效）。
+              账号按钮：未登录点开登录框；已登录展开账号菜单
+              （修改密码 / 用户管理（仅 dev）/ 切换账号 / 退出登录）。
+              图标用库 KxIconButton（24×24 人物几何 + Nod 轻点头动效）。
 
               权限分级配色（行业惯例，颜色越醒目权限越高）：
                 普通账号 = 中性灰（Muted，最低调）
@@ -150,8 +151,9 @@
             <ui:KxIconButton
                 Icon="M12,3 A4,4 0 1 0 12,11 A4,4 0 1 0 12,3 M4.5,21 C4.5,16.5 7.8,14.5 12,14.5 C16.2,14.5 19.5,16.5 19.5,21"
                 IconSize="16"
-                ClickMotion="Wobble"
-                Command="{Binding AccountCommand}"
+                ClickMotion="Nod"
+                MotionDuration="0.36"
+                Click="OnAccountClick"
                 ToolTip="{Binding AccountToolTip}"
                 AutomationProperties.Name="账号"
                 HoverForeground="{DynamicResource PrimaryBrush}"
@@ -193,6 +195,121 @@
                 </Style>
               </TextBlock.Style>
             </TextBlock>
+
+            <!--
+              账号下拉菜单：已登录时由人物按钮展开。
+              菜单只做入口集合，具体弹窗（改密 / 用户管理 / 登录）由各菜单项命令打开，
+              不再有一个"账号中心"聚合弹窗。
+            -->
+            <Popup x:Name="AccountPopup" PlacementTarget="{Binding ElementName=AccountArea}"
+                   Placement="Bottom" HorizontalOffset="-6" VerticalOffset="6"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+              <Border Width="212" Padding="6"
+                      Background="{DynamicResource PanelBrush}"
+                      BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                      CornerRadius="13"
+                      Effect="{DynamicResource Fx.DialogShadow}">
+                <StackPanel>
+                  <!-- 当前账号：一行姓名 + 一行角色，给菜单一个明确的归属 -->
+                  <StackPanel Margin="12,8,12,7">
+                    <TextBlock Text="{Binding AccountNameText}" FontSize="14" FontWeight="Bold"
+                               FontFamily="{DynamicResource Fn.MonoFont}"
+                               Foreground="{DynamicResource FgBrush}" />
+                    <TextBlock Text="{Binding AccountRoleText}" FontSize="11.5"
+                               Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                  </StackPanel>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,0,0,4" />
+
+                  <Button Style="{StaticResource SetMenuItem}" Padding="9,7"
+                          AutomationProperties.Name="修改密码"
+                          Command="{Binding ChangePasswordCommand}"
+                          Click="OnAccountMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}"
+                              Width="26" Height="26" CornerRadius="7">
+                        <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{DynamicResource PrimaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="修改密码" FontSize="13.5"
+                                 Foreground="{DynamicResource FgBrush}"
+                                 Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}" Padding="9,7"
+                          AutomationProperties.Name="用户管理"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}"
+                          Command="{Binding OpenUserManagerCommand}"
+                          Click="OnAccountMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}"
+                              Width="26" Height="26" CornerRadius="7">
+                        <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{DynamicResource PrimaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="用户管理" FontSize="13.5"
+                                 Foreground="{DynamicResource FgBrush}"
+                                 Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,4" />
+
+                  <Button Style="{StaticResource SetMenuItem}" Padding="9,7"
+                          AutomationProperties.Name="切换账号"
+                          Command="{Binding LoginCommand}"
+                          Click="OnAccountMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}"
+                              Width="26" Height="26" CornerRadius="7">
+                        <TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{DynamicResource PrimaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="切换账号" FontSize="13.5"
+                                 Foreground="{DynamicResource FgBrush}"
+                                 Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}" Padding="9,7"
+                          AutomationProperties.Name="退出登录"
+                          Command="{Binding LogoutCommand}"
+                          Click="OnAccountMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}"
+                              Width="26" Height="26" CornerRadius="7">
+                        <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{DynamicResource NgBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="退出登录" FontSize="13.5"
+                                 Foreground="{DynamicResource NgBrush}"
+                                 Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+                </StackPanel>
+              </Border>
+            </Popup>
 
 
             <!--
