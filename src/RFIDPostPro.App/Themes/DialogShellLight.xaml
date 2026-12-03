@@ -46,8 +46,13 @@
   <CornerRadius x:Key="Fn.ShellMenuRadius">8</CornerRadius>
   <CornerRadius x:Key="Fn.ShellCardRadius">12</CornerRadius>
 
-  <DropShadowEffect x:Key="Fx.WinShadow" BlurRadius="36" ShadowDepth="12"
-                    Direction="270" Color="#3C486E" Opacity="0.16" />
+  <!--
+    弹窗浮层投影（浅色）：与深色版同一约束——必须活在 ShadowMargin 的 14px 留白里。
+    Blur 36 / Depth 12 会把下半圈裁成硬边，看起来像卡片底下垫了一条灰带；
+    改成小偏移 + 中等模糊后四周都有过渡，底部只略重，才是"浮在页面上"的观感。
+  -->
+  <DropShadowEffect x:Key="Fx.WinShadow" BlurRadius="16" ShadowDepth="2"
+                    Direction="270" Color="#2D3855" Opacity="0.22" />
   <DropShadowEffect x:Key="Fx.ShellMenuShadow" BlurRadius="20" ShadowDepth="8"
                     Direction="270" Color="#3C486E" Opacity="0.18" />
 

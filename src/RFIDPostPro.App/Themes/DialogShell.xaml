@@ -55,7 +55,13 @@
   <CornerRadius x:Key="Fn.ShellMenuRadius">8</CornerRadius>
   <CornerRadius x:Key="Fn.ShellCardRadius">12</CornerRadius>
 
-  <DropShadowEffect x:Key="Fx.WinShadow" BlurRadius="44" ShadowDepth="14"
+  <!--
+    弹窗浮层投影（深色）：必须活在 ShadowMargin 的 14px 留白里。
+    【为什么不能加大】ChromeDialogWindow 的骨架根 Grid Margin=KxShellDefaults.ShadowMargin(14)，
+    投影只能画在这条留白内；Blur 超过 ~18 或 Depth 超过 ~4 时，下半圈阴影会被窗口矩形硬裁，
+    表现为"上边没影、下边一条黑边"。柔和浮起感靠小偏移 + 中等模糊，不靠大 Depth。
+  -->
+  <DropShadowEffect x:Key="Fx.WinShadow" BlurRadius="16" ShadowDepth="2"
                     Direction="270" Color="#000000" Opacity="0.55" />
   <DropShadowEffect x:Key="Fx.ShellMenuShadow" BlurRadius="20" ShadowDepth="8"
                     Direction="270" Color="#000000" Opacity="0.45" />

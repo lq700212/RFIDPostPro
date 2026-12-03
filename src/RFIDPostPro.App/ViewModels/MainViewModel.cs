@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.2";
+        private string _footVersionText = "v0.0.3";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -374,7 +374,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
                 catch
                 {
-                    return "v0.0.2";
+                    return "v0.0.3";
                 }
             }
         }
@@ -569,7 +569,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.2";
+                FootVersionText = "v0.0.3";
             }
         }
 

@@ -123,6 +123,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 同一按钮在无障碍树里重复 N 份 | N 个页面 View 同时挂在视觉树上 | 用 `ContentControl` + `DataTemplate`，只实例化当前页 |
 | 表格里每行按钮都叫"详情"，无法定位 | 按钮无障碍名相同 | 绑 `AutomationProperties.Name` 带上行标识（如"详情：设备一"） |
 | 弹窗内容区出现不必要的滚动条 | 窗口高度比内容矮 1px | 把窗口 `Height` 调大到内容刚好不滚 |
+| 弹窗阴影底部一条直边灰带、上边完全没影 | `Fx.WinShadow` 的 Blur/Depth 超出库给阴影留的画布（`KxShellDefaults.ShadowMargin` 默认 14px），模糊被窗口矩形硬裁 | 阴影参数必须活在 14px 内：`BlurRadius ≤16`、`ShadowDepth ≤3`（本项目 0.0.3 定为 16/2）。**不要靠加大 `ShadowMargin` 换"更柔的阴影"**——留白从内容区让出，实测调到 18px 时「关于软件」弹窗内容溢出、出竖向滚动条 |
 | 断线横幅压住 KPI 卡片上沿 | 横幅和 KPI 都在 `Grid.Row=0` 且用了负 Margin | 横幅占独立一行，KPI 顺移 |
 | 库的子类控件设了 `Foreground` 不生效、图标发黑 | 子类没重设 `DefaultStyleKeyProperty`，继承了父类的样式键，`Generic.xaml` 里给子类写的默认样式永远不应用 | 每个下沉子类静态构造里都要 `DefaultStyleKeyProperty.OverrideMetadata(typeof(子类), new FrameworkPropertyMetadata(typeof(子类)))` |
 | 点主题按钮"闪一下又变回去" | 宿主给按钮同时绑了 `Click`/`Command` 切主题，与控件内部在动画中途翻转 `IsDarkTheme` 互相覆盖 | `KxThemeSwitchButton` 只做 `IsDarkTheme="{Binding IsDarkTheme, Mode=TwoWay}"`，不要再绑任何切主题的命令 |

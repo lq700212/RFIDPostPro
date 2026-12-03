@@ -32,7 +32,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
                 catch
                 {
-                    return "v0.0.2";
+                    return "v0.0.3";
                 }
             }
         }

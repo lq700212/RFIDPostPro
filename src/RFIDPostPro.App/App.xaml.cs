@@ -84,8 +84,11 @@ namespace RFIDPostPro.App
             //     【血泪随迁】记的原案例）。开启后库给内容挂 RectangleGeometry
             //     圆角 Clip，半径=外弧−1px 边框内缘弧：角部既透空又不盖住 1px 边框，
             //     最大化自动归零、还原自动恢复。
-            //   · ShadowMargin 保持库默认 14：卡片与窗边留 14px，浮层投影
-            //     （Fx.WinShadow）落在留白里才完整；设 0 会让投影被窗矩形裁掉。
+            //   · ShadowMargin 保持库默认 14：卡片与窗边留 14px 给浮层投影
+            //     （Fx.WinShadow）。不能靠加大留白换"更柔的阴影"——留白由
+            //     窗口矩形内缩，加大会直接压缩弹窗内容区（实测 18px 时
+            //     关于软件弹出竖向滚动条）。14px 内的正确做法是让阴影
+            //     尾部收敛：Blur ≤16、Depth ≤3（键值见 DialogShell*.xaml）。
             KxShellDefaults.UseContentClip = true;
 
             // ④ 主题（配置里的 ui.theme）
