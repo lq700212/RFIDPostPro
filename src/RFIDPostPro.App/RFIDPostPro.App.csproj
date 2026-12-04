@@ -4,7 +4,7 @@
     RFIDPostPro.App WPF 宿主（Presentation 层）
 
     【为什么是 net472 而不是 .NET 8】<br/>
-    Docs/02 写的目标栈是 .NET 8 + WPF，但 ThirdParty/Kaleidoscope 主库是
+    早期需求文档（原 Docs/02，已并入总纲）写的目标栈是 .NET 8 + WPF，但 ThirdParty/Kaleidoscope 主库是
     net472 老式工程（TargetFrameworkVersion v4.7.2 + libs/ HintPath 引第三方 DLL）。
     net8 工程无法 ProjectReference 它（TFM 不兼容），改成"引 DLL"又会丢掉
     断点跨工程进库源码的能力，且库里的 System.Drawing / System.Data.SQLite /
@@ -14,8 +14,8 @@
     Kaleidoscope.UI 本身就有 net472 产物，ProjectReference 自动选定。
 
     【界面口径】方案 E「中控大屏」：主色 #A78BFA 紫罗兰 + #22D3EE 霓虹青、
-    深底 #08080F、图标窄栏 56px、圆角 12px。
-    设计稿：Docs/ui_design_mockups.html（?variant=e）。
+    深底 #08080F / 浅底 #F8F8FD，顶栏导航（v2 已删除左侧图标窄栏）、圆角 12px。
+    设计稿：Docs/ui_design_mockups_v2.html（完全离线，双击打开）。
     ========================================================================= -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -32,7 +32,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
     <Product>RFIDPostPro</Product>
-    <Version>0.0.11</Version>
+    <Version>0.0.12</Version>
     <Company>华际光电</Company>
     <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
     <OutputPath>..\..\00_ExeBuild\</OutputPath>
@@ -45,7 +45,7 @@
     <ProjectReference Include="..\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj" />
     <ProjectReference Include="..\RFIDPostPro.Business\RFIDPostPro.Business.csproj" />
     <!-- UI 控件库：圆角窗基类 / Kx 样式族 / 表单控件（方案 E 只取骨架能力，视觉自绘） -->
-    <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope.UI\Kaleidoscope.UI.csproj" />
+    <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -854,7 +854,7 @@ namespace RFIDPostPro.App.ViewModels
     /// 体检下拉框的一项（显示文本 + 背后完整的探测目标）。
     /// <para>
     /// 【为什么不直接用字符串】下拉项里要带出 IP / 端口 / 是否启用 / 已映射天线数，
-    /// 从 "设备一 · 10.63.11.254 : 4001" 这种文本里反解析既脆弱又难维护。
+    /// 从 "设备一 · 192.168.0.171 : 4001" 这种文本里反解析既脆弱又难维护。
     /// </para>
     /// </summary>
     public sealed class ProbeTargetOption

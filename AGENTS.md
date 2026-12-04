@@ -12,7 +12,8 @@
 程序跑在产线工控机上，负责从 6 台 RFID 读写器的 48 个天线口轮询标签、
 按天线映射到 9 个工位、把读取记录上报 MES、失败自动重发、并按天落盘。
 
-**唯一事实来源**：`Docs/` 下的 01~07 调研文档与 `Docs/ui_design_mockups.html` 设计稿。
+**唯一事实来源**：`Docs/00_项目总纲.md`（已合并原 01~07 七份分析文档）与 `Docs/ui_design_mockups_v2.html` 设计稿。
+代码注释里出现的 `Docs/0X` 是历史编号，对照见总纲附录。
 业务口径（帧结构、工位号、重发策略）与视觉口径（色板、布局）都以 Docs 为准，
 代码与 Docs 冲突时先看 Docs 是否已更新，不要凭印象改。
 
@@ -20,7 +21,7 @@
 
 | 项 | 取值 | 说明 |
 | --- | --- | --- |
-| 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | Docs/02 写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
+| 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
 | 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，当前 **V2.6.4**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对） |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
@@ -59,7 +60,7 @@ tools/make_icon.py               图标生成脚本
 ## 关键设计决策（改了要先想清楚）
 
 ### 1. 校验算法默认 `None`
-`Docs/04` 逆向在 1,255 帧上穷举了 10 类校验算法，最高命中率 7.6%，**没有确认出校验算法**。
+`Docs/00_项目总纲.md` §4.1（原 Docs/04）逆向在 1,255 帧上穷举了 10 类校验算法，最高命中率 7.6%，**没有确认出校验算法**。
 所以设计成插件化 `IReaderChecksum`（Xor8/Sum8/None/Registry），默认 `None` 不做校验，
 靠 `A0 + LEN` 分帧兜底。**现场拿到厂家协议后再补**，别自己猜一个算法上去。
 
@@ -101,8 +102,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 7. **UI 改动必须真机截图目检，且新增控件前先查库**。本项目 UI 坑位多（见下节），只靠读代码
    判断"应该没问题"基本都会漏。截图用 `agent-desktop` 的 `screenshot`，发现不对当场修。
    新建任何控件/样式/转换器前，先读
-   `ThirdParty/Kaleidoscope/Kaleidoscope.UI/AGENT_UI_GUIDE.md`，并跑
-   `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\tools\kx_ui_audit.py src --strict`；
+   `ThirdParty/Kaleidoscope/Kaleidoscope.UI/WPF/AGENT_UI_GUIDE.md`，并跑
+   `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_audit.py src --strict`；
    库内有对应物就直接用（本项目只复用行为/结构类，不合并库样式族，理由见复用矩阵）。
 8. **不主动 commit/push**，除非用户明确要求。
 9. **改动默认不考虑向后兼容**（未上线、无存量包袱）：删旧逻辑一律不留兼容分支。
@@ -130,7 +131,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 库的子类控件设了 `Foreground` 不生效、图标发黑 | 子类没重设 `DefaultStyleKeyProperty`，继承了父类的样式键，`Generic.xaml` 里给子类写的默认样式永远不应用 | 每个下沉子类静态构造里都要 `DefaultStyleKeyProperty.OverrideMetadata(typeof(子类), new FrameworkPropertyMetadata(typeof(子类)))` |
 | 点主题按钮"闪一下又变回去" | 宿主给按钮同时绑了 `Click`/`Command` 切主题，与控件内部在动画中途翻转 `IsDarkTheme` 互相覆盖 | `KxThemeSwitchButton` 只做 `IsDarkTheme="{Binding IsDarkTheme, Mode=TwoWay}"`，不要再绑任何切主题的命令 |
 | 流水/列表最后一行多一条横线，底部显得厚重 | 每行都画了下边框，设计稿 `.fl:last-child` 是 `border-bottom: none` | 行 `BorderThickness` 必须写进 Style 的 Setter（本地值优先级高于 Style），再用 `DataTrigger` 绑 `IsLast` 覆盖为 `0` |
-| 设计稿某页内容一多，页脚整条消失 | `.app-main` 是纵向 flex 的子项，默认 `min-height:auto` 会被内容撑高，超出 `.app` 的 `overflow:hidden` | `.app-main` 必须写 `min-height:0`（设计稿 `ui_design_mockups.html`） |
+| 设计稿某页内容一多，页脚整条消失 | `.app-main` 是纵向 flex 的子项，默认 `min-height:auto` 会被内容撑高，超出 `.app` 的 `overflow:hidden` | `.app-main` 必须写 `min-height:0`（设计稿 `ui_design_mockups_v2.html`） |
 | 设计稿导航图标/文字丢失、页面渲染出 `"devic` 之类残字 | 用整段正则替换 HTML 结构时把 `<a>` 标签与文本顺序改坏 | 改设计稿的块级结构用「定位起始索引 → 整块替换」，替换后必须刷新目检，不要用跨标签的正则 |
 | 图标显示成空心方框（tofu） | 用了微软雅黑回退链里没有的符号（实测 `⚿` U+26BF），WPF 缺字形不报错只画方框 | 图标优先用项目里已验证的几何符号（◐ ◈ ⇄ ≡ ⚠ ✓）；确实需要特定图形时用 `Segoe MDL2 Assets` 码位（锁 `&#xE72E;`），并显式写 `FontFamily="Segoe MDL2 Assets"` |
 | 构建报 MC3024「Style 属性已设置」 | 同一个 Border/TextBlock 既写 `Style="{StaticResource X}"` 又在元素里写 `<Border.Style>` | 只能二选一：元素内写 `<Border.Style><Style BasedOn="{StaticResource X}">`，外层不要再写 Style 属性 |
@@ -164,12 +165,12 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 复用通讯库的控件（V2.6.1 起）
 
-> **UI 开工前置**：先读 `ThirdParty/Kaleidoscope/Kaleidoscope.UI/AGENT_UI_GUIDE.md`
+> **UI 开工前置**：先读 `ThirdParty/Kaleidoscope/Kaleidoscope.UI/WPF/AGENT_UI_GUIDE.md`
 > （30 秒决策树 + 最小代码 + 禁止清单）。本项目走**方案 E 自有键板**，只复用
 > **行为/结构类**控件与转换器，不合并库的 Kx/Fresh 样式族（原因见下方复用矩阵）。
 >
 > 新增自绘件前跑一次审计：
-> `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\tools\kx_ui_audit.py src`
+> `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_audit.py src`
 > 收尾用 `--strict`（高置信命中退出码 1）；豁免理由写在仓库根 `.kx-ui-audit.json`。
 > `--list-controls` 可现查库内全部控件类与资源键（自动读源码，不依赖文档抄写）。
 
@@ -210,7 +211,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.11**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.12**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
@@ -250,7 +251,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 - **`CHANGELOG.md`**：顶部更新当前版本小节（版本号按上节规则取 `0.0.x`）。
 - **约定沉淀**：新踩的坑写进本文件"已知 UI 坑位"表或对应小节。
 - **代码注释**：关键方法写清"做什么 + 为什么 + 怎么改"，中文 UTF-8，写完自查编码。
-- **`Docs/`**：业务口径变了要同步更新对应文档（帧结构、字段、策略）。
+- **`Docs/00_项目总纲.md`**：业务口径变了要同步更新（帧结构、字段、策略）。
 
 ## 解决方案文件（不要删）
 

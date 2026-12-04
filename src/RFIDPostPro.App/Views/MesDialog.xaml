@@ -65,7 +65,7 @@
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
                    FontFamily="{DynamicResource Fn.MonoFont}"
                    Text="{Binding MesIp, UpdateSourceTrigger=PropertyChanged}"
-                   ToolTip="MES 服务器 IPv4 地址，例如 10.63.100.54" />
+                   ToolTip="MES 服务器 IPv4 地址，例如 10.254.0.12" />
           <TextBox Grid.Column="2" Style="{StaticResource AppTextBox}"
                    FontFamily="{DynamicResource Fn.MonoFont}"
                    Margin="10,0,0,0"

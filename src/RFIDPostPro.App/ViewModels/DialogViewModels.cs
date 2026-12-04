@@ -225,7 +225,7 @@ namespace RFIDPostPro.App.ViewModels
             System.Net.IPAddress addr;
             if (!System.Net.IPAddress.TryParse((_ip ?? "").Trim(), out addr))
             {
-                DialogService.ShowMessage("无法保存", "IP 地址格式不正确，例如 10.63.11.254。");
+                DialogService.ShowMessage("无法保存", "IP 地址格式不正确，例如 192.168.0.171。");
                 return;
             }
 

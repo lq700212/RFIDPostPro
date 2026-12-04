@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.11-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.12-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、9 个产线工位配置，支持深 / 浅双主题热切换。
@@ -137,13 +137,7 @@ RFIDPostPro/
 
 | 文档 | 内容 |
 | --- | --- |
-| [01_逆向分析报告](Docs/01_逆向分析报告.md) | 旧程序行为、现场数据与问题清单 |
-| [02_系统需求规格说明](Docs/02_系统需求规格说明.md) | 功能与非功能需求 |
-| [03_架构设计说明](Docs/03_架构设计说明.md) | 分层、模块与关键流程 |
-| [04_通讯协议规范](Docs/04_通讯协议规范.md) | 读写器帧格式与 MES 报文 |
-| [05_数据字典与配置规范](Docs/05_数据字典与配置规范.md) | 字段定义、状态机与配置项 |
-| [06_界面信息架构](Docs/06_界面信息架构.md) | 页面结构与交互 |
-| [07_UI设计说明](Docs/07_UI设计说明.md) | 色板、排版与控件口径 |
+| [00_项目总纲](Docs/00_项目总纲.md) | 架构、业务规则、协议、实现状态、现场确认清单 |
 | [ui_design_mockups_v2.html](Docs/ui_design_mockups_v2.html) | 可交互的界面设计稿 |
 
 ## 已知限制

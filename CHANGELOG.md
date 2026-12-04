@@ -6,6 +6,32 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.12] — 2026-12-04 现场网络与设备地址对齐
+
+### 修改
+
+- **6 台读写器 IP 统一为 `192.168.0.171`~`176`**（设备一~设备六，端口统一 4001）：
+  设备一由 `192.168.0.178` 改为 `192.168.0.171`，其余按设备编号顺延；
+  `DefaultSettingsFactory` 默认值与 `00_ExeBuild\appsettings.json` 同步。
+- **MES 地址改为 `10.254.0.12:6001`**：现场沟通群确认值，替换旧线 `10.63.100.54`；
+  `DefaultSettingsFactory`、运行配置、MES 弹窗示例与总纲同步。
+- **设备列表保持 6 台**：现场确认只有 6 台采集读写器（QBG985N-8P，每台 8 个天线口），
+  另有 1 台写卡设备不纳入采集；配置中不存在“设备七”，无需删除。
+- **设备位置文案去掉“跨网段”**：6 台已统一到 `192.168.0.x` 网段。
+- **Kaleidoscope 子模块升级到 `359a43b`（UI 库 V1.6.1）**：库的 WPF 部分从
+  `Kaleidoscope.UI/` 迁到 `Kaleidoscope.UI/WPF/`，`RFIDPostPro.sln` 与
+  `RFIDPostPro.App.csproj` 的 ProjectReference 路径同步更新；
+  `AGENTS.md` 的 UI 指南与审计脚本路径改为 `Kaleidoscope.UI/WPF/...`。
+  本次仅做路径适配，未引入库的新控件。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error
+- `dotnet build RFIDPostPro.sln` 0 error（仅库自带的 System.IO.Ports 警告）
+- `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_audit.py src --strict` PASS
+- 运行配置与默认配置逐台核对：R1~R6 = `.171`~`.176`，MES = `10.254.0.12:6001`
+- 天线↔工位映射仍为占位，待现场提供 48 口对应表后重配
+
 ## [0.0.11] — 2026-12-04 读写器区设备数自适应 + 设备一 IP 预置
 
 ### 新增

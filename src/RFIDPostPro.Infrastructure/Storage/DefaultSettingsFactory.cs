@@ -10,15 +10,15 @@ namespace RFIDPostPro.Infrastructure.Storage
     ///
     /// <para>
     /// 【默认值来源】全部对齐 Docs/05 §2 的配置表，以及 Docs/05 §3 的旧版迁移映射。
-    /// 设备与工位的默认值取<b>旧版现场实测数据</b>（Docs/04 §1、§3.3）：
-    /// 6 台设备 + 9 个工位（<c>0003</c>~<c>0007</c>、<c>0009</c>~<c>0012</c>，跳过 1/2/8）。
+    /// 设备默认值取现场确认口径：6 台 QBG985N-8P，IP 按 192.168.0.171~176 顺序编号；
+    /// 工位 9 个（<c>0003</c>~<c>0007</c>、<c>0009</c>~<c>0012</c>，跳过 1/2/8）。
     /// </para>
     ///
     /// <para>
     /// 【为什么默认值要用真实 IP】<br/>
     /// 现场第一次打开就能连上，工程师改起来是"微调"而不是"从零填"。
-    /// 但要注意：这些 IP 是<b>旧线</b>的（Docs/04 §1 实测），新机台肯定不同，
-    /// 所以界面上必须显示"默认值，请按现场修改"的提示，不能让工程师误以为已配好。
+    /// 这些 IP 已于 2026-12-04 按现场确认结果更新为 192.168.0.171~176；
+    /// 换线/换机台后仍需按现场实际修改。
     /// </para>
     /// </summary>
     public static class DefaultSettingsFactory
@@ -26,18 +26,18 @@ namespace RFIDPostPro.Infrastructure.Storage
         /// <summary>
         /// 设备默认 IP。
         /// <para>
-        /// 【口径】设备一为现场实际在用的读写器（<c>192.168.0.178</c>），
-        /// 其余沿用旧线实测值作为占位，现场必须按实际接线改。
+        /// 【口径】现场 6 台 QBG985N-8P 按设备编号顺序使用 <c>192.168.0.171</c>~<c>176</c>，
+        /// 端口统一 4001；换线后按现场实际修改。
         /// </para>
         /// </summary>
         private static readonly string[] DefaultIps =
         {
-            "192.168.0.178",
-            "10.63.11.250",
-            "10.63.11.249",
-            "10.63.11.253",
+            "192.168.0.171",
+            "192.168.0.172",
+            "192.168.0.173",
             "192.168.0.174",
-            "192.168.0.173"
+            "192.168.0.175",
+            "192.168.0.176"
         };
 
         private static readonly string[] DefaultNames =
@@ -47,7 +47,7 @@ namespace RFIDPostPro.Infrastructure.Storage
 
         private static readonly string[] DefaultLocations =
         {
-            "装配段", "预装段", "焊接段", "检测段", "老化段 · 跨网段", "包装段 · 跨网段"
+            "装配段", "预装段", "焊接段", "检测段", "老化段", "包装段"
         };
 
         /// <summary>新线实测的 9 个工位（Docs/05 §1.2，跳过 0001/0002/0008）。</summary>
@@ -97,8 +97,8 @@ namespace RFIDPostPro.Infrastructure.Storage
                 s.Reader.Devices.Add(r);
             }
 
-            // —— MES 服务器：旧线实测地址 ——
-            s.Mes.Ip = "10.63.100.54";
+            // —— MES 服务器：现场确认地址 ——
+            s.Mes.Ip = "10.254.0.12";
             s.Mes.Port = 6001;
 
             return s;

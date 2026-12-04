@@ -15,7 +15,7 @@
       · 本层<b>不做网络 IO</b>，一律经 Infrastructure 的 IReaderClient/IMesClient；
       · 跨线程回 UI 的责任在 Presentation 层（订阅方自己 Dispatcher 封送）。
 
-    【依据】Docs/03_架构设计说明.md §4「业务管道设计」+ §6「线程模型」。
+    【依据】Docs/00_项目总纲.md §2.2「标签链路」+ §5.3「线程模型」。
     ========================================================================= -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>

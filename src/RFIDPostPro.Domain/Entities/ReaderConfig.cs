@@ -56,8 +56,9 @@ namespace RFIDPostPro.Domain.Entities
     /// </para>
     ///
     /// <para>
-    /// 【跨网段红线】旧版设备五、六在 <c>192.168.0.x</c>，设备一~四在 <c>10.63.11.x</c>。
-    /// 新版不能假定同一子网，每台设备独立 IP，路由由操作系统负责（Docs/04 §1）。
+    /// 【跨网段红线】旧版设备五、六在 <c>192.168.0.x</c>，设备一~四在 <c>10.63.11.x</c>；
+    /// 现场现已统一到 <c>192.168.0.171</c>~<c>176</c>，但代码仍不能假定同一子网，
+    /// 每台设备独立 IP，路由由操作系统负责（Docs/04 §1）。
     /// </para>
     /// </summary>
     public class ReaderConfig
@@ -99,7 +100,7 @@ namespace RFIDPostPro.Domain.Entities
             Antennas = new List<AntennaMapping>();
         }
 
-        /// <summary>地址展示文本（列表页"地址"列，如 <c>10.63.11.254 : 4001</c>）。</summary>
+        /// <summary>地址展示文本（列表页"地址"列，如 <c>192.168.0.171 : 4001</c>）。</summary>
         public string AddressText
         {
             get { return Ip + " : " + Port; }

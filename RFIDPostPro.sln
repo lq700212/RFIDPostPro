@@ -1,4 +1,4 @@
-﻿﻿
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.7.11911.148
@@ -19,7 +19,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Kaleidoscope", "Kaleidoscop
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Kaleidoscope", "ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj", "{11111111-2222-3333-4444-555555555555}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Kaleidoscope.UI", "ThirdParty\Kaleidoscope\Kaleidoscope.UI\Kaleidoscope.UI.csproj", "{8376990E-25C9-49A8-A55D-58B06BA7D11A}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Kaleidoscope.UI", "ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj", "{8376990E-25C9-49A8-A55D-58B06BA7D11A}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
