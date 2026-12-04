@@ -15,7 +15,7 @@ namespace RFIDPostPro.App.ViewModels
     /// 【v2 重排】旧版是"产线轨道 + 载体胶囊"，v2 设计稿改成操作员更好读的三块：
     /// ① 顶部一条仪表条（今日读取 / MES 成功率 / 在线设备 / 采集状态）；
     /// ② 左侧 9 行工位表（编号 + 名称、今日读取、最近一次读取、状态）；
-    /// ③ 右侧 6 个读写器方块 + 最近读取流水。
+    /// ③ 右侧读写器方块（最多 6 台，超出折叠成提示行）+ 最近读取流水。
     /// 状态口径沿用 Docs/07：30 秒无读取=空闲、5 分钟=停滞、30 分钟=超时，
     /// 工位来源设备全断=断线（比"未读到"更严重，必须先标红）。
     /// </para>
@@ -34,8 +34,18 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>工位行（按 SortOrder，工位号不连续也照实显示）。</summary>
         public ObservableCollection<StationRowViewModel> Stations { get; private set; }
 
-        /// <summary>读写器方块（6 台）。</summary>
+        /// <summary>读写器方块（全部设备，数量任意；启用设备排前面）。</summary>
         public ObservableCollection<DeviceTileViewModel> Readers { get; private set; }
+
+        /// <summary>
+        /// 读写器区实际渲染的方块（折叠后，最多 <see cref="MaxVisibleReaders"/> 个）。
+        /// <para>
+        /// 【为什么多一个集合】绑定 <see cref="Readers"/> 的话，设备一多整张卡
+        /// 无限变高，把下面的实时日志挤没。视图绑这个"可见集合"，
+        /// 超出部分折叠成一行提示，VM 层就把多出来的设备剔掉了。
+        /// </para>
+        /// </summary>
+        public ObservableCollection<DeviceTileViewModel> VisibleReaders { get; private set; }
 
         /// <summary>最近读取流水（最新在上，界面滚动显示）。</summary>
         public ObservableCollection<FlowRowViewModel> RecentReads { get; private set; }
@@ -73,6 +83,7 @@ namespace RFIDPostPro.App.ViewModels
 
             Stations = new ObservableCollection<StationRowViewModel>();
             Readers = new ObservableCollection<DeviceTileViewModel>();
+            VisibleReaders = new ObservableCollection<DeviceTileViewModel>();
             RecentReads = new ObservableCollection<FlowRowViewModel>();
 
             BuildStations();
@@ -277,6 +288,91 @@ namespace RFIDPostPro.App.ViewModels
             get { return _onlineDevices + "/" + _totalDevices + " 在线"; }
         }
 
+        /// <summary>
+        /// 读写器区的网格列数。
+        /// <para>
+        /// 【为什么不用固定列数】右栏宽度有限，设备从 6 台涨到 12 台是现场常态
+        /// （每台 8 天线 = 48 读取点）。固定 2 列会把右栏撑到十几行，
+        /// 把下面的实时日志挤没——日志才是操作员看得最多的。
+        /// </para>
+        /// <para>
+        /// 【列数怎么定】看**实际可见**的设备数（折叠后最多 6 台），
+        /// 在 {2,3} 里挑一个让末行最整齐的：
+        /// <list type="bullet">
+        /// <item>2 台 → 1 列？太窄，固定 2 列（1 行 × 2）</item>
+        /// <item>3 台 → 3 列（1 行填满，比 2 列留 1 空好）</item>
+        /// <item>4 台 → 2 列（2×2 满）</item>
+        /// <item>5 台 → 3 列（3+2，只差 1）</item>
+        /// <item>6 台 → 3 列（2 行 × 3 满）或 2 列（3 行 × 2 满），取 3 列更高更省高度</item>
+        /// </list>
+        /// </para>
+        /// </summary>
+        public int ReaderGridColumns
+        {
+            get
+            {
+                int count = VisibleReaderCount;
+                if (count <= 2) return 2;
+                if (count == 3) return 3;
+                if (count <= 4) return 2;
+                return 3;
+            }
+        }
+
+        /// <summary>
+        /// 读写器区"折叠显示"的设备数上限。
+        /// <para>
+        /// 【为什么要有上限】读写器区是概览，看个大概就够；
+        /// 具体每台设备的配置去「设备与通讯」页看，这里只负责一眼看全在线状态。
+        /// 超出的设备折叠成一行提示，点「查看全部」跳设备页。
+        /// </para>
+        /// <para>
+        /// 【为什么是 6 不是 8】上限必须与网格列数配合成"整齐矩形"，
+        /// 否则末行缺 1~2 个卡，右边空一大块很难看。
+        /// 6 = 2 列 × 3 行、3 列 × 2 行，两种列数下都填满。
+        /// </para>
+        /// </summary>
+        public const int MaxVisibleReaders = 6;
+
+        /// <summary>读写器区实际显示的设备数（折叠后）。</summary>
+        public int VisibleReaderCount
+        {
+            get { return Readers.Count <= MaxVisibleReaders ? Readers.Count : MaxVisibleReaders; }
+        }
+
+        /// <summary>被折叠掉的设备数（0 = 全部显示）。</summary>
+        public int HiddenReaderCount
+        {
+            get { return Readers.Count - VisibleReaderCount; }
+        }
+
+        /// <summary>是否有设备被折叠（控制"还有 N 台"提示行的显隐）。</summary>
+        public bool HasHiddenReaders
+        {
+            get { return HiddenReaderCount > 0; }
+        }
+
+        /// <summary>"还有 N 台…"提示文案（折叠时才有）。</summary>
+        public string HiddenReadersText
+        {
+            get
+            {
+                int hidden = HiddenReaderCount;
+                if (hidden <= 0) return "";
+
+                // 只点名前 2 台：这一行宽度有限，名字太多会挤掉「查看全部设备」链接。
+                // 完整清单去「设备与通讯」页看（那里本来就是设备明细）。
+                List<string> names = new List<string>();
+                for (int i = MaxVisibleReaders; i < Readers.Count && names.Count < 2; i++)
+                    names.Add(Readers[i].Name);
+
+                string list = string.Join("、", names.ToArray());
+                if (hidden > names.Count) list += " …";
+
+                return "还有 " + hidden + " 台未显示：" + list;
+            }
+        }
+
         // ================= 页面跳转（横幅 / 卡脚链接） =================
 
         public System.Windows.Input.ICommand GoDevicesCommand { get { return _main.GoDevicesCommand; } }
@@ -396,6 +492,9 @@ namespace RFIDPostPro.App.ViewModels
                      nameof(ReaderOnlineTone),
                      nameof(ShowOfflineBanner), nameof(OfflineBannerTitle),
                      nameof(IsEmpty), nameof(ReaderOnlineText),
+                     nameof(ReaderGridColumns), nameof(VisibleReaderCount),
+                     nameof(HiddenReaderCount), nameof(HasHiddenReaders),
+                     nameof(HiddenReadersText),
                      nameof(SuccessSubText), nameof(StationFootText));
         }
 
@@ -460,14 +559,35 @@ namespace RFIDPostPro.App.ViewModels
         private void BuildReaders()
         {
             Readers.Clear();
+            VisibleReaders.Clear();
             if (_host.Settings == null || _host.Settings.Reader == null) return;
 
-            for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+            // 两遍扫描：启用设备优先占可见名额。
+            // 【为什么】停用设备不参与采集、不计入在线数，让它占着折叠名额的话，
+            // 会出现"在用的设备没显示出来，提示却说还有 N 台"的怪现象。
+            // 同一组内保持配置顺序（装配段在前、包装段在后是业务语义）。
+            for (int pass = 0; pass < 2; pass++)
             {
-                ReaderConfig cfg = _host.Settings.Reader.Devices[i];
-                if (cfg == null) continue;
-                Readers.Add(new DeviceTileViewModel(cfg, _host));
+                bool wantEnabled = pass == 0;
+
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null) continue;
+                    if (cfg.Enabled != wantEnabled) continue;
+
+                    DeviceTileViewModel tile = new DeviceTileViewModel(cfg, _host);
+                    Readers.Add(tile);
+
+                    // 只把前 N 台放进可见集合，超出的折叠成提示行
+                    if (VisibleReaders.Count < MaxVisibleReaders)
+                        VisibleReaders.Add(tile);
+                }
             }
+
+            RaiseAll(nameof(ReaderGridColumns), nameof(VisibleReaderCount),
+                     nameof(HiddenReaderCount), nameof(HasHiddenReaders),
+                     nameof(HiddenReadersText));
         }
 
         private StationRowViewModel FindStation(string stationId)
@@ -682,6 +802,16 @@ namespace RFIDPostPro.App.ViewModels
 
         public bool Enabled { get { return _config.Enabled; } }
 
+        /// <summary>
+        /// 是否已停用（配置里明确关掉）。
+        /// <para>
+        /// 【为什么单独一个状态】停用不是"故障"。停用的设备不参与采集，
+        /// 显示红色"断线"会让操作员以为设备坏了去排查，白白浪费工时。
+        /// 所以停用 = 灰、断开 = 红，两种情况一眼分得开。
+        /// </para>
+        /// </summary>
+        public bool IsDisabled { get { return !_config.Enabled; } }
+
         public bool IsConnected
         {
             get { return _isConnected; }
@@ -692,6 +822,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
+                // 停用优先：配置里主动关掉的设备显示"停用"，不是"断线"
                 if (!_config.Enabled) return "停用";
                 if (!_isConnected) return "断线";
 

@@ -52,6 +52,9 @@ __pycache__/
 tools/*.py
 !tools/make_icon.py
 
+# ---------- 本地代码索引（CodeGraph，约 20MB，不属于源码）----------
+.codegraph/
+
 # ---------- IDE / 编辑器 ----------
 .vs/
 .idea/

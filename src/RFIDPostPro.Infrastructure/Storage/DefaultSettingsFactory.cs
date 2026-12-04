@@ -23,10 +23,16 @@ namespace RFIDPostPro.Infrastructure.Storage
     /// </summary>
     public static class DefaultSettingsFactory
     {
-        /// <summary>旧线实测的 6 台设备 IP（Docs/04 §1）。</summary>
+        /// <summary>
+        /// 设备默认 IP。
+        /// <para>
+        /// 【口径】设备一为现场实际在用的读写器（<c>192.168.0.178</c>），
+        /// 其余沿用旧线实测值作为占位，现场必须按实际接线改。
+        /// </para>
+        /// </summary>
         private static readonly string[] DefaultIps =
         {
-            "10.63.11.254",
+            "192.168.0.178",
             "10.63.11.250",
             "10.63.11.249",
             "10.63.11.253",

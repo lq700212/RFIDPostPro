@@ -441,9 +441,10 @@
         <!-- 右：读写器方块 + 最近读取 -->
         <Grid Grid.Column="1">
           <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
+            <!-- 读写器区最多占 42% 高度，剩下留给实时日志（操作员看得最多的） -->
+            <RowDefinition Height="Auto" MaxHeight="320" />
             <RowDefinition Height="12" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="*" MinHeight="180" />
           </Grid.RowDefinitions>
 
           <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
@@ -452,6 +453,7 @@
                   ClipToBounds="True">
             <Grid>
               <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
@@ -477,81 +479,124 @@
                 </Grid>
               </Border>
 
-              <ItemsControl Grid.Row="1" ItemsSource="{Binding Readers}"
-                            Margin="12,12,6,2">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <UniformGrid Columns="2" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="{x:Type vm:DeviceTileViewModel}">
-                    <Border Margin="0,0,10,10" Padding="10,9" CornerRadius="11"
-                            BorderThickness="1">
-                      <Border.Style>
-                        <Style TargetType="Border">
-                          <Setter Property="Background" Value="{DynamicResource InputBrush}" />
-                          <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-                          <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                              <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
-                              <Setter Property="BorderBrush" Value="#8CEF4444" />
-                            </DataTrigger>
-                          </Style.Triggers>
-                        </Style>
-                      </Border.Style>
-                      <StackPanel>
-                        <Grid>
-                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse Width="7" Height="7" Margin="0,0,7,0">
-                              <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                  <Setter Property="Fill" Value="{DynamicResource OkBrush}" />
-                                  <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                      <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
-                                    </DataTrigger>
-                                  </Style.Triggers>
-                                </Style>
-                              </Ellipse.Style>
-                            </Ellipse>
-                            <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold">
+              <!-- 设备多时卡内滚动，不撑高整张卡（下面的实时日志要保住高度） -->
+              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding VisibleReaders}"
+                              Margin="12,12,6,2">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <!-- 列数随设备数自适应：≤8 台 2 列，更多则 3/4 列，
+                           避免设备变多把整张卡撑高、把下方实时日志挤没 -->
+                      <UniformGrid Columns="{Binding ReaderGridColumns}" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:DeviceTileViewModel}">
+                      <Border Margin="0,0,10,10" Padding="10,9" CornerRadius="11"
+                              BorderThickness="1">
+                        <Border.Style>
+                          <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                            <Style.Triggers>
+                              <!-- 断线 = 红（要排查的故障） -->
+                              <DataTrigger Binding="{Binding IsConnected}" Value="False">
+                                <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
+                                <Setter Property="BorderBrush" Value="#8CEF4444" />
+                              </DataTrigger>
+                              <!-- 停用 = 灰（配置里主动关掉的，不是故障） -->
+                              <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Border.Style>
+                        <StackPanel>
+                          <Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                              <Ellipse Width="7" Height="7" Margin="0,0,7,0">
+                                <Ellipse.Style>
+                                  <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource OkBrush}" />
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding IsConnected}" Value="False">
+                                        <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
+                                      </DataTrigger>
+                                      <!-- 停用：灰点，跟"断线"区分开 -->
+                                      <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </Ellipse.Style>
+                              </Ellipse>
+                              <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding IsConnected}" Value="False">
+                                        <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                                      </DataTrigger>
+                                      <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
+                            </StackPanel>
+                            <TextBlock Text="{Binding AntennaText}" FontSize="12"
+                                       FontWeight="SemiBold" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center">
                               <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                  <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+                                  <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                   <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsConnected}" Value="False">
                                       <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                                      <Setter Property="FontWeight" Value="Bold" />
+                                    </DataTrigger>
+                                    <!-- 停用：灰色，不报警 -->
+                                    <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                      <Setter Property="FontWeight" Value="Normal" />
                                     </DataTrigger>
                                   </Style.Triggers>
                                 </Style>
                               </TextBlock.Style>
                             </TextBlock>
-                          </StackPanel>
-                          <TextBlock Text="{Binding AntennaText}" FontSize="12"
-                                     FontWeight="SemiBold" HorizontalAlignment="Right"
-                                     VerticalAlignment="Center">
-                            <TextBlock.Style>
-                              <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                <Style.Triggers>
-                                  <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                    <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
-                                    <Setter Property="FontWeight" Value="Bold" />
-                                  </DataTrigger>
-                                </Style.Triggers>
-                              </Style>
-                            </TextBlock.Style>
-                          </TextBlock>
-                        </Grid>
-                        <TextBlock Text="{Binding IpText}" FontSize="12"
-                                   FontFamily="{DynamicResource Fn.MonoFont}"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+                          </Grid>
+                          <TextBlock Text="{Binding IpText}" FontSize="12"
+                                     FontFamily="{DynamicResource Fn.MonoFont}"
+                                     Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <!-- 设备数超过折叠上限时的提示行：一眼看到"还有几台"，
+                   再点链接去「设备与通讯」页看全部 -->
+              <Grid Grid.Row="2" Margin="12,0,12,11"
+                    Visibility="{Binding HasHiddenReaders, Converter={StaticResource BoolToVis}}">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding HiddenReadersText}"
+                           FontSize="12.5" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,0,10,0"
+                           Foreground="{DynamicResource MutedBrush}" />
+                <Button Grid.Column="1" Content="查看全部设备"
+                        Style="{StaticResource CardLink}"
+                        Command="{Binding GoDevicesCommand}"
+                        VerticalAlignment="Center" />
+              </Grid>
             </Grid>
           </Border>
 
