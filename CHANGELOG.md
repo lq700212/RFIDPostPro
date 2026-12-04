@@ -6,6 +6,33 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.13] — 2026-12-04 设备详情弹窗不再被断线拖慢
+
+### 修复
+
+- **设备断线时点「详情」卡 2~3 秒**：详情弹窗绑定 `LastError`，而
+  `ReaderClient.LastError` 原实现用 `lock (_sync)` 同步读；断线时 `ReaderPoller`
+  每轮都在 `EnsureConnected` 里持锁做最长 `ConnectTimeoutMs`（现场 3000ms）的连接
+  尝试，UI 线程跟着抢锁被整段卡住（锁探针实测 2515~2903ms）。
+  改为 `volatile` 字符串**无锁读**（写入仍在通讯锁内，展示用途读到上一拍的值无影响），
+  真实程序点详情实测 **52ms** 打开（首次）/ **47ms**（第二次）。
+- **MES 客户端同款隐患**：`MesClient.LastError` 一并改为无锁读，避免服务器断线重连时
+  设置页等界面被同步锁拖住。
+
+### 优化
+
+- **设备详情弹窗连接状态实时刷新**：打开期间订阅 `ReaderStateChanged`（后台线程封送
+  UI），设备连上/断开时状态胶囊与错误文案自动更新；`DialogService.ShowDeviceDetail`
+  在 `finally` 里 `Dispose` 退订，避免每次开弹窗留一个 VM 在事件链上。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error
+- 锁探针（断线轮询 + UI 线程读 `LastError`）：修复前 2515/2887/2903ms → 修复后 0ms，
+  错误文本「连接超时（3000ms）」正常返回
+- 真实程序 UIA 计时：详情弹窗打开 52ms / 47ms；目检状态「断线重连中 · 连接超时（3000ms）」、
+  8 个天线开关显示正常
+
 ## [0.0.12] — 2026-12-04 现场网络与设备地址对齐
 
 ### 修改

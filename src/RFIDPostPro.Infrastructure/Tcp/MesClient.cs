@@ -52,7 +52,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         private volatile bool _running;
         private volatile bool _disposed;
         private volatile bool _connected;
-        private string _lastError;
+        private volatile string _lastError;
 
         /// <summary>读缓冲（仅读线程访问）。</summary>
         private readonly List<byte> _rxBuffer = new List<byte>(4096);
@@ -72,9 +72,17 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public bool IsConnected { get { return _connected; } }
 
+        /// <summary>
+        /// 最近一次错误文本。
+        /// <para>
+        /// 与 <c>ReaderClient.LastError</c> 同理：这里无锁读，写全部在持锁路径内。
+        /// 断线重连时 <see cref="EnsureConnected"/> 会持锁做最长 ConnectTimeoutMs 的连接尝试，
+        /// 界面若跟着抢锁会被同步卡住；这个属性只用于展示，读上一拍的值无影响。
+        /// </para>
+        /// </summary>
         public string LastError
         {
-            get { lock (_sync) { return _lastError; } }
+            get { return _lastError; }
         }
 
         /// <summary>当前行结束符（诊断页展示）。</summary>

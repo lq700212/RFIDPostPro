@@ -54,7 +54,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         private volatile bool _disposed;
         private volatile bool _connected;
-        private string _lastError;
+
+        /// <summary>
+        /// 最近一次错误文本。写入全部发生在持 <c>_sync</c> 的通讯路径里，
+        /// 但读取刻意不加锁（见 <see cref="LastError"/> 注释）。
+        /// </summary>
+        private volatile string _lastError;
 
         public event EventHandler<bool> ConnectionChanged;
 
@@ -85,9 +90,20 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public bool IsConnected { get { return _connected; } }
 
+        /// <summary>
+        /// 最近一次错误文本（给界面展示"为什么连不上"）。
+        /// <para>
+        /// 【为什么无锁读，绝不能用 lock (_sync)】<br/>
+        /// 断线时 ReaderPoller 每一轮都在 <see cref="EnsureConnected"/> 里持锁做
+        /// 最长 <c>ConnectTimeoutMs</c>（现场配置 3000ms）的连接尝试，ConnectionMonitor
+        /// 的重连任务也在抢同一把锁。UI 线程（详情弹窗绑 Text / ToolTip）一旦跟着抢锁，
+        /// 弹窗会整段卡死 3 秒——实测就是这样。字符串引用赋值本身是原子的，加 volatile
+        /// 保证可见性即可；这个属性只用于展示，读到上一拍的值没有业务影响。
+        /// </para>
+        /// </summary>
         public string LastError
         {
-            get { lock (_sync) { return _lastError; } }
+            get { return _lastError; }
         }
 
         /// <summary>当前校验算法名（诊断页展示，让工程师确认配的是哪个）。</summary>

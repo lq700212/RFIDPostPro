@@ -87,7 +87,15 @@ namespace RFIDPostPro.App.Services
             Window owner = GetOwner();
             if (owner != null) dialog.Owner = owner;
 
-            return dialog.ShowDialog();
+            try
+            {
+                return dialog.ShowDialog();
+            }
+            finally
+            {
+                // 弹窗关闭后必须退订宿主事件，否则每次开详情都留一个 VM 在事件链上
+                vm.Dispose();
+            }
         }
 
         /// <summary>导出数据弹窗（返回 true = 确认导出）。</summary>

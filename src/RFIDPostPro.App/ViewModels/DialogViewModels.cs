@@ -308,10 +308,11 @@ namespace RFIDPostPro.App.ViewModels
     /// 设备详情弹窗 VM（设计稿 dlg-device-detail，520×400）。
     /// 点天线可启用/停用，底部取消/保存。
     /// </summary>
-    public class DeviceDetailViewModel : ViewModelBase
+    public class DeviceDetailViewModel : ViewModelBase, IDisposable
     {
         private readonly AppHost _host;
         private readonly ReaderConfig _config;
+        private bool _disposed;
 
         public ObservableCollection<AntennaRowViewModel> Antennas { get; private set; }
 
@@ -346,6 +347,10 @@ namespace RFIDPostPro.App.ViewModels
             SaveCommand = new RelayCommand(() => { DialogResult = true; RaiseClose(); });
             CancelCommand = new RelayCommand(() => { DialogResult = false; RaiseClose(); });
             ReconnectCommand = new RelayCommand(() => host.Reconnect(config.Id));
+
+            // 弹窗开着时设备可能连上/断开（尤其断线现场点「立即重连」），
+            // 状态胶囊与错误文案要跟着刷新，否则点完毫无反馈。
+            if (host != null) host.ReaderStateChanged += OnReaderStateChanged;
         }
 
         public string TitleText { get { return _config.Name; } }
@@ -401,6 +406,32 @@ namespace RFIDPostPro.App.ViewModels
                 try { handler(this, EventArgs.Empty); }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// 设备连接状态变化（后台线程触发）：只认本设备，封送回 UI 线程刷新。
+        /// </summary>
+        private void OnReaderStateChanged(object sender, ConnectionStateEventArgs e)
+        {
+            if (e == null || !string.Equals(e.ReaderId, _config.Id, StringComparison.Ordinal)) return;
+
+            UiInvoke(() =>
+            {
+                if (_disposed) return;
+                RaiseAll(nameof(StatusText), nameof(StatusBrush),
+                         nameof(StatusTone), nameof(LastErrorText));
+            });
+        }
+
+        /// <summary>
+        /// 取消事件订阅（弹窗关闭后由 DialogService 调用，防止 VM 被宿主事件长期持有）。
+        /// </summary>
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            if (_host != null) _host.ReaderStateChanged -= OnReaderStateChanged;
         }
     }
 
