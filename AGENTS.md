@@ -31,23 +31,31 @@
 ```
 src/
 ├── RFIDPostPro.Domain/          纯模型与协议（零依赖，可单测）
-│   ├── Models/                  Carrier / Station / ReadRecord / ReadStatus / MesResult ...
-│   ├── Configuration/           ReaderConfig / AntennaMapping / AppSettings
-│   └── Protocols/               ReaderFrame / ReaderFrameParser / IReaderChecksum
-│                                MesMessageCodec / EpcParser
+│   ├── Entities/                Carrier / Station / ReadRecord / ReadStatus / ReaderConfig ...
+│   ├── Configuration/           AppSettings / FrameFormatSettings / ReaderCommandSet /
+│   │                            TagReplyFormat / SettingEnums / SettingLabels
+│   └── Protocols/               ReaderFrame / ReaderFrameParser / FrameChecksum /
+│                                HexTemplate / TextTemplate / TagReplyParser /
+│                                CarrierParser / MesMessageCodec / ReaderErrorCode
 ├── RFIDPostPro.Infrastructure/  网络与 IO（只依赖 Domain）
-│   ├── Tcp/                     TimeoutConnector / ReaderClient / MesClient
+│   ├── Tcp/                     ByteLink（TCP 客户端/服务端/串口）/ ReaderClient /
+│   │                            MesClient（TCP/串口/HTTP/不上报）/ ReaderProbe
 │   ├── Storage/                 DedupStore / PendingQueue / JsonConfigRepository
 │   └── Logging/                 DailyFileLogger
 ├── RFIDPostPro.Business/        业务编排（只依赖 Domain + Infrastructure，禁 UI）
-│   ├── TagPipeline              标签 → 记录 → 上报（含去重）
+│   ├── TagPipeline              过滤 → 解析 → 路线 → 上报策略 → 生成记录
+│   ├── PresenceTracker          在场状态机 / 路线校验 / 标签过滤
 │   ├── ConnectionMonitor        心跳与退避重连
-│   ├── ReaderPoller             天线轮转轮询
-│   ├── ResendScheduler          重发调度
-│   └── Services/AppHost         宿主门面（装配/启停/热更/释放）
+│   ├── ReaderPoller             三种采集方式的轮询编排
+│   ├── ResendScheduler          上报与重发（单消费者）
+│   ├── FeedbackService          声音与读写器结果命令
+│   └── Services/AppHost         宿主门面（装配/启停/热更/释放/上报闸门）
 └── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
 00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/）
 Docs/                            调研与设计文档（唯一事实来源）
+tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
+tools/MesSimulator/              MES 模拟器（无 MES 时联调）
+tools/UiShot/                    离屏截图（README 用）
 tools/make_icon.py               图标生成脚本
 ```
 
@@ -59,10 +67,13 @@ tools/make_icon.py               图标生成脚本
 
 ## 关键设计决策（改了要先想清楚）
 
-### 1. 校验算法默认 `None`
-`Docs/00_项目总纲.md` §4.1（原 Docs/04）逆向在 1,255 帧上穷举了 10 类校验算法，最高命中率 7.6%，**没有确认出校验算法**。
-所以设计成插件化 `IReaderChecksum`（Xor8/Sum8/None/Registry），默认 `None` 不做校验，
-靠 `A0 + LEN` 分帧兜底。**现场拿到厂家协议后再补**，别自己猜一个算法上去。
+### 1. 协议参数化，默认值取手册口径
+读写器帧格式、命令、标签应答、采集方式全部在 `Domain/Configuration` 里参数化，
+界面入口是 dev 专属的「通用配置」页。**默认值取 QBG985N 手册 V4.2.0 核准口径**：
+帧头 `A0`、Len 为"其后字节数"（整帧 = Len+2）、校验 `(~sum+1)&0xFF` 且**含帧头**、
+应答命令字与请求相同、成功码 `0x10`。
+早期逆向曾判"校验未知、默认 None"，已被手册示例帧复算推翻；不要再按旧结论改回 `None`。
+换别的读写器 = 改配置（帧头 / 长度口径 / 校验 / 命令模板），不改代码。
 
 ### 2. 导出用 CSV 不用 xlsx
 Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字型编码（如载体号 `0244`）
@@ -162,6 +173,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 总览读写器区设备一多就把实时日志挤扁 | 读写器区原来是 `ItemsControl` + `UniformGrid Columns=2` + 卡片高度 `Auto`，设备数无上限，8 台就占 8 行 | 读写器区**折叠**：最多显示 6 台（`MaxVisibleReaders`，与列数配合成整齐矩形），超出折叠成卡底提示行「还有 N 台未显示：…」+「查看全部设备」；列数按可见台数自动选 2/3 列；卡内 `ScrollViewer` + 卡 `MaxHeight=320`、日志区 `MinHeight=180` |
 | 折叠提示行把「查看全部设备」链接挤出可视区 | 提示文案列了 4 个设备名，占满整行宽度 | 折叠提示**只列前 2 个名字**（多的用「…」），完整清单去设备页看；文案与链接之间留 10px |
 | 停用设备在总览显示成红色「断线」 | 卡片只判 `IsConnected`，停用设备自然落进"不在线"分支 | 停用 = 灰（`IsDisabled` → `MutedBrush` + 文案「停用」），断线 = 红（`NgBrush`）。停用设备**不占可见名额**（`BuildReaders` 两遍扫描：启用优先），否则会出现"在用的设备没显示、提示却说还有 N 台" |
+| 通用配置页一打开就抛「无法对只读属性 EpcOutput 进行 TwoWay 绑定」 | `TextBox.Text` 默认 `TwoWay`，绑到只有 getter 的结果属性上，运行期直接抛 | 只读结果框一律写 `Mode=OneWay`（`ProtocolView` 的四个试算结果框） |
+| 通用配置页某些项改了一个、另一组也跟着变/消失 | 字段清单里的 `Show` 条件读的是草稿，编辑后没有重算 | `ProtocolViewModel.OnFieldEdited` 里统一 `RefreshVisibility()`，新增条件显隐不要绕过它 |
 | 设备断线时点「详情」要卡 2~3 秒，在线时正常 | 弹窗绑定 `LastError`，而 `ReaderClient.LastError` 用 `lock (_sync)` 同步读；断线时轮询线程每轮都在 `EnsureConnected` 里持锁做最长 `ConnectTimeoutMs`（3000ms）的连接尝试，UI 线程跟着抢锁被卡住（实测 2515~2903ms） | 给界面看的通讯状态属性（`LastError` 等）一律 **`volatile` 字段无锁读**，写入仍在通讯锁内；只读快照，不拿通讯锁。详情弹窗打开后订阅 `ReaderStateChanged` 刷新，关闭时 `Dispose` 退订 |
 
 ## 复用通讯库的控件（V2.6.1 起）
@@ -212,7 +225,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.13**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.14**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
@@ -310,6 +323,13 @@ dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q
 # 冒烟（在运行目录启动，10 秒后确认进程存活且标题正确）
 cd 00_ExeBuild; Start-Process .\RFIDPostPro.exe; Start-Sleep 10
 
+# 协议 golden 用例（改协议/解析后必须先跑）
+dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj
+
+# MES 模拟器（无 MES 时联调上报与重发）
+dotnet build tools\MesSimulator\MesSimulator.csproj
+tools\MesSimulator\bin\Debug\net472\MesSimulator.exe --port 6001
+
 # 生成图标（改品牌色后重跑）
 python tools\make_icon.py
 
@@ -320,8 +340,14 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 
 ## 待办与已知限制（诚实记录）
 
-- [ ] **校验算法未确认**：`IReaderChecksum` 默认 `None`，等厂家协议。
-- [ ] **默认配置的设备 IP 是旧线实测值**（`10.63.11.x` + `192.168.0.x`），现场必须改。
-- [ ] **天线映射是循环占位**（0~7 循环填 9 个工位），现场必须按实际重配。
-- [ ] 尚未对接真实 MES 做过端到端联调。
+- [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
+- [ ] **默认天线映射是空的**（未映射、不启用），现场必须按实际接线逐口配置；未配置前不轮询。
+- [ ] **上报闸门默认关闭**：交付前必须到「通用配置 → MES 对接」打开，否则记录只采集不上报。
+- [ ] **默认设备 IP 是旧线实测值**（`192.168.0.171`~`176`），换线后按现场实际修改。
+- [ ] **默认 MES 地址是旧线实测值**（`10.254.0.12:6001`），现场必须改。
 - [ ] 报表/统计功能未做（当前只有查询 + 导出）。
+- [ ] 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、文本分隔符协议、
+      记录归档回放、手动补过账、超过 8 口的天线（扩展思路见 `Docs/08` §七）。
+- [ ] 未做 24 小时以上稳定性测试。
+- [ ] 在场类上报策略（进入事件 / 周期重报 / 稳定确认 / 进出事件）状态在内存里，
+      程序重启后正在工位上的载体会再报一次；对重复上报敏感的现场用时间窗。

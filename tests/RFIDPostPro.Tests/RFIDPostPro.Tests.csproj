@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    RFIDPostPro.Tests 协议 golden 用例（控制台，dotnet run 即测）
+
+    【为什么不用 xUnit】现场工控机与开发机都只装了 dotnet SDK，
+    引测试框架要额外还原包、还要处理 net472 的 runner 兼容。
+    这里用"控制台 + 断言计数"：dotnet run 退出码非 0 即失败，
+    接进任何 CI 或人工执行都没有额外依赖。
+
+    【覆盖范围】只测"没有真机也能确定对错"的部分：
+      · 帧构造（对照厂家手册 V4.2.0 的示例帧，逐字节比对）
+      · 校验算法（含 CRC16 标准检查值）
+      · 分帧器（粘包 / 噪声 / 重同步）
+      · 标签应答解析（EPC / 天线 / RSSI）
+      · 载体号解析（解码 + 提取 + 补零）
+      · MES 报文模板与应答判定
+      · 配置 JSON 往返（只读属性不写进配置）
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>RFIDPostPro.Tests</RootNamespace>
+    <AssemblyName>RFIDPostPro.Tests</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
+    <ProjectReference Include="..\..\src\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\RFIDPostPro.Business\RFIDPostPro.Business.csproj" />
+  </ItemGroup>
+
+</Project>

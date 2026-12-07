@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.Business;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Tcp;
@@ -687,8 +688,9 @@ namespace RFIDPostPro.App.ViewModels
 
                     ProbeTargets.Add(new ProbeTargetOption
                     {
-                        Display = (cfg.Name ?? cfg.Id) + " · " + cfg.Ip + ":" + cfg.Port +
-                                  (cfg.Enabled ? "" : "（停用）"),
+                        Display = (cfg.Name ?? cfg.Id) + " · " + cfg.AddressText
+                                  + (cfg.TransportValue == ReaderTransport.Serial ? "（串口：体检只支持 TCP）" : "")
+                                  + (cfg.Enabled ? "" : "（停用）"),
                         Target = new ProbeTarget
                         {
                             DeviceId = cfg.Id,
@@ -696,7 +698,10 @@ namespace RFIDPostPro.App.ViewModels
                             Ip = cfg.Ip,
                             Port = cfg.Port,
                             Enabled = cfg.Enabled,
-                            MappedAntennas = mapped
+                            MappedAntennas = mapped,
+                            ConfiguredLengthOffset = _host.Settings.Reader.Frame == null
+                                ? 2
+                                : _host.Settings.Reader.Frame.LengthOffset
                         }
                     });
                 }
@@ -714,7 +719,10 @@ namespace RFIDPostPro.App.ViewModels
                         Ip = "192.168.0.178",   // R2000 模块出厂默认 IP
                         Port = 4001,
                         Enabled = true,
-                        MappedAntennas = 1
+                        MappedAntennas = 1,
+                        ConfiguredLengthOffset = _host.Settings.Reader.Frame == null
+                            ? 2
+                            : _host.Settings.Reader.Frame.LengthOffset
                     }
                 });
             }
@@ -741,7 +749,8 @@ namespace RFIDPostPro.App.ViewModels
                     Ip = ip,
                     Port = port,
                     Enabled = option.Target.Enabled,
-                    MappedAntennas = option.Target.MappedAntennas
+                    MappedAntennas = option.Target.MappedAntennas,
+                    ConfiguredLengthOffset = option.Target.ConfiguredLengthOffset
                 };
             }
 

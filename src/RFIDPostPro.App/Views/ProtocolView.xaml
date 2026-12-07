@@ -1,0 +1,530 @@
+<UserControl x:Class="RFIDPostPro.App.Views.ProtocolView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ProtocolViewModel}"
+        d:DesignWidth="1440" d:DesignHeight="798">
+
+  <UserControl.Resources>
+    <!-- 左侧导航项：选中时主色淡底 + 左侧主色指示条 -->
+    <Style x:Key="GroupNavButton" TargetType="Button">
+      <Setter Property="Height" Value="52" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="9"
+                    Padding="12,0" Margin="0,1">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource RowHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                <Setter TargetName="Root" Property="BorderThickness" Value="1" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 配置项名称旁的小字路径：等宽、更淡 -->
+    <Style x:Key="FieldPathText" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+
+    <!-- 试算工具的结果框：等宽、可选中复制 -->
+    <Style x:Key="ToolResultBox" TargetType="TextBox">
+      <Setter Property="IsReadOnly" Value="True" />
+      <Setter Property="AcceptsReturn" Value="True" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="MinHeight" Value="96" />
+      <Setter Property="MaxHeight" Value="220" />
+      <Setter Property="Padding" Value="11,9" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardLineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource BtnCornerRadius}">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid Background="{DynamicResource BgBrush}">
+    <Grid Margin="20">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- ======================== 页头 ======================== -->
+      <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
+              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+              CornerRadius="{DynamicResource CardCornerRadius}"
+              Padding="18,12" Margin="0,0,0,14">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Grid.Column="0" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="通用配置" FontSize="17" FontWeight="Bold"
+                         Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+              <ctrl:ChipPresenter Text="开发者" Tone="Warn" ShowDot="False"
+                                  ShowBorder="True" ShowBackground="False"
+                                  ChipHeight="20" ChipPadding="8,0" ChipFontSize="11"
+                                  Margin="9,1,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock FontSize="12.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0"
+                       TextWrapping="Wrap"
+                       Text="读写器协议、采集方式、标签解析、上报策略、MES 接口、现场反馈都在这里改；改完点「保存并生效」，设备与 MES 会按新配置重连。" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ChangedText}" FontSize="12.5"
+                       Foreground="{DynamicResource MutedBrush}"
+                       FontFamily="{DynamicResource Fn.MonoFont}"
+                       VerticalAlignment="Center" Margin="0,0,12,0" />
+            <Button Content="恢复全部默认" Style="{StaticResource AppGhostButton}"
+                    Height="30" Padding="13,0" FontSize="12.5"
+                    Command="{Binding ResetAllCommand}"
+                    AutomationProperties.Name="恢复全部默认配置" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- ======================== 主体：左导航 + 右内容 ======================== -->
+      <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="228" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 左导航 -->
+        <Border Grid.Column="0" Background="{DynamicResource PanelBrush}"
+                BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}"
+                Padding="8" Margin="0,0,14,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Groups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:GroupViewModel}">
+                  <Button Style="{StaticResource GroupNavButton}"
+                          Command="{Binding DataContext.SelectGroupCommand,
+                                    RelativeSource={RelativeSource AncestorType=UserControl}}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Title}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" FontSize="11"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="1" Text="{Binding ChangedCount}"
+                                          Tone="Info" ShowDot="False"
+                                          ChipHeight="18" ChipPadding="6,0" ChipFontSize="10.5"
+                                          VerticalAlignment="Center"
+                                          Visibility="{Binding HasChanges, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+
+        <!-- 右内容 -->
+        <Border Grid.Column="1" Background="{DynamicResource PanelBrush}"
+                BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}"
+                ClipToBounds="True">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="{DynamicResource Panel2Brush}"
+                    BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
+                    Padding="20,11">
+              <Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding CurrentTitle}" FontSize="15" FontWeight="Bold"
+                             Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding CurrentSubtitle}" FontSize="12"
+                             Foreground="{DynamicResource MutedBrush}"
+                             Margin="10,1,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <Button Content="本组恢复默认" Style="{StaticResource AppSmallButton}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Command="{Binding ResetGroupCommand}"
+                        AutomationProperties.Name="本组恢复默认"
+                        Visibility="{Binding IsFieldGroupSelected, Converter={StaticResource BoolToVis}}" />
+              </Grid>
+            </Border>
+
+            <!-- 配置项列表 -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="20,8,20,18"
+                          Visibility="{Binding IsFieldGroupSelected, Converter={StaticResource BoolToVis}}">
+              <ItemsControl ItemsSource="{Binding SelectedGroup.Fields}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type vm:FieldViewModel}">
+                    <Border BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
+                            Padding="0,12"
+                            Visibility="{Binding IsVisible, Converter={StaticResource BoolToVis}}">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="330" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左：名称 / 路径 / 说明 -->
+                        <StackPanel Grid.Column="0" Margin="0,0,20,0" VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                            <ctrl:ChipPresenter Text="已改" Tone="Info" ShowDot="False"
+                                                ChipHeight="17" ChipPadding="6,0" ChipFontSize="10.5"
+                                                Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding IsChanged, Converter={StaticResource BoolToVis}}" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding Path}" Style="{StaticResource FieldPathText}" />
+                          <TextBlock Text="{Binding Tip}" FontSize="11.5"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="17" />
+                          <TextBlock Text="{Binding DefaultText}" FontSize="11"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     FontFamily="{DynamicResource Fn.MonoFont}"
+                                     Margin="0,3,0,0" Opacity="0.8" />
+                        </StackPanel>
+
+                        <!-- 右：编辑器（按形态只有一个可见） -->
+                        <Grid Grid.Column="1" VerticalAlignment="Center">
+                          <!-- 文本 / 数字 -->
+                          <StackPanel Orientation="Horizontal"
+                                      Visibility="{Binding IsSingleLine, Converter={StaticResource BoolToVis}}">
+                            <TextBox Width="230"
+                                   Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding AutomationName}">
+                              <TextBox.Style>
+                                <Style TargetType="TextBox" BasedOn="{StaticResource AppTextBox}">
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMono}" Value="True">
+                                      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsNumber}" Value="True">
+                                      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBox.Style>
+                            </TextBox>
+                            <TextBlock Text="{Binding Unit}" FontSize="12.5"
+                                       Foreground="{DynamicResource MutedBrush}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                       Visibility="{Binding HasUnit, Converter={StaticResource BoolToVis}}" />
+                          </StackPanel>
+
+                          <!-- 多行 -->
+                          <TextBox Style="{StaticResource AppTextBox}" Height="86"
+                                   AcceptsReturn="True" TextWrapping="Wrap"
+                                   VerticalScrollBarVisibility="Auto"
+                                   VerticalContentAlignment="Top"
+                                   Padding="10,8" FontSize="12.5"
+                                   FontFamily="{DynamicResource Fn.MonoFont}"
+                                   Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding AutomationName}"
+                                   Visibility="{Binding IsMemo, Converter={StaticResource BoolToVis}}" />
+
+                          <!-- 下拉 -->
+                          <ComboBox Style="{StaticResource AppComboBox}" Width="230"
+                                    HorizontalAlignment="Left"
+                                    ItemsSource="{Binding Options}"
+                                    SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
+                                    DisplayMemberPath="Label"
+                                    AutomationProperties.Name="{Binding AutomationName}"
+                                    Visibility="{Binding IsOption, Converter={StaticResource BoolToVis}}" />
+
+                          <!-- 开关 -->
+                          <CheckBox Style="{StaticResource AppSwitch}"
+                                    HorizontalAlignment="Left"
+                                    IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                    AutomationProperties.Name="{Binding AutomationName}"
+                                    Visibility="{Binding IsToggle, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- 试算工具 -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,18"
+                          Visibility="{Binding IsToolsSelected, Converter={StaticResource BoolToVis}}">
+              <StackPanel>
+
+                <!-- 载体号试算 -->
+                <Border Background="{DynamicResource Panel2Brush}"
+                        BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource BtnCornerRadius}" Padding="16,13" Margin="0,0,0,12">
+                  <StackPanel>
+                    <Grid>
+                      <TextBlock Text="载体号试算" FontSize="13.5" FontWeight="Bold"
+                                 Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                      <Button Content="填示例" Style="{StaticResource AppSmallButton}"
+                              HorizontalAlignment="Right" Height="26" Padding="10,0" FontSize="11.5"
+                              Command="{Binding FillExampleCommand}" CommandParameter="epc"
+                              AutomationProperties.Name="载体号试算填示例" />
+                    </Grid>
+                    <TextBlock Text="贴一段标签数据，看按「载体号与过滤」组的规则会解析出什么载体号、会不会被过滤掉。"
+                               FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                               TextWrapping="Wrap" Margin="0,3,0,9" />
+                    <TextBox Style="{StaticResource AppTextBox}" FontFamily="{DynamicResource Fn.MonoFont}"
+                             FontSize="12.5"
+                             Text="{Binding EpcInput, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="载体号试算输入"
+                             ToolTip="十六进制标签数据，如 E20034120133FE0001533435" />
+                    <Button Content="试算载体号" Style="{StaticResource AppPrimaryButton}"
+                            Height="30" Padding="14,0" FontSize="12.5"
+                            HorizontalAlignment="Left" Margin="0,9,0,9"
+                            Command="{Binding TryEpcCommand}"
+                            AutomationProperties.Name="试算载体号" />
+                    <TextBox Text="{Binding EpcOutput, Mode=OneWay}" Style="{StaticResource ToolResultBox}"
+                             AutomationProperties.Name="载体号试算结果" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 报文试算 -->
+                <Border Background="{DynamicResource Panel2Brush}"
+                        BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource BtnCornerRadius}" Padding="16,13" Margin="0,0,0,12">
+                  <StackPanel>
+                    <Grid>
+                      <TextBlock Text="报文与应答试算" FontSize="13.5" FontWeight="Bold"
+                                 Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                      <Button Content="填示例" Style="{StaticResource AppSmallButton}"
+                              HorizontalAlignment="Right" Height="26" Padding="10,0" FontSize="11.5"
+                              Command="{Binding FillExampleCommand}" CommandParameter="message"
+                              AutomationProperties.Name="报文试算填示例" />
+                    </Grid>
+                    <TextBlock Text="看一条过账按当前模板发出去长什么样（首发 / 重发），再贴一行 MES 的回复，看会被判成什么。"
+                               FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                               TextWrapping="Wrap" Margin="0,3,0,9" />
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <TextBox Grid.Column="0" Style="{StaticResource AppTextBox}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
+                               Text="{Binding MsgCarrier, UpdateSourceTrigger=PropertyChanged}"
+                               AutomationProperties.Name="报文试算载体号"
+                               ToolTip="载体号，如 1351" />
+                      <TextBox Grid.Column="2" Style="{StaticResource AppTextBox}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
+                               Text="{Binding MsgStation, UpdateSourceTrigger=PropertyChanged}"
+                               AutomationProperties.Name="报文试算工位号"
+                               ToolTip="工位号，如 0003" />
+                    </Grid>
+                    <TextBox Style="{StaticResource AppTextBox}" FontFamily="{DynamicResource Fn.MonoFont}"
+                             FontSize="12.5" Margin="0,8,0,0"
+                             Text="{Binding MsgReply, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="报文试算服务器应答"
+                             ToolTip="贴一行 MES 的回复，如 REC@X1351&amp;0003:OK" />
+                    <Button Content="试算报文与应答" Style="{StaticResource AppPrimaryButton}"
+                            Height="30" Padding="14,0" FontSize="12.5"
+                            HorizontalAlignment="Left" Margin="0,9,0,9"
+                            Command="{Binding TryMessageCommand}"
+                            AutomationProperties.Name="试算报文与应答" />
+                    <TextBox Text="{Binding MessageOutput, Mode=OneWay}" Style="{StaticResource ToolResultBox}"
+                             AutomationProperties.Name="报文试算结果" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 命令帧试算 -->
+                <Border Background="{DynamicResource Panel2Brush}"
+                        BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource BtnCornerRadius}" Padding="16,13" Margin="0,0,0,12">
+                  <StackPanel>
+                    <Grid>
+                      <TextBlock Text="命令帧试算" FontSize="13.5" FontWeight="Bold"
+                                 Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                      <Button Content="填示例" Style="{StaticResource AppSmallButton}"
+                              HorizontalAlignment="Right" Height="26" Padding="10,0" FontSize="11.5"
+                              Command="{Binding FillExampleCommand}" CommandParameter="command"
+                              AutomationProperties.Name="命令帧试算填示例" />
+                    </Grid>
+                    <TextBlock Text="按当前帧格式把一条命令模板渲染成完整帧，逐段标出帧头、长度、地址、命令、数据、校验。"
+                               FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                               TextWrapping="Wrap" Margin="0,3,0,9" />
+
+                    <ComboBox Style="{StaticResource AppComboBox}" Height="32" FontSize="12.5"
+                              ItemsSource="{Binding CommandPresets}"
+                              SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                              DisplayMemberPath="Label"
+                              AutomationProperties.Name="命令模板预设"
+                              ToolTip="从当前配置里的命令模板中选一条填进下面的输入框" />
+
+                    <Grid Margin="0,8,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="88" />
+                      </Grid.ColumnDefinitions>
+                      <TextBox Grid.Column="0" Style="{StaticResource AppTextBox}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
+                               Text="{Binding CmdTemplate, UpdateSourceTrigger=PropertyChanged}"
+                               AutomationProperties.Name="命令模板"
+                               ToolTip="十六进制模板，首字节是命令码，如 74 {ant}" />
+                      <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5" Margin="8,0,0,0"
+                               Text="{Binding CmdAddress, UpdateSourceTrigger=PropertyChanged}"
+                               AutomationProperties.Name="命令帧试算设备地址"
+                               ToolTip="设备地址 0~254" />
+                      <TextBox Grid.Column="2" Style="{StaticResource AppTextBox}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5" Margin="8,0,0,0"
+                               Text="{Binding CmdAnt, UpdateSourceTrigger=PropertyChanged}"
+                               AutomationProperties.Name="命令帧试算天线号"
+                               ToolTip="天线号 0~7（模板里有 {ant} 时才用）" />
+                    </Grid>
+
+                    <Button Content="试算命令帧" Style="{StaticResource AppPrimaryButton}"
+                            Height="30" Padding="14,0" FontSize="12.5"
+                            HorizontalAlignment="Left" Margin="0,9,0,9"
+                            Command="{Binding TryCommandCommand}"
+                            AutomationProperties.Name="试算命令帧" />
+                    <TextBox Text="{Binding CommandOutput, Mode=OneWay}" Style="{StaticResource ToolResultBox}"
+                             AutomationProperties.Name="命令帧试算结果" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 应答帧试算 -->
+                <Border Background="{DynamicResource Panel2Brush}"
+                        BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource BtnCornerRadius}" Padding="16,13">
+                  <StackPanel>
+                    <Grid>
+                      <TextBlock Text="应答帧试算" FontSize="13.5" FontWeight="Bold"
+                                 Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
+                      <Button Content="填示例" Style="{StaticResource AppSmallButton}"
+                              HorizontalAlignment="Right" Height="26" Padding="10,0" FontSize="11.5"
+                              Command="{Binding FillExampleCommand}" CommandParameter="frame"
+                              AutomationProperties.Name="应答帧试算填示例" />
+                    </Grid>
+                    <TextBlock Text="贴一帧读写器的真实应答（从调试助手复制），看当前帧格式与应答解析规则能不能拆开它、校验对不对、能解出什么。"
+                               FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                               TextWrapping="Wrap" Margin="0,3,0,9" />
+                    <TextBox Style="{StaticResource AppTextBox}" FontFamily="{DynamicResource Fn.MonoFont}"
+                             FontSize="12.5"
+                             Text="{Binding FrameInput, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="应答帧试算输入"
+                             ToolTip="十六进制一帧，如 A0 04 01 74 10 D7" />
+                    <Button Content="试算应答帧" Style="{StaticResource AppPrimaryButton}"
+                            Height="30" Padding="14,0" FontSize="12.5"
+                            HorizontalAlignment="Left" Margin="0,9,0,9"
+                            Command="{Binding TryFrameCommand}"
+                            AutomationProperties.Name="试算应答帧" />
+                    <TextBox Text="{Binding FrameOutput, Mode=OneWay}" Style="{StaticResource ToolResultBox}"
+                             AutomationProperties.Name="应答帧试算结果" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- ======================== 底部状态条 ======================== -->
+      <Border Grid.Row="2" Background="{DynamicResource PanelBrush}"
+              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+              CornerRadius="{DynamicResource CardCornerRadius}"
+              Padding="16,9" Margin="0,14,0,0">
+        <Grid>
+          <TextBlock Text="{Binding StatusText}" FontSize="12.5"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     Margin="0,0,16,0">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding StatusTone}" Value="Ok">
+                    <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding StatusTone}" Value="Warn">
+                    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding StatusTone}" Value="Ng">
+                    <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <TextBlock Text="正在保存…" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="0,0,10,0"
+                       Visibility="{Binding IsSaving, Converter={StaticResource BoolToVis}}" />
+            <Button Content="还原" Style="{StaticResource AppGhostButton}"
+                    Height="30" Padding="13,0" FontSize="12.5"
+                    IsEnabled="{Binding HasUnsavedChanges}"
+                    Command="{Binding RevertCommand}"
+                    AutomationProperties.Name="还原通用配置修改" />
+            <Button Content="保存并生效" Style="{StaticResource AppPrimaryButton}"
+                    Height="30" Padding="15,0" FontSize="12.5" Margin="8,0,0,0"
+                    IsEnabled="{Binding IsIdle}"
+                    Command="{Binding SaveCommand}"
+                    AutomationProperties.Name="保存通用配置并生效" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

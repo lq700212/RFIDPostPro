@@ -46,14 +46,23 @@ namespace RFIDPostPro.Business
         /// <summary>退避起始（毫秒）。</summary>
         private const int BackoffStartMs = 5000;
 
-        /// <summary>退避上限（毫秒）。</summary>
+        /// <summary>读写器退避上限（毫秒）。</summary>
         private const int BackoffMaxMs = 30000;
+
+        /// <summary>MES 退避上限（毫秒），来自 <c>mes.reconnectMaxBackoffMs</c>。</summary>
+        private readonly int _mesBackoffMaxMs;
 
         private readonly object _lock = new object();
         private readonly List<IReaderClient> _readers = new List<IReaderClient>();
         private IMesClient _mes;
         private Timer _timer;
         private volatile bool _disposed;
+
+        /// <param name="mesBackoffMaxMs">MES 重连退避上限（毫秒）；≤0 用默认 30 秒</param>
+        public ConnectionMonitor(int mesBackoffMaxMs = 30000)
+        {
+            _mesBackoffMaxMs = mesBackoffMaxMs > 0 ? mesBackoffMaxMs : BackoffMaxMs;
+        }
 
         /// <summary>每台设备的下次尝试时刻（Environment.TickCount）。</summary>
         private readonly Dictionary<string, long> _nextAttempt = new Dictionary<string, long>();
@@ -166,7 +175,9 @@ namespace RFIDPostPro.Business
                 IReaderClient r = snapshot[i];
                 if (r == null || r.Config == null) continue;
 
-                // 已连接：只做 socket 层探活（IsConnected 内部会 Poll）
+                // 已连接：这里什么都不做。探活由 ReaderClient 自己的心跳负责
+                // （连续无应答它会自己断开），本类只负责"断了以后重连"。
+                // IsConnected 是无锁的只读状态，不会卡心跳线程。
                 if (r.IsConnected) continue;
 
                 string id = r.Config.Id;
@@ -183,9 +194,9 @@ namespace RFIDPostPro.Business
                 System.Threading.Tasks.Task.Run(() => TryConnectReader(target));
             }
 
-            // MES 重连
+            // MES 重连（HTTP 每次请求自成一次连接、"不上报"根本没有连接，都不需要重连）
             IMesClient mes = _mes;
-            if (mes != null && !mes.IsConnected)
+            if (mes != null && mes.NeedsReconnect && !mes.IsConnected)
             {
                 long due;
                 lock (_lock) { due = _mesNextAttempt; }
@@ -236,7 +247,7 @@ namespace RFIDPostPro.Business
                     fails++;
                     _failCount[id] = fails;
 
-                    int backoff = ComputeBackoff(fails);
+                    int backoff = ComputeBackoff(fails, BackoffMaxMs);
                     _nextAttempt[id] = unchecked(Environment.TickCount + backoff);
 
                     // 首次失败与每 5 次失败各记一条（防刷屏，但保证工程师能看到）
@@ -280,7 +291,7 @@ namespace RFIDPostPro.Business
                 else
                 {
                     _mesFailCount++;
-                    int backoff = ComputeBackoff(_mesFailCount);
+                    int backoff = ComputeBackoff(_mesFailCount, _mesBackoffMaxMs);
                     _mesNextAttempt = unchecked(Environment.TickCount + backoff);
 
                     if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
@@ -292,16 +303,17 @@ namespace RFIDPostPro.Business
             }
         }
 
-        /// <summary>5→10→20→30 秒的退避计算。</summary>
-        private static int ComputeBackoff(int failCount)
+        /// <summary>5→10→20→30 秒的退避计算（上限可配，低于起始值时按起始值）。</summary>
+        private static int ComputeBackoff(int failCount, int maxMs)
         {
+            int ceiling = Math.Max(BackoffStartMs, maxMs);
             if (failCount <= 1) return BackoffStartMs;
 
             long ms = BackoffStartMs;
-            for (int i = 2; i <= failCount && ms < BackoffMaxMs; i++)
+            for (int i = 2; i <= failCount && ms < ceiling; i++)
                 ms *= 2;
 
-            return (int)Math.Min(ms, BackoffMaxMs);
+            return (int)Math.Min(ms, ceiling);
         }
 
         private void OnReaderConnectionChanged(object sender, bool connected)

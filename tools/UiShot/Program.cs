@@ -11,6 +11,7 @@ using RFIDPostPro.App.Services;
 using RFIDPostPro.App.ViewModels;
 using RFIDPostPro.App.Views;
 using RFIDPostPro.Business;
+using RFIDPostPro.Domain.Configuration;
 
 namespace UiShot
 {
@@ -69,6 +70,7 @@ namespace UiShot
 
                 // 截图里的设备地址用示例段，README 不暴露旧线内网 IP
                 DemoSeeder.MaskAddresses(host);
+                DemoSeeder.SeedExampleMappings(host);
 
                 MainViewModel vm = new MainViewModel(host);
 
@@ -100,6 +102,8 @@ namespace UiShot
                 DemoSeeder.Seed(host, vm);
                 Pump(win);
 
+                DumpCatalogDiff(vm, host.Settings);
+
                 // 1~5：深色主题下逐页渲染（日志已并入首屏，不再有独立日志页）
                 vm.IsMainPageSelected = true;
                 Pump(win);
@@ -125,6 +129,31 @@ namespace UiShot
                 Pump(win);
                 Shot(win, outDir, "05_diagnostics.png");
 
+                // 通用配置页（dev 专属；同样靠上面真实登录 dev 才进得去）
+                vm.IsProtocolPageSelected = true;
+                Pump(win);
+                Shot(win, outDir, "06_protocol.png");
+
+                // 帧格式分组：开关 / 下拉 / 十六进制输入同屏
+                foreach (GroupViewModel g in vm.Protocol.Groups)
+                {
+                    if (g.Def.Key != "frame") continue;
+                    g.IsSelected = true;
+                    break;
+                }
+                Pump(win);
+                Shot(win, outDir, "06c_protocol_frame.png");
+
+                // 同一页的"试算工具"分组（左侧导航最后一项）
+                foreach (GroupViewModel g in vm.Protocol.Groups)
+                {
+                    if (!g.IsTools) continue;
+                    g.IsSelected = true;
+                    break;
+                }
+                Pump(win);
+                Shot(win, outDir, "06b_protocol_tools.png");
+
                 // 7：浅色主题对照（与 Ctrl+D 走同一个 ThemeService）
                 ThemeService.Apply(false);
                 vm.IsMainPageSelected = true;
@@ -144,6 +173,29 @@ namespace UiShot
                 }
                 catch { }
                 return 1;
+            }
+        }
+
+        /// <summary>
+        /// 打印"通用配置页里与出厂默认不同"的项。
+        /// <para>
+        /// 正常情况下全新配置应该一项都不差；截图里出现差异说明默认值有漂移
+        /// （目录里的默认值与配置工厂不一致），先在这里看见比在截图里猜快。
+        /// </para>
+        /// </summary>
+        private static void DumpCatalogDiff(MainViewModel vm, AppSettings settings)
+        {
+            if (vm.Protocol == null || settings == null) return;
+
+            foreach (GroupViewModel group in vm.Protocol.Groups)
+            {
+                foreach (FieldViewModel field in group.Fields)
+                {
+                    string current = field.Def.Get(settings);
+                    if (!string.Equals(current ?? "", field.Def.DefaultValue ?? "", StringComparison.Ordinal))
+                        Console.WriteLine("catalog-diff " + field.Path + " current=[" + current + "] default=["
+                            + field.Def.DefaultValue + "]");
+                }
             }
         }
 

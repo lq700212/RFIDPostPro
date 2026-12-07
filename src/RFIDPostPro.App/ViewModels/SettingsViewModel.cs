@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Kaleidoscope.Security;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 
@@ -30,8 +31,6 @@ namespace RFIDPostPro.App.ViewModels
 
         private string _mesIp;
         private string _mesPortText;
-        private string _mesProtocol;
-        private string _mesLineEnding;
         private string _mesSendTimeoutText;
         private string _retainDays;
         private string _minLevel;
@@ -45,8 +44,6 @@ namespace RFIDPostPro.App.ViewModels
         private string _licenseBadgeKind;
         private string _licenseDeviceCode;
 
-        public ObservableCollection<string> ProtocolOptions { get; private set; }
-        public ObservableCollection<string> LineEndingOptions { get; private set; }
         public ObservableCollection<string> LevelOptions { get; private set; }
 
         public ICommand SaveCommand { get; private set; }
@@ -62,8 +59,6 @@ namespace RFIDPostPro.App.ViewModels
             _host = host;
             _main = main;
 
-            ProtocolOptions = new ObservableCollection<string> { "兼容旧版（legacy）", "扩展字段（extended）" };
-            LineEndingOptions = new ObservableCollection<string> { "CRLF (\\r\\n)", "LF (\\n)" };
             LevelOptions = new ObservableCollection<string> { "Debug", "Info", "Warn", "Error" };
 
             SaveCommand = new RelayCommand(() => SaveAll());
@@ -97,16 +92,51 @@ namespace RFIDPostPro.App.ViewModels
             set { if (Set(ref _mesSendTimeoutText, value)) MarkDirty(); }
         }
 
-        public string MesProtocol
+        /// <summary>
+        /// MES 传输方式的只读回显（改传输方式、报文模板、应答判定去「通用配置」页）。
+        /// <para>
+        /// 【为什么这里只读】这个弹窗是给现场操作员改"地址"用的，改完点保存就重连；
+        /// 协议细节（传输方式、模板、关键字、回显核对）属于工程配置，放在 dev 专属页里，
+        /// 避免操作员顺手改错一个模板导致整条线上报全废。
+        /// </para>
+        /// </summary>
+        public string MesTransportText
         {
-            get { return _mesProtocol; }
-            set { if (Set(ref _mesProtocol, value)) MarkDirty(); }
+            get
+            {
+                if (_host.Settings == null || _host.Settings.Mes == null) return "";
+                MesSettings mes = _host.Settings.Mes;
+
+                string where;
+                switch (mes.TransportValue)
+                {
+                    case MesTransport.TcpClient: where = (mes.Ip ?? "") + " : " + mes.Port; break;
+                    case MesTransport.TcpServer: where = "监听 : " + mes.Port; break;
+                    case MesTransport.Serial: where = (mes.SerialPort ?? "") + " @ " + mes.BaudRate; break;
+                    case MesTransport.Http: where = mes.Url ?? ""; break;
+                    default: where = "不连接任何服务器"; break;
+                }
+
+                return SettingLabels.Label(mes.TransportValue) + " · " + where;
+            }
         }
 
-        public string MesLineEnding
+        /// <summary>上报闸门状态（"已打开 / 已关闭（只采集不上报）"）。</summary>
+        public string MesGateText
         {
-            get { return _mesLineEnding; }
-            set { if (Set(ref _mesLineEnding, value)) MarkDirty(); }
+            get
+            {
+                if (_host.Settings == null || _host.Settings.Mes == null) return "";
+                return _host.ReportingEnabled
+                    ? "上报闸门：已打开，新记录会发给 MES"
+                    : "上报闸门：已关闭，新记录只采集不上报";
+            }
+        }
+
+        /// <summary>闸门状态语义色：打开=Ok、关闭=Warn。</summary>
+        public string MesGateTone
+        {
+            get { return _host.ReportingEnabled ? "Ok" : "Warn"; }
         }
 
         /// <summary>MES 连接状态文字。</summary>
@@ -320,10 +350,6 @@ namespace RFIDPostPro.App.ViewModels
             _mesIp = mes.Ip;
             _mesPortText = mes.Port.ToString();
             _mesSendTimeoutText = mes.SendTimeoutMs.ToString();
-            _mesProtocol = mes.IsExtended ? "扩展字段（extended）" : "兼容旧版（legacy）";
-            _mesLineEnding = string.IsNullOrEmpty(mes.LineEnding) || mes.LineEnding == "\r\n"
-                ? "CRLF (\\r\\n)"
-                : "LF (\\n)";
 
             var log = _host.Settings.Logging;
             _retainDays = log.RetainDays.ToString();
@@ -334,7 +360,7 @@ namespace RFIDPostPro.App.ViewModels
             _hasUnsavedChanges = false;
 
             RaiseAll(nameof(MesIp), nameof(MesPortText), nameof(MesSendTimeoutText),
-                nameof(MesProtocol), nameof(MesLineEnding),
+                nameof(MesTransportText), nameof(MesGateText), nameof(MesGateTone),
                 nameof(RetainDays), nameof(MinLevel), nameof(LogCommFrames),
                 nameof(HasUnsavedChanges), nameof(MesStatusText), nameof(MesStatusBrush),
                 nameof(MesMetaText), nameof(ConfigPathText));
@@ -363,19 +389,29 @@ namespace RFIDPostPro.App.ViewModels
             // 品牌（公司名/产线名/Logo）不在弹窗里编辑，交付时直接改 appsettings.json。
             _host.Settings.Ui.Theme = ThemeService.IsDark ? "dark" : "light";
 
-            // MES：IP 与端口分开校验（设计稿拆成两个输入框）
-            string ip = (_mesIp ?? "").Trim();
-            if (ip.Length == 0)
-            {
-                DialogService.ShowMessage("保存失败", "MES 服务器 IP 不能为空。");
-                return false;
-            }
+            // MES：IP 与端口分开校验（设计稿拆成两个输入框）。
+            // 只有 TCP 客户端 / TCP 服务端模式才需要 IP 与端口；串口、HTTP、不上报模式跳过。
+            MesTransport transport = _host.Settings.Mes.TransportValue;
 
-            int port;
-            if (!int.TryParse((_mesPortText ?? "").Trim(), out port) || port <= 0 || port > 65535)
+            if (transport == MesTransport.TcpClient || transport == MesTransport.TcpServer)
             {
-                DialogService.ShowMessage("保存失败", "MES 端口必须是 1~65535 的数字。");
-                return false;
+                string ip = (_mesIp ?? "").Trim();
+
+                if (transport == MesTransport.TcpClient && ip.Length == 0)
+                {
+                    DialogService.ShowMessage("保存失败", "MES 服务器 IP 不能为空。");
+                    return false;
+                }
+
+                int port;
+                if (!int.TryParse((_mesPortText ?? "").Trim(), out port) || port <= 0 || port > 65535)
+                {
+                    DialogService.ShowMessage("保存失败", "MES 端口必须是 1~65535 的数字。");
+                    return false;
+                }
+
+                _host.Settings.Mes.Ip = ip;
+                _host.Settings.Mes.Port = port;
             }
 
             int sendTimeout;
@@ -385,11 +421,7 @@ namespace RFIDPostPro.App.ViewModels
                 return false;
             }
 
-            _host.Settings.Mes.Ip = ip;
-            _host.Settings.Mes.Port = port;
             _host.Settings.Mes.SendTimeoutMs = sendTimeout;
-            _host.Settings.Mes.Protocol = (_mesProtocol ?? "").StartsWith("扩展") ? "extended" : "legacy";
-            _host.Settings.Mes.LineEnding = (_mesLineEnding ?? "").StartsWith("LF") ? "\n" : "\r\n";
 
             int retain;
             if (int.TryParse(_retainDays, out retain) && retain >= 1 && retain <= 3650)

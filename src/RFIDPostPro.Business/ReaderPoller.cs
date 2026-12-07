@@ -1,33 +1,32 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
 using RFIDPostPro.Domain.Abstractions;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Business
 {
     /// <summary>
-    /// 单台读写器的轮询编排：按天线轮询读 EPC，把结果交给 <see cref="TagPipeline"/>。
+    /// 单台读写器的轮询编排：按配置的采集方式读标签，把结果交给 <see cref="TagPipeline"/>。
     ///
     /// <para>
-    /// 【轮询顺序：为什么是"天线轮转"而不是"天线并行"】<br/>
-    /// 协议是"选天线 → 读 EPC"两步（Docs/04 §2.2），同一台读写器同一时刻
-    /// 只能有一个天线在工作——这是硬件限制，不是实现选择。
-    /// 所以每台设备一个后台线程，按 0→1→...→7→0 轮转，
-    /// 一轮耗时 ≈ 8 × (选天线 + 读 EPC)，默认 200ms 间隔下约 1.6 秒/轮。
+    /// 【三种采集方式】
+    /// <list type="bullet">
+    /// <item><b>逐口轮询</b>：每口先发"设天线"再发"盘存"，一问多答（标签帧多条 + 结束帧一条）。
+    ///   最通用，同一时刻只有一口天线在工作，不存在串读。</item>
+    /// <item><b>快速轮询</b>：一条命令让读写器自己按顺序轮转多口天线，天线号从应答里解。
+    ///   省去逐口切换的往返，更快，但要读写器支持。</item>
+    /// <item><b>被动接收</b>：不发任何盘存命令，只收读写器主动上传的标签帧
+    ///   （读写器工作在自动模式 / 客户端模式时用）。</item>
+    /// </list>
     /// </para>
     ///
     /// <para>
-    /// 【单天线失败不能拖垮整台设备】FR-02.4：某个天线读失败（比如那个口
-    /// 线断了）只跳过它，继续下一个。如果连续多轮都失败，
-    /// 才认为设备有问题（由 ConnectionMonitor 的重连接管）。
-    /// </para>
-    ///
-    /// <para>
-    /// 【为什么不并发轮询 8 个天线】<br/>
-    /// 会写乱同一 socket（帧交错），且硬件不支持并行读。
-    /// 这是"看起来更快但必然出 bug"的优化，坚决不做。
+    /// 【单天线失败不能拖垮整台设备】某一口读失败（线断了、没接天线）只跳过它继续下一口；
+    /// 但<b>连续</b>多轮都失败（设备不应答）就主动断开，交给 ConnectionMonitor 重连——
+    /// 读写器偶尔会进入"连着但不回话"的状态，重连比干等有效。
     /// </para>
     ///
     /// <para>
@@ -38,21 +37,47 @@ namespace RFIDPostPro.Business
     /// </summary>
     public class ReaderPoller : IDisposable
     {
+        /// <summary>连续失败这么多轮就断开重连。</summary>
+        private const int FailThreshold = 8;
+
         private readonly IReaderClient _client;
         private readonly ReaderConfig _cfg;
+        private readonly ReaderSettings _settings;
+        private readonly FrameFormatSettings _format;
+        private readonly IFrameChecksum _checksum;
+        private readonly ReaderCommandSet _commands;
         private readonly TagPipeline _pipeline;
-        private readonly IRecordStore _dedup;
         private readonly int _pollIntervalMs;
         private readonly int _readTimeoutMs;
+        private readonly int _inventoryTimeoutMs;
+        private readonly byte _address;
+
+        private readonly int _setAntennaCommand = -1;
+        private readonly int _inventoryCommand = -1;
+        private readonly int _fastInventoryCommand = -1;
+
+        /// <summary>逐口盘存帧（不随天线变，构造时渲染一次）。</summary>
+        private byte[] _inventoryFrame;
+
+        /// <summary>快速轮询帧（启用的天线集合固定后不变）。</summary>
+        private byte[] _fastInventoryFrame;
+
+        /// <summary>命令模板无效时的原因（非空则这台设备不轮询，只记警告）。</summary>
+        private readonly string _buildError;
+
+        /// <summary>参与轮询的天线口（掩码开 + 映射启用 + 已配工位）。</summary>
+        private readonly HashSet<int> _activeAntennas = new HashSet<int>();
 
         private Thread _thread;
         private volatile bool _running;
         private volatile bool _disposed;
+        private int _consecutiveFails;
+        private long _lastWarnTick;
 
-        /// <summary>当前轮询到的天线（界面"正在读天线 N"用）。</summary>
-        private volatile int _currentAntenna;
+        /// <summary>当前轮询到的天线（-1 = 未在轮询 / 被动模式 / 快速轮询）。</summary>
+        private volatile int _currentAntenna = -1;
 
-        /// <summary>统计：本轮询器累计成功的读取次数 / 空读次数 / 失败次数。</summary>
+        /// <summary>统计：累计读到的标签次数 / 空读次数 / 失败次数。</summary>
         public long HitCount { get; private set; }
         public long EmptyCount { get; private set; }
         public long FailCount { get; private set; }
@@ -60,40 +85,106 @@ namespace RFIDPostPro.Business
         /// <summary>当前天线号（-1 = 未在轮询）。</summary>
         public int CurrentAntenna { get { return _currentAntenna; } }
 
-        /// <summary>是否正在运行。</summary>
+        /// <summary>这台轮询器的设备配置。</summary>
+        public ReaderConfig Config { get { return _cfg; } }
+
         public bool IsRunning { get { return _running; } }
 
-        /// <summary>诊断：读取结果通知（原始帧 + 解析出的 EPC），抓包页用。</summary>
+        /// <summary>当前使用的采集方式（界面显示用）。</summary>
+        public InventoryMode Mode { get { return _settings.InventoryModeValue; } }
+
+        /// <summary>命令模板无效的原因（null = 正常）。界面要让工程师看见它。</summary>
+        public string BuildError { get { return _buildError; } }
+
+        /// <summary>诊断：读取结果通知（原始帧 + 说明），抓包页用。</summary>
         public event EventHandler<ReadAttemptEventArgs> ReadAttempt;
 
-        /// <summary>警告（天线读失败等），由 AppHost 转发到日志。</summary>
+        /// <summary>警告（命令模板无效等），由 AppHost 转发到日志。</summary>
         public event EventHandler<string> Warning;
 
-        public ReaderPoller(IReaderClient client, TagPipeline pipeline, IRecordStore dedup,
-            int pollIntervalMs, int readTimeoutMs)
+        public ReaderPoller(IReaderClient client, ReaderSettings settings, TagPipeline pipeline)
         {
             if (client == null) throw new ArgumentNullException(nameof(client));
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
 
             _client = client;
-            _cfg = client.Config;
+            _cfg = client.Config ?? new ReaderConfig();
+            _settings = settings;
+            _format = settings.Frame ?? new FrameFormatSettings();
+            _checksum = _format.CreateChecksum();
+            _commands = settings.Commands ?? new ReaderCommandSet();
             _pipeline = pipeline;
-            _dedup = dedup;
-            _pollIntervalMs = Math.Max(50, pollIntervalMs);
-            _readTimeoutMs = Math.Max(50, readTimeoutMs);
+            _pollIntervalMs = Math.Max(0, settings.PollIntervalMs);
+            _readTimeoutMs = Math.Max(50, settings.ReadTimeoutMs);
+            _inventoryTimeoutMs = Math.Max(100, settings.InventoryTimeoutMs);
+            _address = (byte)_cfg.EffectiveAddress(settings.Address);
 
-            // 帧级异常（校验失败/结构不合法）在客户端内部检测，这里统一转成
-            // 诊断页的"接收异常"行。客户端与轮询器同生共死，无需手动解绑。
+            _setAntennaCommand = _commands.GetCommandCode(_commands.SetAntenna);
+            _inventoryCommand = _commands.GetCommandCode(_commands.Inventory);
+            _fastInventoryCommand = _commands.GetCommandCode(_commands.FastInventory);
+
+            for (int a = 0; a < 8; a++)
+            {
+                if (_cfg.ShouldPollAntenna(a)) _activeAntennas.Add(a);
+            }
+
+            // 帧级异常（校验失败 / 结构不合法）在客户端内部检测，这里统一转成诊断页的异常行
             _client.FrameIssue += OnFrameIssue;
+
+            _buildError = BuildFrames();
+
+            if (Mode == InventoryMode.Passive)
+                _client.FrameArrived += OnFrameArrived;
+        }
+
+        /// <summary>渲染各命令帧；返回错误原因（null = 全部可用）。</summary>
+        private string BuildFrames()
+        {
+            string error = _commands.Validate();
+            if (error != null) return error;
+
+            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas);
+
+            switch (Mode)
+            {
+                case InventoryMode.Passive:
+                    if (_inventoryCommand < 0 && _fastInventoryCommand < 0)
+                        return "被动接收模式需要至少一条盘存命令模板（用来认应答的命令字）";
+                    return null;
+
+                case InventoryMode.FastRoundRobin:
+                    if (_fastInventoryCommand < 0)
+                        return "快速轮询模式需要配置快速轮询命令模板";
+                    return Build(_commands.FastInventory, vars, out _fastInventoryFrame);
+
+                default:
+                    if (_inventoryCommand < 0)
+                        return "逐口轮询模式需要配置盘存命令模板";
+                    return Build(_commands.Inventory, vars, out _inventoryFrame);
+            }
+        }
+
+        private string Build(string template, Dictionary<string, int> vars, out byte[] frame)
+        {
+            string error;
+            frame = ReaderCommandSet.BuildFrame(template, vars, _format, _checksum, out error);
+            return error;
         }
 
         public void Start()
         {
             if (_running || _disposed) return;
 
+            if (_buildError != null)
+            {
+                RaiseWarning("设备[" + _cfg.Name + "] 的命令模板无效，无法采集：" + _buildError);
+                return;
+            }
+
             _running = true;
             _thread = new Thread(Loop);
             _thread.IsBackground = true;
-            _thread.Name = "ReaderPoller." + (_cfg == null ? "?" : _cfg.Id);
+            _thread.Name = "ReaderPoller." + _cfg.Id;
             _thread.Start();
         }
 
@@ -119,35 +210,47 @@ namespace RFIDPostPro.Business
             {
                 try
                 {
-                    if (_cfg == null || !_cfg.Enabled)
+                    if (!_cfg.Enabled)
                     {
-                        Thread.Sleep(_pollIntervalMs);
+                        Thread.Sleep(Math.Max(200, _pollIntervalMs));
                         continue;
                     }
 
                     // 设备没连上就歇一会（重连由 ConnectionMonitor 负责）
-                    if (!_client.IsConnected)
+                    if (!_client.IsConnected && !_client.EnsureConnected())
                     {
-                        if (!_client.EnsureConnected())
-                        {
-                            Thread.Sleep(Math.Max(500, _pollIntervalMs));
-                            continue;
-                        }
-                    }
-
-                    // 找一个该轮询的天线（跳过掩码关闭/未映射/未启用的）
-                    int target = FindNextAntenna(antenna);
-                    if (target < 0)
-                    {
-                        // 这台设备一个可轮询的天线都没有：歇久一点，别空转烧 CPU
                         Thread.Sleep(Math.Max(500, _pollIntervalMs));
                         continue;
                     }
 
-                    antenna = target;
-                    _currentAntenna = target;
+                    InventoryMode mode = Mode;
 
-                    PollOneAntenna(target);
+                    // 被动接收：只收不发，帧由 FrameArrived 事件送进来
+                    if (mode == InventoryMode.Passive)
+                    {
+                        Thread.Sleep(Math.Max(200, _pollIntervalMs));
+                        continue;
+                    }
+
+                    // 这台设备一个可轮询的天线都没有：歇久一点，别空转烧 CPU
+                    if (_activeAntennas.Count == 0)
+                    {
+                        Thread.Sleep(Math.Max(500, _pollIntervalMs));
+                        continue;
+                    }
+
+                    if (mode == InventoryMode.FastRoundRobin)
+                    {
+                        FastInventory();
+                    }
+                    else
+                    {
+                        int target = FindNextAntenna(antenna);
+                        antenna = target;
+                        _currentAntenna = target;
+                        PollOneAntenna(target);
+                        _currentAntenna = -1;
+                    }
 
                     Thread.Sleep(_pollIntervalMs);
                 }
@@ -159,7 +262,7 @@ namespace RFIDPostPro.Business
                 {
                     // 线程绝不能死：任何异常都吃掉继续下一轮
                     FailCount++;
-                    RaiseWarning("设备[" + (_cfg == null ? "?" : _cfg.Name) + "] 轮询异常：" + ex.Message);
+                    RaiseWarning("设备[" + _cfg.Name + "] 轮询异常：" + ex.Message);
                     try { Thread.Sleep(500); } catch { }
                 }
             }
@@ -167,164 +270,271 @@ namespace RFIDPostPro.Business
             _currentAntenna = -1;
         }
 
-        /// <summary>
-        /// 从 <paramref name="from"/> 开始找下一个可轮询的天线（环形）。
-        /// 找不到返回 -1。
-        /// </summary>
+        /// <summary>从 <paramref name="from"/> 的下一口开始找下一个可轮询的天线（环形）。</summary>
         private int FindNextAntenna(int from)
         {
-            for (int i = 0; i < 8; i++)
+            for (int i = 1; i <= 8; i++)
             {
                 int idx = (from + i) % 8;
-                if (_cfg.ShouldPollAntenna(idx)) return idx;
+                if (_activeAntennas.Contains(idx)) return idx;
             }
-            return -1;
+            return from;
         }
 
         /// <summary>
-        /// 轮询单个天线：选天线 → 读 EPC → 交管道。
+        /// 轮询单个天线：设天线 → 盘存 → 交管道。
         /// </summary>
         private void PollOneAntenna(int antenna)
         {
-            // ① 选天线（CMD=0x8B，DATA=[天线号, 0x00]）
-            //    实测帧：A0 0A 01 8B 01 00 4D 00 00 00 02（Docs/04 §2.2）
-            byte[] selectFrame = ReaderFrame.Build(0x01, 0x8B, new byte[] { (byte)antenna, 0x00 }, null);
-            ReaderFrame selectReply = _client.Transact(selectFrame, _readTimeoutMs);
-
-            RaiseAttempt(true, selectFrame, "选天线 " + antenna, false);
-
-            if (selectReply == null)
+            // ① 设天线（命令模板留空 = 跳过，单口读写器或快速轮询都用不着）
+            if (_setAntennaCommand >= 0)
             {
-                FailCount++;
-                // 不刷屏：单次失败很常见（该口没标签时也可能无应答），
-                // 但抓包页必须能看到"发了没回"，否则排障时无法区分
-                // "设备没回"和"我们没发/解析错"。
-                RaiseAttempt(false, null, "无应答：" + SafeLastError(), true);
+                Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas);
+                vars["ant"] = antenna;
+
+                string error;
+                byte[] selectFrame = ReaderCommandSet.BuildFrame(_commands.SetAntenna, vars, _format, _checksum, out error);
+                if (selectFrame == null)
+                {
+                    Fail("设天线命令模板无效：" + error);
+                    return;
+                }
+
+                RaiseAttempt(true, selectFrame, "设天线 " + antenna, false);
+
+                ReaderFrame selectReply = _client.Transact(selectFrame, (byte)_setAntennaCommand, _readTimeoutMs);
+                if (selectReply == null)
+                {
+                    Fail("设天线无应答：" + SafeLastError());
+                    return;
+                }
+
+                bool ok = selectReply.IsSuccess(_format);
+                RaiseAttempt(false, selectReply.Raw, ok ? "设天线应答：成功" : "设天线应答：" + ReaderErrorCode.Describe(selectReply.StatusCode), !ok);
+
+                if (!ok)
+                {
+                    Fail("设天线被拒绝：" + ReaderErrorCode.Describe(selectReply.StatusCode));
+                    return;
+                }
+            }
+
+            // ② 盘存（一问多答：标签帧多条 + 结束帧一条）
+            List<ReaderFrame> frames = _client.TransactMulti(_inventoryFrame, (byte)_inventoryCommand,
+                _inventoryTimeoutMs, IsEndFrame);
+
+            if (frames.Count == 0)
+            {
+                Fail("盘存无应答：" + SafeLastError());
                 return;
             }
 
-            RaiseAttempt(false, selectReply.Raw, "选天线应答", false);
+            _consecutiveFails = 0;
 
-            // ② 从应答里取标签数量（末两字节，实测 00 01 / 00 02 / 00 00）
-            int tagCount = ParseTagCount(selectReply);
-            if (tagCount <= 0)
+            List<TagReply> tags = new List<TagReply>();
+            for (int i = 0; i < frames.Count; i++)
+            {
+                InventoryReplyKind kind = Classify(frames[i]);
+
+                if (kind == InventoryReplyKind.Tag)
+                {
+                    TagReply tag;
+                    string error;
+                    if (TagReplyParser.TryParseTag(frames[i], _settings.TagReply, antenna, out tag, out error))
+                    {
+                        tags.Add(tag);
+                        RaiseAttempt(false, frames[i].Raw, DescribeTag(tag), false);
+                    }
+                    else
+                    {
+                        RaiseAttempt(false, frames[i].Raw, "标签应答解析失败：" + error, true);
+                    }
+                }
+                else if (kind == InventoryReplyKind.Error)
+                {
+                    RaiseAttempt(false, frames[i].Raw, "盘存返回错误：" + DescribeError(frames[i]), true);
+                }
+                else if (kind == InventoryReplyKind.End)
+                {
+                    RaiseAttempt(false, frames[i].Raw, "盘存结束帧", false);
+                }
+                else if (kind == InventoryReplyKind.Unknown)
+                {
+                    RaiseAttempt(false, frames[i].Raw, "未知的盘存应答（数据区 " + (frames[i].Data == null ? 0 : frames[i].Data.Length) + " 字节）", false);
+                }
+            }
+
+            if (tags.Count == 0)
             {
                 EmptyCount++;
-                return;     // 该天线当前没有标签，正常情况
+                return;         // 该天线当前没有标签，正常情况
             }
 
-            // ③ 逐个读 EPC（CMD=0x8B，DATA=[天线, 0x30, ...]）
-            for (int t = 0; t < tagCount && _running; t++)
-            {
-                byte[] readFrame = BuildReadEpcFrame(antenna);
-                ReaderFrame readReply = _client.Transact(readFrame, _readTimeoutMs);
-                RaiseAttempt(true, readFrame, "读 EPC（天线 " + antenna + "）", false);
+            EmitTags(tags);
+        }
 
-                if (readReply == null)
+        /// <summary>快速轮询：一条命令让读写器轮转全部启用的天线。</summary>
+        private void FastInventory()
+        {
+            List<ReaderFrame> frames = _client.TransactMulti(_fastInventoryFrame, (byte)_fastInventoryCommand,
+                _inventoryTimeoutMs, IsEndFrame);
+
+            if (frames.Count == 0)
+            {
+                Fail("快速轮询无应答：" + SafeLastError());
+                return;
+            }
+
+            _consecutiveFails = 0;
+
+            List<TagReply> tags = new List<TagReply>();
+            for (int i = 0; i < frames.Count; i++)
+            {
+                if (Classify(frames[i]) != InventoryReplyKind.Tag) continue;
+
+                TagReply tag;
+                string error;
+                if (TagReplyParser.TryParseTag(frames[i], _settings.TagReply, 0, out tag, out error))
                 {
-                    FailCount++;
-                    RaiseAttempt(false, null, "无应答：" + SafeLastError(), true);
-                    continue;
+                    tags.Add(tag);
+                    RaiseAttempt(false, frames[i].Raw, DescribeTag(tag), false);
+                }
+                else
+                {
+                    RaiseAttempt(false, frames[i].Raw, "标签应答解析失败：" + error, true);
+                }
+            }
+
+            if (tags.Count == 0)
+            {
+                EmptyCount++;
+                return;
+            }
+
+            EmitTags(tags);
+        }
+
+        /// <summary>被动接收：读线程送来一帧，是标签就交管道。</summary>
+        private void OnFrameArrived(object sender, ReaderFrameEventArgs e)
+        {
+            if (e == null || e.Frame == null || !_running || !_cfg.Enabled) return;
+
+            try
+            {
+                InventoryReplyKind kind = Classify(e.Frame);
+
+                // 被动模式下所有帧都是读写器主动发的，诊断页要能看到非标签帧（结束帧 / 错误帧）
+                if (kind != InventoryReplyKind.Tag)
+                {
+                    if (kind == InventoryReplyKind.Error)
+                        RaiseAttempt(false, e.Frame.Raw, "上传错误帧：" + DescribeError(e.Frame), true);
+                    return;
                 }
 
-                RaiseAttempt(false, readReply.Raw, "读 EPC 应答", false);
+                TagReply tag;
+                string error;
+                if (!TagReplyParser.TryParseTag(e.Frame, _settings.TagReply, 0, out tag, out error))
+                {
+                    RaiseAttempt(false, e.Frame.Raw, "标签应答解析失败：" + error, true);
+                    return;
+                }
 
-                string epc = ExtractEpc(readReply);
-                if (string.IsNullOrEmpty(epc)) continue;
+                RaiseAttempt(false, e.Frame.Raw, DescribeTag(tag), false);
 
-                HitCount++;
-
-                if (_pipeline != null)
-                    _pipeline.Process(epc, _cfg, antenna, _dedup);
+                List<TagReply> tags = new List<TagReply>();
+                tags.Add(tag);
+                EmitTags(tags);
             }
-        }
-
-        /// <summary>
-        /// 组"读 EPC"命令帧。
-        ///
-        /// <para>
-        /// 【命令字来源】实测帧 <c>A0 13 01 8B 55 30 ...</c>（LEN=19），
-        /// 其中 <c>0x30</c> 是 UHF Gen2 标准"读 EPC 区"命令字（Docs/04 §2.2）。
-        /// 但<b>其余参数字节（0x55 及后续 12 字节）含义未确认</b>——
-        /// 逆向只能看到字节，看不到语义。这里按"照抄实测帧结构 + 替换天线号"的方式组帧，
-        /// 是最保守的做法：至少与旧版发出的字节形态一致。
-        /// </para>
-        ///
-        /// <para>
-        /// 【必须现场联调确认】拿到厂家协议文档后，这个方法的 DATA 区要按文档重写。
-        /// 现在这样组帧，设备可能不认——所以界面上必须有"联调中"的提示，
-        /// 不能让用户以为已经能用了。
-        /// </para>
-        /// </summary>
-        private static byte[] BuildReadEpcFrame(int antenna)
-        {
-            // 实测：A0 13 01 8B | 55 30 00 00 00 00 00 00 00 00 00 00 00 01 1A | 38
-            //       DATA 区 15 字节（LEN=0x13=19，总长 20，减去 5 个固定字节 = 15）
-            byte[] data = new byte[15];
-            data[0] = 0x55;                 // 实测固定值（含义未确认）
-            data[1] = 0x30;                 // 读 EPC 区（UHF Gen2 标准命令字）
-            data[2] = (byte)antenna;        // 天线号（照抄实测帧里天线在 DATA[2] 的位置）
-            // data[3..12] 保持 0（实测帧里这一段基本为 0）
-            data[13] = 0x01;                // 实测固定值
-            data[14] = 0x1A;                // 实测固定值（可能是超时/长度参数）
-
-            return ReaderFrame.Build(0x01, 0x8B, data, null);
-        }
-
-        /// <summary>
-        /// 从选天线应答里取标签数量。
-        ///
-        /// <para>
-        /// 【依据】实测帧末两字节 <c>00 02</c> / <c>00 01</c> / <c>00 00</c>
-        /// 与当时的标签数吻合（Docs/04 §2.2 表格），推断为大端 uint16。
-        /// 这是 <b>B 级推断</b>，不是 A 级确认——所以解析失败时按 0 处理（不读），
-        /// 宁可漏读也不要按错误数量发一堆无意义的读命令。
-        /// </para>
-        /// </summary>
-        private static int ParseTagCount(ReaderFrame frame)
-        {
-            if (frame == null || frame.Data == null || frame.Data.Length < 2) return 0;
-
-            int n = frame.Data.Length;
-            int count = (frame.Data[n - 2] << 8) | frame.Data[n - 1];
-
-            // 防御：标签数量不可能超过几十个，异常值按 0 处理
-            if (count < 0 || count > 64) return 0;
-            return count;
-        }
-
-        /// <summary>
-        /// 从读 EPC 应答里提取 EPC 十六进制字符串。
-        ///
-        /// <para>
-        /// 【怎么找 EPC】标准 UHF Gen2 的 EPC 是 96 bit = 12 字节。
-        /// 应答帧的 DATA 区里，前若干字节是命令/状态回显，EPC 在尾部。
-        /// 这里按"取末尾 12 字节"处理（与实测帧 <c>... 00 01 1A 38</c> 的形态吻合）。
-        /// </para>
-        ///
-        /// <para>
-        /// 【B 级推断，必须现场校准】真正的偏移要拿真实设备的应答帧来定。
-        /// 所以这个方法留了"整个 DATA 区也一起给诊断页看"的通道——
-        /// 联调时工程师看诊断页就能确定偏移，然后改这一处。
-        /// </para>
-        /// </summary>
-        private static string ExtractEpc(ReaderFrame frame)
-        {
-            if (frame == null || frame.Data == null || frame.Data.Length < 12) return null;
-
-            int start = frame.Data.Length - 12;
-            byte[] epc = new byte[12];
-            Array.Copy(frame.Data, start, epc, 0, 12);
-
-            // 全 0 视为无效（设备没读到标签时常返回全 0）
-            bool allZero = true;
-            for (int i = 0; i < epc.Length; i++)
+            catch (Exception ex)
             {
-                if (epc[i] != 0) { allZero = false; break; }
+                RaiseWarning("设备[" + _cfg.Name + "] 处理上传帧异常：" + ex.Message);
             }
-            if (allZero) return null;
+        }
 
-            return ReaderFrame.ToHex(epc).Replace(" ", "");
+        /// <summary>标签帧的可读注释（诊断页报文流）。</summary>
+        private static string DescribeTag(TagReply tag)
+        {
+            string rssi = tag.RssiDbm == TagReply.RssiUnknown ? "" : "  " + tag.RssiDbm + " dBm";
+            return "标签  EPC=" + tag.Epc + "  天线" + tag.Antenna + rssi;
+        }
+
+        /// <summary>
+        /// 应用多标签取舍后交给管道。
+        /// "每天线只取最强"用于工位上同时有多张标签、只关心最近那张的场景——
+        /// 载体标签与产品标签贴在一起时，信号强的才是真正在读的那张。
+        /// </summary>
+        private void EmitTags(List<TagReply> tags)
+        {
+            ICollection<TagReply> output = tags;
+
+            if (_pipeline != null && _pipeline.KeepStrongestPerAntenna && tags.Count > 1)
+            {
+                Dictionary<int, TagReply> best = new Dictionary<int, TagReply>();
+                for (int i = 0; i < tags.Count; i++)
+                {
+                    TagReply current;
+                    if (!best.TryGetValue(tags[i].Antenna, out current) || IsStronger(tags[i], current))
+                        best[tags[i].Antenna] = tags[i];
+                }
+                output = best.Values;
+            }
+
+            foreach (TagReply tag in output)
+            {
+                HitCount++;
+                if (_pipeline != null) _pipeline.Process(tag, _cfg);
+            }
+        }
+
+        private static bool IsStronger(TagReply a, TagReply b)
+        {
+            if (a.RssiDbm == TagReply.RssiUnknown) return false;
+            if (b.RssiDbm == TagReply.RssiUnknown) return true;
+            return a.RssiDbm > b.RssiDbm;
+        }
+
+        /// <summary>这帧是不是盘存结束帧。</summary>
+        private bool IsEndFrame(ReaderFrame frame)
+        {
+            return Classify(frame) == InventoryReplyKind.End;
+        }
+
+        private InventoryReplyKind Classify(ReaderFrame frame)
+        {
+            return TagReplyParser.Classify(frame, _format, _settings.TagReply, _inventoryCommand, _fastInventoryCommand);
+        }
+
+        /// <summary>错误码帧的可读释义（兼容"天线号 + 错误码"的两字节形式）。</summary>
+        private static string DescribeError(ReaderFrame frame)
+        {
+            if (frame == null || frame.Data == null || frame.Data.Length == 0) return "无数据";
+
+            // 两字节的 0x8A 形式是「天线号 + 0x22 天线未连接」
+            if (frame.Data.Length == 2 && frame.Data[1] == 0x22)
+                return "天线 " + frame.Data[0] + " 未连接（0x22）";
+
+            return ReaderErrorCode.Describe(frame.StatusCode);
+        }
+
+        /// <summary>
+        /// 记一次失败；连续太多次就断开让 ConnectionMonitor 重连，并节流地记一条警告。
+        /// </summary>
+        private void Fail(string reason)
+        {
+            FailCount++;
+            RaiseAttempt(false, null, reason, true);
+
+            if (++_consecutiveFails < FailThreshold) return;
+
+            _consecutiveFails = 0;
+            _client.Disconnect();
+
+            long now = Environment.TickCount;
+            if (unchecked(now - _lastWarnTick) > 30000)
+            {
+                _lastWarnTick = now;
+                RaiseWarning("设备[" + _cfg.Name + "] 连续 " + FailThreshold + " 轮没有正常应答（最近一次：" + reason + "），已断开等待重连");
+            }
         }
 
         private void RaiseAttempt(bool isSend, byte[] raw, string note, bool abnormal,
@@ -339,7 +549,7 @@ namespace RFIDPostPro.Business
             e.Note = note;
             e.IsAbnormal = abnormal;
             e.IsChecksumFailure = checksumFailure;
-            e.ReaderId = _cfg == null ? "" : _cfg.Id;
+            e.ReaderId = _cfg.Id ?? "";
 
             try { handler(this, e); }
             catch { }
@@ -352,13 +562,6 @@ namespace RFIDPostPro.Business
             RaiseAttempt(false, e.Raw, e.Note, true, e.IsChecksumFailure);
         }
 
-        /// <summary>
-        /// 读客户端最近一次失败原因。
-        /// <para>
-        /// LastError 内部会拿通讯锁；这里在 Transact 已经返回之后调用，
-        /// 正常不会阻塞。仍做兜底，避免任何异常把轮询线程带崩。
-        /// </para>
-        /// </summary>
         private string SafeLastError()
         {
             try

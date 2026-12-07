@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 
 namespace RFIDPostPro.Infrastructure.Storage
@@ -200,30 +201,6 @@ namespace RFIDPostPro.Infrastructure.Storage
             }
         }
 
-        /// <summary>
-        /// 取出所有"重发时间已到"的记录（按 ReadAt + 间隔 判定）。
-        /// 上报线程周期性调它来触发重发（Docs/03 §6 重发调度）。
-        /// </summary>
-        public List<ReadRecord> TakeDueForResend(TimeSpan interval, int maxResendTimes)
-        {
-            List<ReadRecord> due = new List<ReadRecord>();
-            DateTime now = DateTime.Now;
-
-            lock (_lock)
-            {
-                for (int i = 0; i < _items.Count; i++)
-                {
-                    ReadRecord r = _items[i];
-                    if (r.Status == ReadStatus.Sent) continue;       // 在途，等超时再说
-                    if (r.ResendCount > maxResendTimes) continue;
-
-                    if (now - r.ReadAt >= interval)
-                        due.Add(r);
-                }
-            }
-            return due;
-        }
-
         public void Clear()
         {
             lock (_lock)
@@ -252,7 +229,8 @@ namespace RFIDPostPro.Infrastructure.Storage
                     copy = new List<ReadRecord>(_items);
                 }
 
-                // 只存必要字段（用轻量 DTO 避免序列化整个实体带来兼容负担）
+                // 只存必要字段（用轻量 DTO 避免序列化整个实体带来兼容负担）。
+                // 报文原文也存：模板以后改了，重启后补发的仍然是当初那一条（与服务器对账时口径一致）
                 List<PendingItemDto> dtos = new List<PendingItemDto>(copy.Count);
                 for (int i = 0; i < copy.Count; i++)
                 {
@@ -266,8 +244,13 @@ namespace RFIDPostPro.Infrastructure.Storage
                     d.ReaderName = r.ReaderName;
                     d.Antenna = r.Antenna;
                     d.ReadAt = r.ReadAt;
+                    d.Direction = (int)r.Direction;
+                    d.RawEpc = r.RawEpc;
+                    d.RssiDbm = r.RssiDbm;
                     d.ResendCount = r.ResendCount;
-                    d.Status = (int)r.Status;
+                    d.Sequence = r.Sequence;
+                    d.LastError = r.LastError;
+                    d.MessageText = r.MessageText;
                     dtos.Add(d);
                 }
 
@@ -312,7 +295,14 @@ namespace RFIDPostPro.Infrastructure.Storage
                         r.ReaderName = d.ReaderName;
                         r.Antenna = d.Antenna;
                         r.ReadAt = d.ReadAt;
+                        r.Direction = (ReadDirection)d.Direction;
+                        r.RawEpc = d.RawEpc;
+                        r.RssiDbm = d.RssiDbm;
                         r.ResendCount = d.ResendCount;
+                        r.Sequence = d.Sequence;
+                        r.LastError = d.LastError;
+                        r.MessageText = d.MessageText;
+                        r.MesResult = MesResult.None;
                         // 恢复时一律回到 Pending：上次进程退出时可能在途，
                         // 不能假设服务器收到了（宁可重发一次，也不能丢）
                         r.Status = ReadStatus.Pending;
@@ -348,8 +338,13 @@ namespace RFIDPostPro.Infrastructure.Storage
             public string ReaderName { get; set; }
             public int Antenna { get; set; }
             public DateTime ReadAt { get; set; }
+            public int Direction { get; set; }
+            public string RawEpc { get; set; }
+            public int? RssiDbm { get; set; }
             public int ResendCount { get; set; }
-            public int Status { get; set; }
+            public long Sequence { get; set; }
+            public string LastError { get; set; }
+            public string MessageText { get; set; }
         }
     }
 }

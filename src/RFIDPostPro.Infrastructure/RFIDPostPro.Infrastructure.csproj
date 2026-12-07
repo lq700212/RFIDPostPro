@@ -29,6 +29,13 @@
     <OutputType>Library</OutputType>
   </PropertyGroup>
 
+  <!--
+    【串口与 HTTP 不需要额外引用】System.IO.Ports.SerialPort 与 System.Net.HttpWebRequest
+    在 .NET Framework 上的实现都在 System.dll 里（SDK 隐式引用），直接用即可。
+    不要加 <Reference Include="System.IO.Ports" />：那是一个独立的类型转发壳，
+    部分机器的参考程序集目录里没有它，会报 MSB3245 警告（通讯库主工程就带着这个警告）。
+  -->
+
   <ItemGroup>
     <!-- 配置读写：System.Text.Json 在 net472 上可正常工作（netstandard2.0 产物） -->
     <PackageReference Include="System.Text.Json" Version="8.0.5" />

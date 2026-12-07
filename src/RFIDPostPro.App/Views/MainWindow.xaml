@@ -422,6 +422,38 @@
                     </Grid>
                   </Button>
 
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="通用配置"
+                          Command="{Binding GoProtocolCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="⚙" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="通用配置" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="协议 · 解析 · 上报 · MES" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="开发者"
+                                          Tone="Warn"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
                   <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
                   <TextBlock Text="系统" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
                              Margin="13,7,0,3" />
@@ -601,6 +633,9 @@
             </DataTemplate>
             <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}">
               <views:DiagnosticsView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ProtocolViewModel}">
+              <views:ProtocolView />
             </DataTemplate>
           </ContentControl.Resources>
         </ContentControl>

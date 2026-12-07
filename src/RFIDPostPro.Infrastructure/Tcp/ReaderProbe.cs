@@ -5,6 +5,8 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
+using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -78,6 +80,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public int Port { get; set; }
         public bool Enabled { get; set; }
         public int MappedAntennas { get; set; }
+
+        /// <summary>
+        /// 当前配置的帧长口径（整帧 = LEN + 该值）。探针实测出口径后与它对比，
+        /// 不一致就在结论里提醒——"体检能过、采集却读不到"最常见的原因就是它。
+        /// </summary>
+        public int ConfiguredLengthOffset { get; set; }
     }
 
     /// <summary>
@@ -219,7 +227,17 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 Detail = "等待上一步完成…"
             };
 
-            ProbeProtocol(target.Ip, target.Port, readTimeoutMs, firmware, antenna, ct);
+            int detectedOffset;
+            ProbeProtocol(target.Ip, target.Port, readTimeoutMs, firmware, antenna, ct, out detectedOffset);
+
+            // 探针按标准口径能通，但生产配置的口径与设备实际不一致：提醒去改配置
+            if (firmware.Level == ProbeLevel.Pass && target.ConfiguredLengthOffset != detectedOffset)
+            {
+                firmware.Level = ProbeLevel.Warn;
+                firmware.Detail += "。注意：设备实际按「LEN+" + detectedOffset + "」应答，"
+                                 + "而当前配置是「LEN+" + target.ConfiguredLengthOffset + "」，采集时帧会被切错。";
+                firmware.Advice = "到「通用配置 → 帧格式」把「长度口径」改成 " + detectedOffset + "，或确认设备型号。";
+            }
 
             Report(progress, firmware);
             if (firmware.Level == ProbeLevel.Pass)
@@ -270,11 +288,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 return "网络不通：连不上设备的 TCP 端口。";
             }
 
-            if (firmware == null || firmware.Level != ProbeLevel.Pass)
+            if (firmware == null || firmware.Level == ProbeLevel.Fail)
             {
                 level = ProbeLevel.Fail;
                 nextAction = "端口是通的，但设备不按 R2000 协议应答。把第 5 步的报文发给设备厂家确认型号与协议版本。";
                 return "网络通了，但读写器不回应协议命令。";
+            }
+
+            if (firmware.Level == ProbeLevel.Warn)
+            {
+                level = ProbeLevel.Warn;
+                nextAction = firmware.Advice ?? "按第 5 步的建议修改帧格式配置后重新检测。";
+                return "设备能通讯，但当前配置的帧格式与设备不一致。";
             }
 
             if (antenna != null && antenna.Level == ProbeLevel.Pass)
@@ -550,8 +575,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// </summary>
         private static void ProbeProtocol(
             string ip, int port, int readTimeoutMs,
-            ProbeStep firmware, ProbeStep antenna, CancellationToken ct)
+            ProbeStep firmware, ProbeStep antenna, CancellationToken ct, out int detectedOffset)
         {
+            detectedOffset = 2;     // 探不到时按标准口径
             TcpClient tcp = new TcpClient();
             try
             {
@@ -572,7 +598,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     byte[] request = BuildStandardFrame(ReaderAddress, CmdGetFirmware, null);
                     string format;
                     bool checksumOk;
-                    byte[] reply = Transact(stream, request, readTimeoutMs, out format, out checksumOk, ct);
+                    byte[] reply = Transact(stream, request, readTimeoutMs, out format, out checksumOk, out detectedOffset, ct);
 
                     if (ct.IsCancellationRequested)
                     {
@@ -612,7 +638,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     byte[] antReq = BuildStandardFrame(ReaderAddress, CmdGetWorkAntenna, null);
                     string antFormat;
                     bool antChecksumOk;
-                    byte[] antReply = Transact(stream, antReq, readTimeoutMs, out antFormat, out antChecksumOk, ct);
+                    int antOffset;
+                    byte[] antReply = Transact(stream, antReq, readTimeoutMs, out antFormat, out antChecksumOk, out antOffset, ct);
 
                     if (antReply == null)
                     {
@@ -681,29 +708,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// 校验字节 EA 被当成垃圾丢掉——这正是本探针要现场验证的差异。
         /// </para>
         /// </summary>
+        /// <summary>探针用的标准 R2000 帧格式（LEN = ADDR + CMD + DATA + CHECK，校验从帧头起算）。</summary>
+        private static readonly FrameFormatSettings Standard = new FrameFormatSettings();
+
+        /// <summary>两补数校验器（与 Domain 的算法实现同一份代码）。</summary>
+        private static readonly ChecksumNegSum8 NegSum8 = new ChecksumNegSum8();
+
         public static byte[] BuildStandardFrame(byte address, byte command, byte[] data)
         {
-            int n = data == null ? 0 : data.Length;
-            byte[] frame = new byte[n + 5];
-
-            frame[0] = Header;
-            frame[1] = (byte)(3 + n);          // ADDR + CMD + DATA
-            frame[2] = address;
-            frame[3] = command;
-            if (n > 0) Array.Copy(data, 0, frame, 4, n);
-
-            frame[frame.Length - 1] = NegSum(frame, 0, frame.Length - 1);
-            return frame;
-        }
-
-        /// <summary>两补数校验：<c>(~(sum) + 1) &amp; 0xFF</c>，官方 MessageTran.CheckSum 同款。</summary>
-        private static byte NegSum(byte[] buffer, int start, int length)
-        {
-            int sum = 0;
-            for (int i = start; i < start + length; i++)
-                sum += buffer[i];
-
-            return (byte)((~sum + 1) & 0xFF);
+            return ReaderFrame.Build(address, command, data, Standard, NegSum8);
         }
 
         /// <summary>
@@ -711,15 +724,16 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <para>
         /// <paramref name="format"/> 会报告实际命中的帧长口径：
         /// <c>标准 R2000（LEN+2）</c> 或 <c>LEN+1</c>。这个信息比"通/不通"更值钱——
-        /// 它直接决定生产链路要不要改分帧公式。
+        /// 它直接决定生产链路的帧格式该怎么配。
         /// </para>
         /// </summary>
         private static byte[] Transact(
             NetworkStream stream, byte[] request, int timeoutMs,
-            out string format, out bool checksumOk, CancellationToken ct)
+            out string format, out bool checksumOk, out int lengthOffset, CancellationToken ct)
         {
             format = null;
             checksumOk = false;
+            lengthOffset = 2;
 
             try
             {
@@ -731,7 +745,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 return null;
             }
 
-            return ReadFrame(stream, timeoutMs, out format, out checksumOk, ct);
+            return ReadFrame(stream, timeoutMs, out format, out checksumOk, out lengthOffset, ct);
         }
 
         /// <summary>
@@ -751,10 +765,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// </summary>
         private static byte[] ReadFrame(
             NetworkStream stream, int timeoutMs,
-            out string format, out bool checksumOk, CancellationToken ct)
+            out string format, out bool checksumOk, out int lengthOffset, CancellationToken ct)
         {
             format = null;
             checksumOk = false;
+            lengthOffset = 2;
 
             List<byte> buffer = new List<byte>(64);
             byte[] chunk = new byte[256];
@@ -805,10 +820,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (buffer.Count >= len + 1)
                 {
                     byte[] small = CopyRange(buffer, 0, len + 1);
-                    if (NegSum(small, 0, small.Length - 1) == small[small.Length - 1])
+                    if (NegSum8.ComputeByte(small, 0, small.Length - 1) == small[small.Length - 1])
                     {
                         format = "LEN+1";
                         checksumOk = true;
+                        lengthOffset = 1;
                         return small;
                     }
                 }
@@ -817,10 +833,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (buffer.Count >= len + 2)
                 {
                     byte[] standard = CopyRange(buffer, 0, len + 2);
-                    if (NegSum(standard, 0, standard.Length - 1) == standard[standard.Length - 1])
+                    if (NegSum8.ComputeByte(standard, 0, standard.Length - 1) == standard[standard.Length - 1])
                     {
                         format = "标准 R2000（LEN+2）";
                         checksumOk = true;
+                        lengthOffset = 2;
                         return standard;
                     }
 

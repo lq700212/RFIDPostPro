@@ -270,16 +270,34 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 int antennas = 0;
+                int mapped = 0;
+
                 if (_host.Settings != null && _host.Settings.Reader != null)
                 {
                     for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
                     {
                         ReaderConfig cfg = _host.Settings.Reader.Devices[i];
                         if (cfg == null || cfg.Antennas == null) continue;
-                        antennas += cfg.Antennas.Count;
+
+                        for (int a = 0; a < cfg.Antennas.Count; a++)
+                        {
+                            AntennaMapping m = cfg.Antennas[a];
+                            if (m == null) continue;
+
+                            antennas++;
+                            if (m.Enabled && m.IsMapped) mapped++;
+                        }
                     }
                 }
-                return Stations.Count + " 个工位 · " + antennas + " 个读取点循环覆盖";
+
+                // 出厂默认全部未映射，直接说"48 个读取点循环覆盖"会让人以为配好了
+                string points = antennas == 0
+                    ? "未配置天线"
+                    : (mapped == antennas
+                        ? antennas + " 个天线口"
+                        : mapped + " / " + antennas + " 个天线口已映射");
+
+                return Stations.Count + " 个工位 · " + points;
             }
         }
 

@@ -66,7 +66,7 @@ namespace RFIDPostPro.Infrastructure.Storage
         {
             AppSettings s = new AppSettings();
 
-            // —— 工位：显式列表，绝不按 1~N 推算（Docs/07 §4.3） ——
+            // —— 工位：显式列表，绝不按 1~N 推算 ——
             for (int i = 0; i < DefaultStationIds.Length; i++)
             {
                 Station st = new Station(DefaultStationIds[i], DefaultStationNames[i], i);
@@ -83,21 +83,18 @@ namespace RFIDPostPro.Infrastructure.Storage
                 r.Ip = DefaultIps[i];
                 r.Port = 4001;
                 r.Enabled = true;
-                r.AntennaMask = 255;    // 旧版「通道启用 = 255」= 8 个全开
+                r.AntennaMask = 255;
 
-                // 天线映射：默认把 8 个口依次映射到 9 个工位（循环取），
-                // 这只是一个能跑起来的占位——现场必须按真实接线改（Docs/05 §3 迁移工具第 4 步）。
+                // 天线映射默认"未映射、不启用"：现场按实际接线配好之前，
+                // 这台设备一个口都不轮询，绝不会产生过账记录。
+                // （早期版本按 0~7 循环填 9 个工位当占位，映射没核对就采集会报出错误工位。）
                 for (int a = 0; a < 8; a++)
-                {
-                    string stationId = DefaultStationIds[(i * 8 + a) % DefaultStationIds.Length];
-                    AntennaMapping m = new AntennaMapping(r.Id, a, stationId, true);
-                    r.Antennas.Add(m);
-                }
+                    r.Antennas.Add(new AntennaMapping(r.Id, a, "", false));
 
                 s.Reader.Devices.Add(r);
             }
 
-            // —— MES 服务器：现场确认地址 ——
+            // —— MES 服务器：现场确认地址（上报闸门默认关闭，见 MesSettings）——
             s.Mes.Ip = "10.254.0.12";
             s.Mes.Port = 6001;
 

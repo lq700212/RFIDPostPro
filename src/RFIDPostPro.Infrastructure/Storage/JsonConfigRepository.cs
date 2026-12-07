@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using RFIDPostPro.Domain.Configuration;
 
 namespace RFIDPostPro.Infrastructure.Storage
@@ -73,7 +74,22 @@ namespace RFIDPostPro.Infrastructure.Storage
             o.WriteIndented = true;
             o.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;  // 中文直出
             o.Converters.Add(new JsonStringEnumConverter());
+
+            // 只读属性不写：帧头集合 / 结束帧长度集合是"由别的字段算出来的缓存"，
+            // TransportText / AddressText 之类是"给界面看的展示文本"。
+            // 它们没有 setter、读了也用不上，写进配置只会让现场工程师误以为可以改。
+            DefaultJsonTypeInfoResolver resolver = new DefaultJsonTypeInfoResolver();
+            resolver.Modifiers.Add(IgnoreReadOnlyProperties);
+            o.TypeInfoResolver = resolver;
             return o;
+        }
+
+        private static void IgnoreReadOnlyProperties(JsonTypeInfo typeInfo)
+        {
+            for (int i = typeInfo.Properties.Count - 1; i >= 0; i--)
+            {
+                if (typeInfo.Properties[i].Set == null) typeInfo.Properties.RemoveAt(i);
+            }
         }
 
         /// <summary>
@@ -153,6 +169,23 @@ namespace RFIDPostPro.Infrastructure.Storage
             File.Move(tmp, _path);
         }
 
+        /// <summary>
+        /// 深拷贝一份配置（按落盘格式序列化再读回）。
+        /// <para>
+        /// 【谁用它】通用配置页：界面上的编辑先落在副本上，点"保存并生效"才交给宿主。
+        /// 这样边改边试算不会影响正在运行的采集。
+        /// </para>
+        /// </summary>
+        public static AppSettings Clone(AppSettings source)
+        {
+            if (source == null) return DefaultSettingsFactory.Create();
+
+            string json = JsonSerializer.Serialize(source, WriteOptions);
+            AppSettings copy = JsonSerializer.Deserialize<AppSettings>(json, ReadOptions);
+            Normalize(copy);
+            return copy;
+        }
+
         /// <summary>把坏文件改名备份，返回备份路径（失败返回 null）。</summary>
         private string BackupBadFile()
         {
@@ -178,10 +211,17 @@ namespace RFIDPostPro.Infrastructure.Storage
             if (s.Reader == null) s.Reader = new ReaderSettings();
             if (s.Mes == null) s.Mes = new MesSettings();
             if (s.Business == null) s.Business = new BusinessSettings();
+            if (s.Feedback == null) s.Feedback = new FeedbackSettings();
             if (s.Queue == null) s.Queue = new QueueSettings();
             if (s.Logging == null) s.Logging = new LoggingSettings();
             if (s.Ui == null) s.Ui = new UiSettings();
             if (s.Stations == null) s.Stations = new List<Domain.Entities.Station>();
+
+            // 读写器段的三个子对象：手删或写成 null 时补回默认，协议默认值都在它们的构造函数里
+            if (s.Reader.Frame == null) s.Reader.Frame = new Domain.Configuration.FrameFormatSettings();
+            if (s.Reader.Commands == null) s.Reader.Commands = new Domain.Configuration.ReaderCommandSet();
+            if (s.Reader.TagReply == null) s.Reader.TagReply = new Domain.Configuration.TagReplyFormat();
+
             if (s.Reader.Devices == null) s.Reader.Devices = new List<Domain.Entities.ReaderConfig>();
 
             for (int i = 0; i < s.Reader.Devices.Count; i++)

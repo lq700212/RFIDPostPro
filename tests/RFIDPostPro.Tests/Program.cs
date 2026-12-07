@@ -1,0 +1,435 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using RFIDPostPro.Business;
+using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Protocols;
+using RFIDPostPro.Infrastructure.Storage;
+
+namespace RFIDPostPro.Tests
+{
+    /// <summary>
+    /// 协议 golden 用例。全部断言对照厂家手册 V4.2.0 的示例帧或公开标准检查值，
+    /// 不依赖真机。运行：<c>dotnet run --project tests\RFIDPostPro.Tests</c>
+    /// </summary>
+    internal static class Program
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main(string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+
+            Section("帧构造（对照手册示例帧）", FrameBuildTests);
+            Section("校验算法", ChecksumTests);
+            Section("分帧器", FrameParserTests);
+            Section("标签应答解析", TagReplyTests);
+            Section("载体号解析与过滤", CarrierTests);
+            Section("MES 报文与应答判定", MesTests);
+            Section("配置 JSON 往返", ConfigTests);
+            Section("在场跟踪与上报策略", PresenceTests);
+
+            Console.WriteLine();
+            Console.WriteLine("通过 " + _passed + "，失败 " + _failed);
+            return _failed == 0 ? 0 : 1;
+        }
+
+        // ==================== 帧构造 ====================
+
+        private static void FrameBuildTests()
+        {
+            FrameFormatSettings format = new FrameFormatSettings();
+            IFrameChecksum checksum = format.CreateChecksum();
+
+            ReaderSettings reader = new ReaderSettings();
+
+            // 手册第 8 页：读固件 A0 03 01 72 EA
+            byte[] firmware = Build("72", 1, reader, format, checksum);
+            EqualHex("读固件", "A0 03 01 72 EA", firmware);
+
+            // 手册第 48 页：设 1 号天线（天线号 0）A0 04 01 74 00 E7
+            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(1, reader);
+            vars["ant"] = 0;
+            string error;
+            byte[] setAntenna = ReaderCommandSet.BuildFrame("74 {ant}", vars, format, checksum, out error);
+            EqualHex("设天线 0", "A0 04 01 74 00 E7", setAntenna);
+
+            // 无帧头、长度口径 1、CRC16 的另一种协议：只验证"结构自洽"，不比对厂家帧
+            FrameFormatSettings alt = new FrameFormatSettings();
+            alt.HasHeader = false;
+            alt.LengthOffset = 1;
+            alt.Checksum = ChecksumAlgorithm.Crc16Mcrf4xx.ToString();
+            byte[] altFrame = Build("8B 01 00 01", 1, reader, alt, alt.CreateChecksum());
+            True("无帧头帧首字节是 LEN", altFrame[0] == altFrame.Length - 1);
+            True("无帧头帧能被自己解析回来",
+                ReaderFrame.Parse(altFrame, alt) != null);
+        }
+
+        // ==================== 校验 ====================
+
+        private static void ChecksumTests()
+        {
+            // CRC16 标准检查值：字符串 "123456789"
+            byte[] data = Encoding.ASCII.GetBytes("123456789");
+
+            byte[] modbus = FrameChecksum.Create(ChecksumAlgorithm.Crc16Modbus).Compute(data, 0, data.Length);
+            EqualHex("CRC16/Modbus(\"123456789\")", "37 4B", modbus);
+
+            byte[] mcrf = FrameChecksum.Create(ChecksumAlgorithm.Crc16Mcrf4xx).Compute(data, 0, data.Length);
+            EqualHex("CRC16/MCRF4XX(\"123456789\")", "91 6F", mcrf);
+
+            byte[] sample = { 0xA0, 0x03, 0x01, 0x72 };
+            EqualHex("NegSum8(A0 03 01 72)", "EA", FrameChecksum.Create(ChecksumAlgorithm.NegSum8).Compute(sample, 0, 4));
+            EqualHex("Sum8(A0 03 01 72)", "16", FrameChecksum.Create(ChecksumAlgorithm.Sum8).Compute(sample, 0, 4));
+            EqualHex("Xor8(A0 03 01 72)", "D0", FrameChecksum.Create(ChecksumAlgorithm.Xor8).Compute(sample, 0, 4));
+        }
+
+        // ==================== 分帧 ====================
+
+        private static void FrameParserTests()
+        {
+            FrameFormatSettings format = new FrameFormatSettings();
+            ReaderFrameParser parser = new ReaderFrameParser(format);
+
+            byte[] first = Hex("A0 03 01 72 EA");
+            byte[] second = Hex("A0 04 01 74 10 D7");
+
+            // 两帧粘在一起，前面还有 2 字节噪声
+            parser.Append(new byte[] { 0x11, 0x22 }, 2);
+            parser.Append(first, first.Length);
+            parser.Append(second, second.Length);
+
+            byte[] frame;
+            True("第 1 帧", parser.TryExtractFrame(out frame) && SameBytes(frame, first));
+            True("第 2 帧", parser.TryExtractFrame(out frame) && SameBytes(frame, second));
+            True("没有第 3 帧", !parser.TryExtractFrame(out frame));
+            True("丢弃了 2 字节噪声", parser.DiscardedBytes == 2);
+
+            // 半帧：只喂前半截，不应出帧；补齐后出帧
+            ReaderFrameParser half = new ReaderFrameParser(format);
+            half.Append(first, 3);
+            True("半帧不出帧", !half.TryExtractFrame(out frame));
+            half.Append(new byte[] { first[3], first[4] }, 2);
+            True("补齐后出帧", half.TryExtractFrame(out frame) && SameBytes(frame, first));
+
+            // LEN 非法（声称 250 字节）时丢 1 字节重找，后面的好帧仍能取到
+            ReaderFrameParser noisy = new ReaderFrameParser(format);
+            noisy.Append(new byte[] { 0xA0, 0x00, 0x01 }, 3);
+            noisy.Append(first, first.Length);
+            True("LEN 非法后仍能重同步", noisy.TryExtractFrame(out frame) && SameBytes(frame, first));
+        }
+
+        // ==================== 标签应答 ====================
+
+        private static void TagReplyTests()
+        {
+            FrameFormatSettings format = new FrameFormatSettings();
+            TagReplyFormat tag = new TagReplyFormat();
+
+            // FreqAnt=01（天线 1）PC=3000（EPC 12 字节）EPC=E20034120133FE0001533435 RSSI=4F（-50 dBm）
+            byte[] frameBytes = Hex("A0 13 01 8B 01 30 00 E2 00 34 12 01 33 FE 00 01 53 34 35 4F 2A");
+            ReaderFrame frame = ReaderFrame.Parse(frameBytes, format);
+
+            True("帧可解析", frame != null);
+            True("校验正确", frame != null && frame.VerifyChecksum(format, format.CreateChecksum()));
+
+            InventoryReplyKind kind = TagReplyParser.Classify(frame, format, tag, 0x8B, 0x8A);
+            True("识别为标签帧", kind == InventoryReplyKind.Tag);
+
+            TagReply reply;
+            string error;
+            True("标签解析成功", TagReplyParser.TryParseTag(frame, tag, 0, out reply, out error));
+            Equal("EPC", "E20034120133FE0001533435", reply.Epc);
+            Equal("天线", "1", reply.Antenna.ToString());
+            Equal("RSSI", "-50", reply.RssiDbm.ToString());
+
+            // 结束帧：数据区 7 字节
+            ReaderFrame end = ReaderFrame.Parse(
+                Hex("A0 0A 01 8B 00 00 00 00 00 00 00 CA"), format);
+            True("识别为结束帧",
+                TagReplyParser.Classify(end, format, tag, 0x8B, 0x8A) == InventoryReplyKind.End);
+
+            // 普通命令应答（设天线成功）
+            ReaderFrame ack = ReaderFrame.Parse(Hex("A0 04 01 74 10 D7"), format);
+            True("普通应答不是盘存帧",
+                TagReplyParser.Classify(ack, format, tag, 0x8B, 0x8A) == InventoryReplyKind.NotInventory);
+            True("成功状态码 0x10", ack.IsSuccess(format));
+            True("应答命令字与请求相同", ack.IsReplyTo(0x74, format));
+        }
+
+        // ==================== 载体号 ====================
+
+        private static void CarrierTests()
+        {
+            // 十六进制转 ASCII，整串当载体号：30 32 34 34 = "0244"
+            BusinessSettings ascii = new BusinessSettings();
+            ascii.EpcDecode = EpcDecodeMode.HexToAscii.ToString();
+            ascii.EpcExtract = EpcExtractMode.Whole.ToString();
+            Equal("ASCII 解码", "0244", ParseCarrier(ascii, "30323434"));
+
+            // 取末 4 位（默认规则）
+            BusinessSettings last4 = new BusinessSettings();
+            last4.EpcExtract = EpcExtractMode.LastN.ToString();
+            last4.CarrierLastN = 4;
+            Equal("末 4 位", "3435", ParseCarrier(last4, "E20034120133FE0001533435"));
+
+            // 正则 + 补零
+            BusinessSettings regex = new BusinessSettings();
+            regex.EpcParseRegex = @"^(?<carrier>\d+)$";
+            regex.CarrierPadWidth = 4;
+            Equal("正则 + 补零", "0244", ParseCarrier(regex, "244"));
+
+            // 默认规则（整串透传）必须任何标签都解析得出，不能静默丢弃
+            BusinessSettings pass = new BusinessSettings();
+            Equal("默认整串透传", "E20034120133FE0001533435", ParseCarrier(pass, "E20034120133FE0001533435"));
+
+            // 过滤：信号门限 / 忽略前缀
+            BusinessSettings filterCfg = new BusinessSettings();
+            filterCfg.RssiMinDbm = -70;
+            TagFilter filter = new TagFilter(filterCfg);
+            True("弱信号被过滤", filter.Reject("E200", -80) != null);
+            True("强信号通过", filter.Reject("E200", -50) == null);
+
+            BusinessSettings ignoreCfg = new BusinessSettings();
+            ignoreCfg.EpcIgnorePrefixes = "E1;0xAA";
+            TagFilter ignore = new TagFilter(ignoreCfg);
+            True("忽略前缀命中", ignore.Reject("AA11", TagReply.RssiUnknown) != null);
+            True("忽略前缀未命中", ignore.Reject("BB11", TagReply.RssiUnknown) == null);
+        }
+
+        private static string ParseCarrier(BusinessSettings settings, string raw)
+        {
+            CarrierParser parser = new CarrierParser(settings);
+            string carrier;
+            return parser.TryParse(raw, out carrier) ? carrier : "<解析失败>";
+        }
+
+        // ==================== MES ====================
+
+        private static void MesTests()
+        {
+            MesSettings mes = new MesSettings();
+
+            ReadRecord record = new ReadRecord();
+            record.CarrierId = "1351";
+            record.StationId = "0003";
+            record.ReadAt = new DateTime(2026, 12, 7, 10, 15, 31);
+
+            Equal("首发报文", "@X1351&0003:OK", MesMessageCodec.BuildUpText(record, mes, 1));
+
+            record.ResendCount = 1;
+            Equal("重发报文", "@X1351&0003_1:OK", MesMessageCodec.BuildUpText(record, mes, 2));
+
+            // 应答判定：回显核对（默认按载体 + 工位）
+            record.ResendCount = 0;
+            MesReply ok = MesMessageCodec.ClassifyReply("REC@X1351&0003:OK", mes, record);
+            True("REC 判定为成功", ok != null && ok.Result == MesResult.Rec);
+
+            MesReply err = MesMessageCodec.ClassifyReply("ERR@X1351&0003:OK", mes, record);
+            True("ERR 判定为失败", err != null && err.Result == MesResult.Err);
+
+            MesReply other = MesMessageCodec.ClassifyReply("REC@X9999&0003:OK", mes, record);
+            True("别的载体的应答被忽略", other == null);
+
+            // 按流水号核对
+            MesSettings seq = new MesSettings();
+            seq.EchoMode = EchoMode.Sequence.ToString();
+            record.Sequence = 42;
+            True("流水号命中",
+                MesMessageCodec.ClassifyReply("REC 000042", seq, record) != null);
+            True("流水号不符",
+                MesMessageCodec.ClassifyReply("REC 000043", seq, record) == null);
+
+            // 模板转义与行结束符
+            MesSettings custom = new MesSettings();
+            custom.MessageTemplate = "{carrier}|{station}|{direction}\\r\\n";
+            record.Direction = ReadDirection.Out;
+            Equal("模板转义", "1351|0003|OUT\r\n", MesMessageCodec.BuildUpText(record, custom, 1));
+
+            Equal("行结束符显示", "\\r\\n", TextTemplate.LineEndingToDisplay("\r\n"));
+            Equal("HEX 行结束符", "\u0003", TextTemplate.ResolveLineEnding("HEX:03", ""));
+        }
+
+        // ==================== 配置 ====================
+
+        private static void ConfigTests()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "rfidpostpro-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "appsettings.json");
+
+            try
+            {
+                AppSettings original = DefaultSettingsFactory.Create();
+                original.Business.EpcParseRegex = @"^(?<carrier>\d{4})$";
+                original.Mes.ReportEnabled = true;
+                original.Reader.Frame.Header = 0xE1;
+                original.Reader.TagReply.EndFrameDataLengths = "7,9";
+                original.Reader.Devices[0].Antennas[0].StationId = "0003";
+                original.Reader.Devices[0].Antennas[0].Enabled = true;
+
+                JsonConfigRepository repo = new JsonConfigRepository(path);
+                repo.Save(original);
+
+                AppSettings loaded;
+                True("能读回", repo.Load(out loaded));
+
+                Equal("正则往返", original.Business.EpcParseRegex, loaded.Business.EpcParseRegex);
+                True("闸门往返", loaded.Mes.ReportEnabled);
+                Equal("帧头往返", "E1", loaded.Reader.Frame.Header.ToString("X2"));
+                Equal("结束帧长度往返", "7,9", loaded.Reader.TagReply.EndFrameDataLengths);
+                Equal("映射往返", "0003", loaded.Reader.Devices[0].Antennas[0].StationId);
+
+                // 只读属性不该写进配置（现场手改时会误以为能改）
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                True("不写 IsMapped", json.IndexOf("\"IsMapped\"", StringComparison.Ordinal) < 0);
+                True("不写 AddressText", json.IndexOf("\"AddressText\"", StringComparison.Ordinal) < 0);
+                True("不写 HeaderSet", json.IndexOf("\"HeaderSet\"", StringComparison.Ordinal) < 0);
+                True("配置自检通过", loaded.Validate() == null);
+
+                // 坏配置不崩：写一段残缺 JSON，应回落默认并给警告
+                File.WriteAllText(path, "{ \"Reader\": { \"Devices\": [ }", Encoding.UTF8);
+                AppSettings fallback;
+                True("坏配置回落默认", !repo.Load(out fallback) && repo.LastWarning != null);
+                True("回落配置仍可用", fallback.Validate() == null);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        // ==================== 在场跟踪 ====================
+
+        private static void PresenceTests()
+        {
+            BusinessSettings settings = new BusinessSettings();
+            settings.ReportMode = ReportMode.FirstSeen.ToString();
+            settings.LeaveTimeoutSeconds = 10;
+
+            PresenceTracker tracker = new PresenceTracker(settings);
+            ReaderConfig reader = new ReaderConfig();
+            TagReply tag = new TagReply();
+            tag.Epc = "E200";
+
+            PresenceState state;
+            long now = 100000;
+
+            True("首次进入要上报", tracker.ShouldReport("0244", "0003", tag, reader, now, out state));
+            tracker.MarkReported(state, now);
+
+            True("在场期间不重复", !tracker.ShouldReport("0244", "0003", tag, reader, now + 3000, out state));
+
+            List<PresenceState> leaving = tracker.Sweep(now + 30000);
+            True("FirstSeen 不产生离开记录", leaving.Count == 0);
+            True("离开后再次进入要上报", tracker.ShouldReport("0244", "0003", tag, reader, now + 31000, out state));
+
+            // 进出事件：离开时产生一条 OUT
+            BusinessSettings leaveCfg = new BusinessSettings();
+            leaveCfg.ReportMode = ReportMode.EnterLeave.ToString();
+            leaveCfg.LeaveTimeoutSeconds = 10;
+
+            PresenceTracker leaveTracker = new PresenceTracker(leaveCfg);
+            True("进出事件：进入要上报",
+                leaveTracker.ShouldReport("0318", "0004", tag, reader, now, out state));
+            leaveTracker.MarkReported(state, now);
+
+            List<PresenceState> outStates = leaveTracker.Sweep(now + 20000);
+            True("进出事件：离开产生一条", outStates.Count == 1 && outStates[0].CarrierId == "0318");
+
+            // 稳定确认：连续 N 次后才报
+            BusinessSettings stableCfg = new BusinessSettings();
+            stableCfg.ReportMode = ReportMode.Stable.ToString();
+            stableCfg.ConfirmCount = 3;
+
+            PresenceTracker stable = new PresenceTracker(stableCfg);
+            True("稳定确认第 1 次不报", !stable.ShouldReport("0527", "0005", tag, reader, now, out state));
+            True("稳定确认第 2 次不报", !stable.ShouldReport("0527", "0005", tag, reader, now + 200, out state));
+            True("稳定确认第 3 次上报", stable.ShouldReport("0527", "0005", tag, reader, now + 400, out state));
+
+            // 路线校验
+            RouteChecker route = new RouteChecker(new[] { "0003", "0004", "0005" });
+            string violation;
+            True("第一站放行", route.Allow("1351", "0003", out violation));
+            route.Record("1351", "0003");
+            True("跳站被拦", !route.Allow("1351", "0005", out violation) && violation != null);
+            True("下一站放行", route.Allow("1351", "0004", out violation));
+        }
+
+        // ==================== 断言工具 ====================
+
+        private static byte[] Build(string template, int address, ReaderSettings reader,
+            FrameFormatSettings format, IFrameChecksum checksum)
+        {
+            string error;
+            return ReaderCommandSet.BuildFrame(template,
+                ReaderCommandSet.BaseVariables(address, reader), format, checksum, out error);
+        }
+
+        private static byte[] Hex(string text)
+        {
+            byte[] bytes;
+            if (!HexTemplate.TryParseBytes(text, out bytes))
+                throw new InvalidOperationException("测试数据不是合法十六进制：" + text);
+            return bytes;
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        private static void Section(string name, Action test)
+        {
+            Console.WriteLine();
+            Console.WriteLine("== " + name + " ==");
+
+            try
+            {
+                test();
+            }
+            catch (Exception ex)
+            {
+                Fail(name + " 抛异常：" + ex.Message);
+            }
+        }
+
+        private static void True(string name, bool condition)
+        {
+            if (condition) Pass(name); else Fail(name);
+        }
+
+        private static void Equal(string name, string expected, string actual)
+        {
+            if (string.Equals(expected, actual, StringComparison.Ordinal)) Pass(name);
+            else Fail(name + "（期望 [" + expected + "]，实际 [" + actual + "]）");
+        }
+
+        private static void EqualHex(string name, string expected, byte[] actual)
+        {
+            string text = actual == null ? "<null>" : HexTemplate.ToHex(actual);
+            if (string.Equals(expected, text, StringComparison.OrdinalIgnoreCase)) Pass(name);
+            else Fail(name + "（期望 [" + expected + "]，实际 [" + text + "]）");
+        }
+
+        private static void Pass(string name)
+        {
+            _passed++;
+            Console.WriteLine("  PASS  " + name);
+        }
+
+        private static void Fail(string name)
+        {
+            _failed++;
+            Console.WriteLine("  FAIL  " + name);
+        }
+    }
+}

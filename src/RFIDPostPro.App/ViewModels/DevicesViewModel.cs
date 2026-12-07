@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using System.Windows.Input;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 
@@ -148,22 +149,8 @@ namespace RFIDPostPro.App.ViewModels
                 }
             }
 
-            // 通讯参数回显（只读，改值去设置页）
-            if (_host.Settings != null && _host.Settings.Reader != null)
-            {
-                ConnectTimeoutText = _host.Settings.Reader.ConnectTimeoutMs + " ms";
-                ReadTimeoutText = _host.Settings.Reader.ReadTimeoutMs + " ms";
-                PollIntervalText = _host.Settings.Reader.PollIntervalMs + " ms";
-                ChecksumText = _host.Settings.Reader.Checksum + " · 未确认";
-                DedupWindowText = _host.Settings.Business.DedupWindowSeconds + " s";
-                ResendIntervalText = _host.Settings.Business.ResendIntervalSeconds + " s";
-                ResendTimesText = _host.Settings.Business.ResendMaxTimes.ToString();
-                MaxPendingText = _host.Settings.Queue.MaxPending.ToString();
-
-                RaiseAll(nameof(ConnectTimeoutText), nameof(ReadTimeoutText),
-                    nameof(PollIntervalText), nameof(ChecksumText), nameof(DedupWindowText),
-                    nameof(ResendIntervalText), nameof(ResendTimesText), nameof(MaxPendingText));
-            }
+            // 通讯参数回显（只读，改值去「通用配置」页）
+            RefreshCommParams();
 
             RefreshConnectionStates();
             RefreshMoveState();
@@ -173,6 +160,35 @@ namespace RFIDPostPro.App.ViewModels
 
             Raise(nameof(IsEmpty));
             Raise(nameof(HasReaders));
+        }
+
+        /// <summary>
+        /// 重读底部「通讯参数」卡（只读回显）。
+        /// <para>
+        /// 【为什么单独一个方法】通用配置页保存后要刷新这里的值，但不能调 <see cref="Reload"/>——
+        /// 那会重建设备行、把正在编辑的草稿冲掉。这里只动这几个只读文本。
+        /// </para>
+        /// </summary>
+        public void RefreshCommParams()
+        {
+            if (_host.Settings == null || _host.Settings.Reader == null) return;
+
+            ReaderSettings reader = _host.Settings.Reader;
+            BusinessSettings business = _host.Settings.Business;
+
+            ConnectTimeoutText = reader.ConnectTimeoutMs + " ms";
+            ReadTimeoutText = reader.ReadTimeoutMs + " ms";
+            PollIntervalText = reader.PollIntervalMs + " ms";
+            ChecksumText = SettingLabels.Label(reader.Frame.ChecksumAlgorithm)
+                + " · " + (reader.Frame.HasHeader ? "帧头 " + reader.Frame.Header.ToString("X2") : "无帧头");
+            DedupWindowText = business.DedupWindowSeconds + " s";
+            ResendIntervalText = business.ResendIntervalSeconds + " s";
+            ResendTimesText = business.ResendMaxTimes.ToString();
+            MaxPendingText = _host.Settings.Queue.MaxPending.ToString();
+
+            RaiseAll(nameof(ConnectTimeoutText), nameof(ReadTimeoutText),
+                nameof(PollIntervalText), nameof(ChecksumText), nameof(DedupWindowText),
+                nameof(ResendIntervalText), nameof(ResendTimesText), nameof(MaxPendingText));
         }
 
         /// <summary>某行输入变化：重算脏标记并更新状态提示。</summary>
@@ -369,6 +385,10 @@ namespace RFIDPostPro.App.ViewModels
         private string _locationInput;
         private string _ipInput;
         private string _portInput;
+        private string _serialPortInput;
+        private string _baudRateInput;
+        private string _addressInput;
+        private SettingOption _transportInput;
 
         private string _nameError;
         private string _ipError;
@@ -389,13 +409,92 @@ namespace RFIDPostPro.App.ViewModels
             _locationInput = config.Location ?? "";
             _ipInput = config.Ip ?? "";
             _portInput = config.Port.ToString();
+            _serialPortInput = string.IsNullOrWhiteSpace(config.SerialPort) ? "COM1" : config.SerialPort;
+            _baudRateInput = config.BaudRate.ToString();
+            _addressInput = config.Address >= 0 && config.Address <= 254 ? config.Address.ToString() : "";
+
+            TransportOptions = new ObservableCollection<SettingOption>(SettingLabels.Options<ReaderTransport>());
+            for (int i = 0; i < TransportOptions.Count; i++)
+            {
+                if (string.Equals(TransportOptions[i].Value, config.TransportValue.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    _transportInput = TransportOptions[i];
+                    break;
+                }
+            }
+            if (_transportInput == null && TransportOptions.Count > 0) _transportInput = TransportOptions[0];
 
             RefreshConnection();
         }
 
+        /// <summary>连接方式下拉（每台设备可不同：TCP 客户端 / TCP 服务端 / 串口）。</summary>
+        public ObservableCollection<SettingOption> TransportOptions { get; private set; }
+
         public ReaderConfig Config { get { return _config; } }
 
         public string Id { get { return _config.Id; } }
+
+        /// <summary>生效的连接方式（草稿）。</summary>
+        public ReaderTransport TransportValue
+        {
+            get
+            {
+                return _transportInput == null
+                    ? ReaderTransport.TcpClient
+                    : SettingEnums.Parse(_transportInput.Value, ReaderTransport.TcpClient);
+            }
+        }
+
+        public SettingOption TransportInput
+        {
+            get { return _transportInput; }
+            set
+            {
+                if (!Set(ref _transportInput, value)) return;
+                RaiseAll(nameof(TransportValue), nameof(IsTcpTransport), nameof(IsTcpClient),
+                    nameof(IsSerialTransport), nameof(IpAutomationName), nameof(PortAutomationName),
+                    nameof(SerialPortAutomationName), nameof(BaudRateAutomationName));
+                NotifyEdited();
+            }
+        }
+
+        /// <summary>TCP 客户端 / 服务端（IP + 端口）；串口模式为 false。</summary>
+        public bool IsTcpTransport { get { return TransportValue != ReaderTransport.Serial; } }
+
+        public bool IsTcpClient { get { return TransportValue == ReaderTransport.TcpClient; } }
+
+        public bool IsSerialTransport { get { return TransportValue == ReaderTransport.Serial; } }
+
+        public string SerialPortInput
+        {
+            get { return _serialPortInput; }
+            set
+            {
+                if (!Set(ref _serialPortInput, value)) return;
+                NotifyEdited();
+            }
+        }
+
+        public string BaudRateInput
+        {
+            get { return _baudRateInput; }
+            set
+            {
+                if (!Set(ref _baudRateInput, value)) return;
+                NotifyEdited();
+            }
+        }
+
+        /// <summary>设备地址草稿（空 = 用全局地址）。</summary>
+        public string AddressInput
+        {
+            get { return _addressInput; }
+            set
+            {
+                if (!Set(ref _addressInput, value)) return;
+                NotifyEdited();
+            }
+        }
 
         /// <summary>显示名（草稿优先，空则回落内部 Id）。</summary>
         public string DisplayName
@@ -470,20 +569,33 @@ namespace RFIDPostPro.App.ViewModels
                 if (!Same(_nameInput, _config.Name)) return true;
                 if (!Same(_locationInput, _config.Location)) return true;
                 if (!Same(_ipInput, _config.Ip)) return true;
+                if (!Same(_serialPortInput, _config.SerialPort)) return true;
+                if (!string.Equals((_baudRateInput ?? "").Trim(), _config.BaudRate.ToString(), StringComparison.Ordinal)) return true;
+                if (!string.Equals((_addressInput ?? "").Trim(), _config.Address >= 0 ? _config.Address.ToString() : "", StringComparison.Ordinal)) return true;
+                if (!string.Equals(TransportValue.ToString(), _config.TransportValue.ToString(), StringComparison.Ordinal)) return true;
                 return !string.Equals((_portInput ?? "").Trim(),
                                       _config.Port.ToString(), StringComparison.Ordinal);
             }
         }
 
-        /// <summary>地址或端口变了（保存时需要重建连接）。</summary>
+        /// <summary>地址、端口、连接方式或串口参数变了（保存时需要重建连接）。</summary>
         public bool ConnectionChanged
         {
             get
             {
+                if (!string.Equals(TransportValue.ToString(), _config.TransportValue.ToString(), StringComparison.Ordinal)) return true;
                 if (!Same(_ipInput, _config.Ip)) return true;
+                if (!Same(_serialPortInput, _config.SerialPort)) return true;
 
                 int port;
-                return !int.TryParse((_portInput ?? "").Trim(), out port) || port != _config.Port;
+                if (!int.TryParse((_portInput ?? "").Trim(), out port) || port != _config.Port) return true;
+
+                int baud;
+                if (!int.TryParse((_baudRateInput ?? "").Trim(), out baud) || baud != _config.BaudRate) return true;
+
+                int address;
+                int draftAddress = int.TryParse((_addressInput ?? "").Trim(), out address) ? address : -1;
+                return draftAddress != _config.Address;
             }
         }
 
@@ -505,9 +617,15 @@ namespace RFIDPostPro.App.ViewModels
 
         public string LocationAutomationName { get { return DisplayName + " 位置"; } }
 
-        public string IpAutomationName { get { return DisplayName + " IP 地址"; } }
+        public string IpAutomationName { get { return DisplayName + (IsTcpClient ? " IP 地址" : " 来源 IP"); } }
 
-        public string PortAutomationName { get { return DisplayName + " 端口"; } }
+        public string PortAutomationName { get { return DisplayName + (IsTcpClient ? " 端口" : " 监听端口"); } }
+
+        public string SerialPortAutomationName { get { return DisplayName + " 串口"; } }
+
+        public string BaudRateAutomationName { get { return DisplayName + " 波特率"; } }
+
+        public string TransportAutomationName { get { return DisplayName + " 连接方式"; } }
 
         /// <summary>是否启用（停用的设备显示"已停用"）。</summary>
         public bool Enabled { get { return _config.Enabled; } }
@@ -569,19 +687,62 @@ namespace RFIDPostPro.App.ViewModels
             string location = (_locationInput ?? "").Trim();
             if (location.Length > 20) { SetNameError("位置说明最多 20 个字符"); return _nameError; }
 
-            string ip = (_ipInput ?? "").Trim();
-            IPAddress address;
-            if (!IPAddress.TryParse(ip, out address))
+            if (IsTcpTransport)
             {
-                SetIpError("IP 地址格式不正确");
-                return _ipError;
+                string ip = (_ipInput ?? "").Trim();
+
+                if (IsTcpClient)
+                {
+                    IPAddress address;
+                    if (!IPAddress.TryParse(ip, out address))
+                    {
+                        SetIpError("IP 地址格式不正确");
+                        return _ipError;
+                    }
+                }
+                else if (ip.Length > 0)
+                {
+                    // 服务端模式的"来源 IP"可留空（不限制），填了就必须合法
+                    IPAddress address;
+                    if (!IPAddress.TryParse(ip, out address))
+                    {
+                        SetIpError("来源 IP 格式不正确，留空表示不限制");
+                        return _ipError;
+                    }
+                }
+
+                int port;
+                if (!int.TryParse((_portInput ?? "").Trim(), out port) || port < 1 || port > 65535)
+                {
+                    SetPortError("端口必须是 1~65535");
+                    return _portError;
+                }
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(_serialPortInput))
+                {
+                    SetPortError("串口名不能为空，例如 COM3");
+                    return _portError;
+                }
+
+                int baud;
+                if (!int.TryParse((_baudRateInput ?? "").Trim(), out baud) || baud < 300)
+                {
+                    SetPortError("波特率必须是 300 以上的整数");
+                    return _portError;
+                }
             }
 
-            int port;
-            if (!int.TryParse((_portInput ?? "").Trim(), out port) || port < 1 || port > 65535)
+            string addressText = (_addressInput ?? "").Trim();
+            if (addressText.Length > 0)
             {
-                SetPortError("端口必须是 1~65535");
-                return _portError;
+                int address;
+                if (!int.TryParse(addressText, out address) || address < 0 || address > 254)
+                {
+                    SetNameError("设备地址必须是 0~254（留空 = 用全局地址）");
+                    return _nameError;
+                }
             }
 
             return null;
@@ -592,12 +753,23 @@ namespace RFIDPostPro.App.ViewModels
         {
             _config.Name = (_nameInput ?? "").Trim();
             _config.Location = (_locationInput ?? "").Trim();
+            _config.Transport = TransportValue.ToString();
             _config.Ip = (_ipInput ?? "").Trim();
 
             int port;
             _config.Port = int.TryParse((_portInput ?? "").Trim(), out port) && port >= 1 && port <= 65535
                 ? port
                 : 4001;
+
+            _config.SerialPort = string.IsNullOrWhiteSpace(_serialPortInput) ? "COM1" : _serialPortInput.Trim();
+
+            int baud;
+            _config.BaudRate = int.TryParse((_baudRateInput ?? "").Trim(), out baud) && baud >= 300 ? baud : 115200;
+
+            int address;
+            _config.Address = int.TryParse((_addressInput ?? "").Trim(), out address) && address >= 0 && address <= 254
+                ? address
+                : -1;
         }
 
         public void RefreshConnection()

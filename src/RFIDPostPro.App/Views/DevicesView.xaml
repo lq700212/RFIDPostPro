@@ -115,6 +115,13 @@
         </DataTrigger>
       </Style.Triggers>
     </Style>
+
+    <!-- 连接方式：行内下拉，比表单下拉矮（表格行只有 58 高） -->
+    <Style x:Key="DeviceTransportCombo" TargetType="ComboBox" BasedOn="{StaticResource AppComboBox}">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="9,0" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
@@ -177,7 +184,7 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="34" />
                   <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="300" />
+                  <ColumnDefinition Width="372" />
                   <ColumnDefinition Width="110" />
                   <ColumnDefinition Width="64" />
                   <ColumnDefinition Width="88" />
@@ -185,7 +192,7 @@
                 <TextBlock Grid.Column="1" Text="名称" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
-                <TextBlock Grid.Column="2" Text="地址" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="2" Text="连接" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
                 <TextBlock Grid.Column="3" Text="状态" FontSize="13" FontWeight="SemiBold"
@@ -223,7 +230,7 @@
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="34" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="300" />
+                        <ColumnDefinition Width="372" />
                         <ColumnDefinition Width="110" />
                         <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="88" />
@@ -258,23 +265,60 @@
                                  MaxLength="20" Margin="0,2,0,0" />
                       </StackPanel>
 
-                      <!-- 地址：IP + 端口（端口固定 62 宽，等宽字体） -->
+                      <!-- 连接：连接方式下拉 + 按方式切换地址 / 串口两组输入框 -->
                       <Grid Grid.Column="2" VerticalAlignment="Center" Margin="14,0,14,0">
                         <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="108" />
                           <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                          <ColumnDefinition Width="62" />
                         </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Style="{StaticResource DeviceIpBox}"
-                                 Text="{Binding IpInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="{Binding IpAutomationName}" />
-                        <TextBlock Grid.Column="1" Text=":" FontSize="13.5"
-                                   FontFamily="{DynamicResource Fn.MonoFont}"
-                                   Foreground="{DynamicResource MutedBrush}"
-                                   VerticalAlignment="Center" Margin="1,0" />
-                        <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
-                                 Text="{Binding PortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="{Binding PortAutomationName}" />
+
+                        <ComboBox Grid.Column="0" Style="{StaticResource DeviceTransportCombo}"
+                                  ItemsSource="{Binding TransportOptions}"
+                                  SelectedItem="{Binding TransportInput, Mode=TwoWay}"
+                                  DisplayMemberPath="Label"
+                                  AutomationProperties.Name="{Binding TransportAutomationName}"
+                                  ToolTip="TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连" />
+
+                        <Grid Grid.Column="1" Margin="8,0,0,0"
+                              Visibility="{Binding IsTcpTransport, Converter={StaticResource BoolToVis}}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="62" />
+                          </Grid.ColumnDefinitions>
+                          <TextBox Grid.Column="0" Style="{StaticResource DeviceIpBox}"
+                                   Text="{Binding IpInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding IpAutomationName}"
+                                   ToolTip="TCP 客户端：读写器 IP；TCP 服务端：只接受这个来源 IP，留空 = 不限制" />
+                          <TextBlock Grid.Column="1" Text=":" FontSize="13.5"
+                                     FontFamily="{DynamicResource Fn.MonoFont}"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="1,0" />
+                          <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
+                                   Text="{Binding PortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding PortAutomationName}" />
+                        </Grid>
+
+                        <Grid Grid.Column="1" Margin="8,0,0,0"
+                              Visibility="{Binding IsSerialTransport, Converter={StaticResource BoolToVis}}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="72" />
+                          </Grid.ColumnDefinitions>
+                          <TextBox Grid.Column="0" Style="{StaticResource DevicePortBox}"
+                                   Text="{Binding SerialPortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding SerialPortAutomationName}"
+                                   ToolTip="串口名，例如 COM3" />
+                          <TextBlock Grid.Column="1" Text="@" FontSize="13.5"
+                                     FontFamily="{DynamicResource Fn.MonoFont}"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="1,0" />
+                          <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
+                                   Text="{Binding BaudRateInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                   AutomationProperties.Name="{Binding BaudRateAutomationName}"
+                                   ToolTip="波特率，例如 115200" />
+                        </Grid>
                       </Grid>
 
                       <!-- 状态胶囊统一走 ChipPresenter：圆点与文字同中线，语义色跟随换肤 -->

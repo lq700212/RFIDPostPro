@@ -65,6 +65,36 @@ namespace UiShot
             }
         }
 
+        /// <summary>
+        /// 截图里铺一套"已配好"的天线映射（出厂默认是全部未映射，直接截会像没做完）。
+        /// 只改内存配置，不调用 SaveConfigOnly，appsettings.json 不受影响。
+        /// 必须在 MainViewModel 构造前调用（工位映射页在构造时按配置铺行）。
+        /// </summary>
+        public static void SeedExampleMappings(AppHost host)
+        {
+            if (host.Settings == null || host.Settings.Reader == null) return;
+
+            string[] stations = { "0003", "0004", "0005", "0006", "0007", "0009", "0010", "0011", "0012" };
+            int next = 0;
+
+            for (int i = 0; i < host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig cfg = host.Settings.Reader.Devices[i];
+                if (cfg == null || cfg.Antennas == null) continue;
+
+                for (int a = 0; a < cfg.Antennas.Count; a++)
+                {
+                    AntennaMapping m = cfg.Antennas[a];
+                    if (m == null) continue;
+
+                    bool mapped = next < stations.Length;
+                    m.StationId = mapped ? stations[next] : "";
+                    m.Enabled = mapped;
+                    if (mapped) next++;
+                }
+            }
+        }
+
         // ================= 设备在线 / 顶栏 =================
 
         private static void FakeDevicesOnline(AppHost host, List<ReaderConfig> readers)

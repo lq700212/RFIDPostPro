@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.13";
+        private string _footVersionText = "v0.0.14";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -61,6 +61,7 @@ namespace RFIDPostPro.App.ViewModels
         public RecordsViewModel Records { get; private set; }
         public LogsViewModel Logs { get; private set; }
         public DiagnosticsViewModel Diagnostics { get; private set; }
+        public ProtocolViewModel Protocol { get; private set; }
         public SettingsViewModel Settings { get; private set; }
 
         // ---------- 命令 ----------
@@ -71,6 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoStationsCommand { get; private set; }
         public ICommand GoRecordsCommand { get; private set; }
         public ICommand GoDiagnosticsCommand { get; private set; }
+        public ICommand GoProtocolCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
@@ -92,6 +94,7 @@ namespace RFIDPostPro.App.ViewModels
             Records = new RecordsViewModel(host, this);
             Logs = new LogsViewModel(host, this);
             Diagnostics = new DiagnosticsViewModel(host, this);
+            Protocol = new ProtocolViewModel(host, this);
             Settings = new SettingsViewModel(host, this);
 
             ToggleThemeCommand = new RelayCommand(ToggleTheme);
@@ -101,6 +104,7 @@ namespace RFIDPostPro.App.ViewModels
             GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
             GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
             GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
+            GoProtocolCommand = new RelayCommand(() => SelectedPage = AppPage.Protocol);
             OpenActivateCommand = new RelayCommand(() =>
             {
                 DialogService.ShowActivate(Settings.RefreshLicense);
@@ -159,7 +163,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>页面枚举（内部用，界面通过 IsXxxSelected 绑定）。</summary>
         private enum AppPage
         {
-            Main, Devices, Stations, Records, Diagnostics
+            Main, Devices, Stations, Records, Diagnostics, Protocol
         }
 
         private AppPage _selectedPage = AppPage.Main;
@@ -175,7 +179,8 @@ namespace RFIDPostPro.App.ViewModels
                 // 调试助手与工位映射都是开发者工具：
                 // 菜单项对非 dev 已隐藏，这里再堵住 Ctrl+数字 等任何直接跳转，
                 // 避免"藏了入口但还能进"的假权限。
-                if ((value == AppPage.Diagnostics || value == AppPage.Stations) && !IsDeveloper) return;
+                if ((value == AppPage.Diagnostics || value == AppPage.Stations
+                     || value == AppPage.Protocol) && !IsDeveloper) return;
 
                 _selectedPage = value;
 
@@ -188,7 +193,7 @@ namespace RFIDPostPro.App.ViewModels
                 RaiseAll(
                     nameof(IsMainPageSelected), nameof(IsDevicesPageSelected),
                     nameof(IsStationsPageSelected), nameof(IsRecordsPageSelected),
-                    nameof(IsDiagnosticsPageSelected),
+                    nameof(IsDiagnosticsPageSelected), nameof(IsProtocolPageSelected),
                     nameof(CurrentPageContent));
             }
         }
@@ -213,6 +218,7 @@ namespace RFIDPostPro.App.ViewModels
                     case AppPage.Stations: return Stations;
                     case AppPage.Records: return Records;
                     case AppPage.Diagnostics: return Diagnostics;
+                    case AppPage.Protocol: return Protocol;
                     default: return Overview;
                 }
             }
@@ -246,6 +252,13 @@ namespace RFIDPostPro.App.ViewModels
         {
             get { return _selectedPage == AppPage.Diagnostics; }
             set { if (value) SelectedPage = AppPage.Diagnostics; }
+        }
+
+        /// <summary>通用配置页（仅 dev；从齿轮菜单进入，不在顶栏导航里占位）。</summary>
+        public bool IsProtocolPageSelected
+        {
+            get { return _selectedPage == AppPage.Protocol; }
+            set { if (value) SelectedPage = AppPage.Protocol; }
         }
 
         // ================= 顶栏 =================
@@ -378,7 +391,8 @@ namespace RFIDPostPro.App.ViewModels
 
             // 退出登录时如果正停在开发者页面，退回总览：
             // 否则页面还开着、权限却没了，等于绕过入口控制。
-            if (!IsDeveloper && (_selectedPage == AppPage.Diagnostics || _selectedPage == AppPage.Stations))
+            if (!IsDeveloper && (_selectedPage == AppPage.Diagnostics || _selectedPage == AppPage.Stations
+                                 || _selectedPage == AppPage.Protocol))
                 SelectedPage = AppPage.Main;
 
             RaiseAll(nameof(CurrentUser), nameof(IsLoggedIn), nameof(IsDeveloper),
@@ -419,7 +433,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.13";
+                    return "v0.0.14";
                 }
             }
         }
@@ -614,7 +628,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.13";
+                FootVersionText = "v0.0.14";
             }
         }
 

@@ -1,15 +1,15 @@
+using System;
 using System.Collections.Generic;
 
 namespace RFIDPostPro.Domain.Entities
 {
     /// <summary>
-    /// 天线 → 工位 的映射（Docs/05_数据字典与配置规范.md §1.4）。
+    /// 天线 → 工位 的映射。
     ///
     /// <para>
-    /// 【为什么映射要显式配置而不是算法推算】<br/>
-    /// 现场实测发现：一台读写器的 8 个天线并不总是对应连续工位，
-    /// 而且同一工位可能被多个天线覆盖（相邻工位互相读到，用于冗余）。
-    /// 所以是「N 对 N」关系，必须用表（Docs/07 §4.3）。
+    /// 【为什么映射要显式配置而不是算法推算】现场实测发现：一台读写器的 8 个天线
+    /// 并不总是对应连续工位，而且同一工位可能被多个天线覆盖（相邻工位互相读到，用于冗余）。
+    /// 所以是「N 对 N」关系，必须用表。
     /// </para>
     /// </summary>
     public class AntennaMapping
@@ -17,10 +17,10 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>所属读写器 Id（如 <c>R1</c>）。</summary>
         public string ReaderId { get; set; }
 
-        /// <summary>天线物理口（0~7）。</summary>
+        /// <summary>天线物理口（0~7，0 基）。</summary>
         public int Index { get; set; }
 
-        /// <summary>对应工位编号（4 位）。空 = 未映射（界面上标黄提醒）。</summary>
+        /// <summary>对应工位编号。空 = 未映射（界面上标黄提醒，也不参与轮询）。</summary>
         public string StationId { get; set; }
 
         /// <summary>是否启用该天线。停用后该口不轮询。</summary>
@@ -47,18 +47,17 @@ namespace RFIDPostPro.Domain.Entities
     }
 
     /// <summary>
-    /// 读写器配置（Docs/05 §1.3）。
+    /// 读写器配置（一台读写器一条）。
     ///
     /// <para>
-    /// 【设备数量红线】旧版把设备写死成 ini 里的 <c>[设备一信息]</c>~<c>[设备六信息]</c>
-    /// 六个段名，加一台就要改程序（Docs/01 §5 缺陷 #6）。
-    /// 新版这里是**列表元素**，数量任意（Docs/02 FR-01.1）。
+    /// 【设备数量红线】旧版把设备写死成 ini 里的六个段名，加一台就要改程序。
+    /// 这里是列表元素，数量任意。
     /// </para>
     ///
     /// <para>
-    /// 【跨网段红线】旧版设备五、六在 <c>192.168.0.x</c>，设备一~四在 <c>10.63.11.x</c>；
-    /// 现场现已统一到 <c>192.168.0.171</c>~<c>176</c>，但代码仍不能假定同一子网，
-    /// 每台设备独立 IP，路由由操作系统负责（Docs/04 §1）。
+    /// 【协议参数是全局的】帧格式、命令模板、采集方式在 <c>reader</c> 段全局配置一份，
+    /// 所有设备共用；每台设备只单独配置"怎么连"（连接方式、地址、串口）与天线映射。
+    /// 同一条产线一般用同一型号读写器；多型号混接时按型号拆成多台配置相同协议即可。
     /// </para>
     /// </summary>
     public class ReaderConfig
@@ -72,11 +71,30 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>位置说明（如"装配段"），显示在设备列表名称下方。</summary>
         public string Location { get; set; }
 
-        /// <summary>IP 地址（IPv4）。</summary>
+        /// <summary>连接方式，见 <see cref="Configuration.ReaderTransport"/>。</summary>
+        public string Transport { get; set; }
+
+        /// <summary>
+        /// TCP 客户端模式：读写器的 IP；
+        /// TCP 服务端模式：只接受这个来源 IP 的接入（空 = 不限制）；
+        /// 串口模式：不用。
+        /// </summary>
         public string Ip { get; set; }
 
-        /// <summary>端口（默认 4001）。</summary>
+        /// <summary>端口（TCP 客户端 = 读写器端口；TCP 服务端 = 本机监听端口）。</summary>
         public int Port { get; set; }
+
+        /// <summary>串口名（如 <c>COM3</c>），仅串口模式。</summary>
+        public string SerialPort { get; set; }
+
+        /// <summary>波特率，仅串口模式。8 数据位、1 停止位、无校验固定。</summary>
+        public int BaudRate { get; set; }
+
+        /// <summary>
+        /// 设备地址（0~254）；-1 = 用全局 <c>reader.address</c>。
+        /// RS-485 总线上挂多台读写器时每台必须不同。
+        /// </summary>
+        public int Address { get; set; }
 
         /// <summary>是否启用。停用的设备不连接、不轮询。</summary>
         public bool Enabled { get; set; }
@@ -85,7 +103,6 @@ namespace RFIDPostPro.Domain.Entities
         /// 天线启用掩码（8 位，<c>255</c> = 8 个全开）。
         /// 与 <see cref="Antennas"/> 的 Enabled 是**两个层面**：
         /// 掩码是"物理口通电"，Enabled 是"参与业务"。两者都为真才轮询。
-        /// 旧版只有掩码（<c>通道启用 = 255</c>），新版拆开是为了能单独停用某口做维护。
         /// </summary>
         public byte AntennaMask { get; set; }
 
@@ -94,16 +111,53 @@ namespace RFIDPostPro.Domain.Entities
 
         public ReaderConfig()
         {
+            Transport = Configuration.ReaderTransport.TcpClient.ToString();
             Port = 4001;
+            SerialPort = "COM1";
+            BaudRate = 115200;
+            Address = -1;
             Enabled = true;
             AntennaMask = 255;
             Antennas = new List<AntennaMapping>();
         }
 
-        /// <summary>地址展示文本（列表页"地址"列，如 <c>192.168.0.171 : 4001</c>）。</summary>
+        /// <summary>生效的连接方式（配置写错时回落 TCP 客户端）。</summary>
+        public Configuration.ReaderTransport TransportValue
+        {
+            get { return Configuration.SettingEnums.Parse(Transport, Configuration.ReaderTransport.TcpClient); }
+        }
+
+        /// <summary>地址展示文本（列表页"地址"列，如 <c>192.168.0.171 : 4001</c> 或 <c>COM3 @ 115200</c>）。</summary>
         public string AddressText
         {
-            get { return Ip + " : " + Port; }
+            get
+            {
+                switch (TransportValue)
+                {
+                    case Configuration.ReaderTransport.Serial:
+                        return (string.IsNullOrWhiteSpace(SerialPort) ? "COM?" : SerialPort) + " @ " + Math.Max(300, BaudRate);
+
+                    case Configuration.ReaderTransport.TcpServer:
+                        return "监听 : " + Port + (string.IsNullOrWhiteSpace(Ip) ? "" : "（仅 " + Ip + "）");
+
+                    default:
+                        return (Ip ?? "") + " : " + Port;
+                }
+            }
+        }
+
+        /// <summary>连接方式的中文名（界面显示用）。</summary>
+        public string TransportText
+        {
+            get
+            {
+                switch (TransportValue)
+                {
+                    case Configuration.ReaderTransport.Serial: return "串口";
+                    case Configuration.ReaderTransport.TcpServer: return "TCP 服务端";
+                    default: return "TCP 客户端";
+                }
+            }
         }
 
         /// <summary>
@@ -135,6 +189,12 @@ namespace RFIDPostPro.Domain.Entities
                     return Antennas[i];
             }
             return null;
+        }
+
+        /// <summary>本台设备生效的设备地址（全局默认值由调用方传入）。</summary>
+        public int EffectiveAddress(int globalAddress)
+        {
+            return Address >= 0 && Address <= 254 ? Address : globalAddress;
         }
 
         public override string ToString()

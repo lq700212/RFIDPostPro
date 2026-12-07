@@ -78,28 +78,19 @@
             <ColumnDefinition Width="104" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="协议模式" FontSize="14"
+          <TextBlock Grid.Column="0" Text="传输方式" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
                      Margin="0,0,12,0" />
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
-                    ItemsSource="{Binding ProtocolOptions}"
-                    SelectedItem="{Binding MesProtocol, Mode=TwoWay}" />
-        </Grid>
-
-        <Grid Margin="0,0,0,14">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="行结束符" FontSize="14"
-                     Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" HorizontalAlignment="Right"
-                     Margin="0,0,12,0" />
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
-                    FontFamily="{DynamicResource Fn.MonoFont}"
-                    ItemsSource="{Binding LineEndingOptions}"
-                    SelectedItem="{Binding MesLineEnding, Mode=TwoWay}" />
+          <Border Grid.Column="1" Height="40"
+                  Background="{DynamicResource InputBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                  CornerRadius="{DynamicResource BtnCornerRadius}" Padding="13,0">
+            <TextBlock Text="{Binding MesTransportText}" FontSize="14"
+                       FontFamily="{DynamicResource Fn.MonoFont}"
+                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+          </Border>
         </Grid>
 
         <Grid Margin="0,0,0,14">
@@ -120,14 +111,33 @@
           </StackPanel>
         </Grid>
 
+        <!-- 闸门状态：这里只读，开关在「通用配置」页（dev 专属） -->
+        <Border Margin="0,0,0,12" Padding="13,10"
+                Background="{DynamicResource Panel2Brush}"
+                BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                CornerRadius="{DynamicResource BtnCornerRadius}">
+          <TextBlock Text="{Binding MesGateText}" FontSize="13" TextWrapping="Wrap">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding MesGateTone}" Value="Ok">
+                    <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding MesGateTone}" Value="Warn">
+                    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </Border>
+
         <Border Style="{StaticResource AppSeparator}" Margin="0,4,0,12" />
 
         <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                   TextWrapping="Wrap" LineHeight="21" Margin="116,0,0,0">
-          <Run Text="兼容旧版按 " />
-          <Run Text="REC@X####&amp;####:OK" FontFamily="{DynamicResource Fn.MonoFont}" />
-          <Run Text=" 解析；改协议模式后重启采集生效。" />
-        </TextBlock>
+                   TextWrapping="Wrap" LineHeight="21" Margin="116,0,0,0"
+                   Text="传输方式、报文模板、应答关键字属于工程配置，在「通用配置」页（需最高权限账号）里改；这里只改地址与超时。" />
       </StackPanel>
     </ScrollViewer>
 

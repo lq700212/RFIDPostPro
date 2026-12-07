@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using RFIDPostPro.Business;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
@@ -22,26 +21,39 @@ namespace RFIDPostPro.Business
     /// 会把"设备生命周期"知识散落到各个页面里——改一个重连策略要翻十个文件。
     /// 本类把"装配 + 启停 + 热更 + 释放"收在一处，
     /// 界面只做三件事：读状态、订事件、发命令。
-    /// 这个范式与 Kaleidoscope 库的 DeviceHub 同源（库的 AGENTS.md 把
-    /// "业务层禁止自己 new TcpClient"列为红线）。
     /// </para>
     ///
     /// <para>
-    /// 【热更纪律】<br/>
-    /// 改配置（增删设备/改 IP/改工位映射）= <see cref="ApplySettings"/>：
-    /// 先停全部轮询 → 释放旧客户端 → 按新配置重建 → 重新启动。
+    /// 【装配完全由配置驱动】这里不出现任何协议细节：帧格式、命令模板、连接方式、
+    /// 采集方式、上报策略都从 <see cref="AppSettings"/> 读，各自封装在自己的组件里。
+    /// 换一种读写器 / 换一家 MES = 改配置，不改本文件。
+    /// </para>
+    ///
+    /// <para>
+    /// 【热更纪律】
+    /// 改配置（增删设备/改 IP/改协议/改映射）= <see cref="TryApplySettings"/>：
+    /// 先停全部轮询 → 释放旧组件 → 按新配置重建 → 重新启动。
     /// 不试图"就地改某个字段"，因为客户端持有 socket 与配置快照，
     /// 就地改会让状态半新半旧（这是热更最典型的 bug 来源）。
     /// </para>
     ///
     /// <para>
-    /// 【线程】<see cref="Start"/>/<see cref="Stop"/>/<see cref="ApplySettings"/>
+    /// 【上报闸门】<c>mes.reportEnabled=false</c> 或传输方式为"不上报"时，采集照常、
+    /// 记录照常生成，但<b>不发给 MES</b>：记录直接标成 <see cref="ReadStatus.Skipped"/>，
+    /// 不进待发队列。现场调试时先关着闸门看采集对不对，确认后再打开。
+    /// </para>
+    ///
+    /// <para>
+    /// 【线程】<see cref="Start"/>/<see cref="Stop"/>/<see cref="TryApplySettings"/>
     /// 应在后台线程调用（内部有 Join 等待）；界面层用 Task.Run 包一层。
     /// 所有事件在后台线程触发，订阅方自己封送 UI。
     /// </para>
     /// </summary>
     public class AppHost : IDisposable
     {
+        /// <summary>在场扫描周期（毫秒）：进出事件模式的"离开"记录与过期清理都靠它。</summary>
+        private const int SweepIntervalMs = 1000;
+
         private readonly object _lock = new object();
 
         private AppSettings _settings;
@@ -50,14 +62,15 @@ namespace RFIDPostPro.Business
 
         private DedupStore _dedup;
         private PendingQueue _pending;
-        private MesClient _mesClient;
-        private EpcParser _epcParser;
+        private IMesClient _mesClient;
         private TagPipeline _pipeline;
         private ConnectionMonitor _monitor;
         private ResendScheduler _resend;
+        private FeedbackService _feedback;
         private UserAccountStore _accounts;
+        private Timer _sweepTimer;
 
-        private readonly List<ReaderClient> _readerClients = new List<ReaderClient>();
+        private readonly List<IReaderClient> _readerClients = new List<IReaderClient>();
         private readonly List<ReaderPoller> _pollers = new List<ReaderPoller>();
 
         private long _sequence;
@@ -67,7 +80,7 @@ namespace RFIDPostPro.Business
 
         // ================= 对外只读状态 =================
 
-        /// <summary>当前生效的配置（改配置请走 <see cref="ApplySettings"/>）。</summary>
+        /// <summary>当前生效的配置（改配置请走 <see cref="TryApplySettings"/>）。</summary>
         public AppSettings Settings { get { return _settings; } }
 
         /// <summary>日志器（界面日志页订阅 <c>EntryWritten</c>）。</summary>
@@ -80,7 +93,7 @@ namespace RFIDPostPro.Business
         public PendingQueue Pending { get { return _pending; } }
 
         /// <summary>MES 客户端。</summary>
-        public MesClient MesClient { get { return _mesClient; } }
+        public IMesClient MesClient { get { return _mesClient; } }
 
         /// <summary>连接监控（界面"全部重连"调它）。</summary>
         public ConnectionMonitor Monitor { get { return _monitor; } }
@@ -88,14 +101,17 @@ namespace RFIDPostPro.Business
         /// <summary>上报调度器（统计用）。</summary>
         public ResendScheduler Resend { get { return _resend; } }
 
-        /// <summary>标签管道（统计用）。</summary>
+        /// <summary>标签管道（统计与解析试算用）。</summary>
         public TagPipeline Pipeline { get { return _pipeline; } }
+
+        /// <summary>现场反馈（声音 / 读写器结果命令）。</summary>
+        public FeedbackService Feedback { get { return _feedback; } }
 
         /// <summary>
         /// 账号仓储（登录 / 改密 / 增删账号）。
         /// <para>
         /// 【为什么挂在 AppHost 上】账号文件是运行数据，启动时随宿主一起初始化；
-        /// 界面层（登录框 / 账号中心 / 用户管理）只拿这个只读引用，不自己 new 仓储，
+        /// 界面层（登录框 / 用户管理）只拿这个只读引用，不自己 new 仓储，
         /// 避免多处各持一份路径、各读写一份文件。
         /// </para>
         /// </summary>
@@ -107,22 +123,37 @@ namespace RFIDPostPro.Business
         /// <summary>配置加载警告（配置文件损坏/首次生成等，界面顶部提示）。</summary>
         public string ConfigWarning { get; private set; }
 
-        /// <summary>取某台设备的客户端（详情弹窗看 LastError 等）。</summary>
-        public ReaderClient FindReaderClient(string readerId)
+        /// <summary>
+        /// 上报闸门是否打开（当前配置）。关着的时候记录只采集不上报。
+        /// 读取的是配置对象的实时值，所以配置页改了开关、还没点保存时这里就能反映出来。
+        /// </summary>
+        public bool ReportingEnabled
+        {
+            get
+            {
+                AppSettings s = _settings;
+                if (s == null || s.Mes == null) return false;
+                return s.Mes.ReportEnabled && s.Mes.TransportValue != MesTransport.None;
+            }
+        }
+
+        /// <summary>取某台设备的客户端（详情弹窗看 LastError 等）。没启动过时为 null。</summary>
+        public IReaderClient FindReaderClient(string readerId)
         {
             lock (_lock)
             {
                 for (int i = 0; i < _readerClients.Count; i++)
                 {
-                    if (_readerClients[i].Config != null &&
-                        string.Equals(_readerClients[i].Config.Id, readerId, StringComparison.Ordinal))
-                        return _readerClients[i];
+                    IReaderClient c = _readerClients[i];
+                    if (c != null && c.Config != null &&
+                        string.Equals(c.Config.Id, readerId, StringComparison.Ordinal))
+                        return c;
                 }
             }
             return null;
         }
 
-        /// <summary>取某台设备的轮询器（详情弹窗看当前天线/统计）。</summary>
+        /// <summary>取某台设备的轮询器（详情弹窗看当前天线/统计）。没启动过时为 null。</summary>
         public ReaderPoller FindPoller(string readerId)
         {
             lock (_lock)
@@ -130,9 +161,8 @@ namespace RFIDPostPro.Business
                 for (int i = 0; i < _pollers.Count; i++)
                 {
                     ReaderPoller p = _pollers[i];
-                    if (p != null && _readerClients.Count > i &&
-                        _readerClients[i].Config != null &&
-                        string.Equals(_readerClients[i].Config.Id, readerId, StringComparison.Ordinal))
+                    if (p != null && p.Config != null &&
+                        string.Equals(p.Config.Id, readerId, StringComparison.Ordinal))
                         return p;
                 }
             }
@@ -144,7 +174,7 @@ namespace RFIDPostPro.Business
         /// <summary>新记录产生（界面实时流水）。</summary>
         public event EventHandler<ReadRecord> RecordProduced;
 
-        /// <summary>记录状态更新（收到 REC/ERR 后）。</summary>
+        /// <summary>记录状态更新（收到 REC/ERR 后、闸门关闭时标成已跳过）。</summary>
         public event EventHandler<ReadRecord> RecordUpdated;
 
         /// <summary>设备连接状态变化。</summary>
@@ -158,6 +188,9 @@ namespace RFIDPostPro.Business
 
         /// <summary>通讯报文（诊断页抓包）。只在抓包开关打开时才有订阅者。</summary>
         public event EventHandler<CommTraceEventArgs> Trace;
+
+        /// <summary>标签被管道丢弃（未映射 / 被过滤 / 解析失败 / 重复）。诊断页用。</summary>
+        public event EventHandler<TagSkippedEventArgs> TagSkipped;
 
         /// <summary>日志条目（界面日志页）。</summary>
         public event EventHandler<LogEntry> LogWritten;
@@ -209,10 +242,24 @@ namespace RFIDPostPro.Business
                 _logger.Info("账号仓储已就绪：" + usersPath
                     + "（账号 " + _accounts.LoadAll().Count + " 个）");
 
+                // 配置里写错的地方（命令模板非法、正则无效等）在启动时一次性报出来
+                string configError = _settings.Validate();
+                if (configError != null)
+                {
+                    ConfigWarning = string.IsNullOrEmpty(ConfigWarning)
+                        ? configError
+                        : ConfigWarning + "；" + configError;
+                    _logger.Warn("配置有问题：" + configError);
+                }
+
                 BuildComponents();
 
                 _logger.Info("配置已加载：" + _configRepo.ConfigPath
-                    + "（设备 " + _settings.Reader.Devices.Count + " 台，工位 " + _settings.Stations.Count + " 个）");
+                    + "（设备 " + _settings.Reader.Devices.Count + " 台，工位 " + _settings.Stations.Count
+                    + " 个，采集方式 " + _settings.Reader.InventoryModeValue
+                    + "，" + (_settings.Mes.TransportValue == MesTransport.None
+                        ? "不上报"
+                        : "MES " + _settings.Mes.TransportValue + (_settings.Mes.ReportEnabled ? "" : "（闸门关闭）")) + "）");
             }
         }
 
@@ -227,47 +274,31 @@ namespace RFIDPostPro.Business
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string dataDir = System.IO.Path.Combine(baseDir, "data");
 
-            // —— 去重表 ——
+            // —— 去重表与待发队列 ——
             _dedup = new DedupStore(
                 System.IO.Path.Combine(dataDir, "dedup.snapshot.json"),
                 _settings.Queue.SnapshotIntervalSeconds);
 
-            // —— 待发队列 ——
             _pending = new PendingQueue(
                 _settings.Queue.MaxPending,
                 System.IO.Path.Combine(dataDir, "pending.queue.json"),
                 _settings.Queue.SnapshotIntervalSeconds);
 
-            // —— EPC 解析器 ——
-            _epcParser = new EpcParser(_settings.Business.EpcParseRegex);
-            if (!string.IsNullOrEmpty(_epcParser.LastError))
-                _logger.Warn(_epcParser.LastError);
-
             // —— 标签管道 ——
-            _pipeline = new TagPipeline(_epcParser,
-                TimeSpan.FromSeconds(Math.Max(1, _settings.Business.DedupWindowSeconds)),
-                NextRecordId);
+            _pipeline = new TagPipeline(_settings, _dedup, NextRecordId);
+            if (!string.IsNullOrEmpty(_pipeline.ParserError))
+                _logger.Warn(_pipeline.ParserError);
+
             _pipeline.RecordProduced += OnRecordProduced;
             _pipeline.PipelineWarning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
+            _pipeline.TagSkipped += (s, e) => RaiseTagSkipped(e);
 
-            // —— MES 客户端 ——
-            _mesClient = new MesClient(_settings.Mes);
+            // —— MES 客户端（传输方式决定实现：TCP 客户端/服务端、串口、HTTP、不上报） ——
+            _mesClient = MesClientFactory.Create(_settings.Mes);
             _mesClient.ConnectionChanged += (s, connected) => RaiseMesState(connected);
-            _mesClient.ReplyReceived += (s, e) =>
-            {
-                // 回包也进诊断（无论抓包开关，回包量不大）
-                if (e != null)
-                    RaiseTrace(false, "MES", System.Text.Encoding.ASCII.GetBytes(e.RawLine ?? ""),
-                        e.Reply == null ? "未识别回包" : ("服务器回复 " + e.Reply.Result),
-                        e.Reply == null);
-            };
+            _mesClient.ReplyReceived += OnMesReply;
 
             // —— 读写器客户端 + 轮询器 ——
-            string checksumWarning;
-            IReaderChecksum checksum = ReaderChecksumRegistry.Create(_settings.Reader.Checksum, out checksumWarning);
-            if (!string.IsNullOrEmpty(checksumWarning))
-                _logger.Warn(checksumWarning);
-
             for (int i = 0; i < _settings.Reader.Devices.Count; i++)
             {
                 ReaderConfig cfg = _settings.Reader.Devices[i];
@@ -278,14 +309,18 @@ namespace RFIDPostPro.Business
                     continue;
                 }
 
-                ReaderClient client = new ReaderClient(cfg, checksum,
-                    _settings.Reader.ConnectTimeoutMs,
-                    _settings.Reader.ReadTimeoutMs,
-                    _settings.Reader.FrameRetry);
+                IReaderClient client;
+                try
+                {
+                    client = ReaderClientFactory.Create(cfg, _settings.Reader);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error("设备[" + cfg.Name + "] 创建客户端失败", ex);
+                    continue;
+                }
 
-                ReaderPoller poller = new ReaderPoller(client, _pipeline, _dedup,
-                    _settings.Reader.PollIntervalMs,
-                    _settings.Reader.ReadTimeoutMs);
+                ReaderPoller poller = new ReaderPoller(client, _settings.Reader, _pipeline);
 
                 poller.ReadAttempt += (s, e) =>
                 {
@@ -293,13 +328,14 @@ namespace RFIDPostPro.Business
                     RaiseTrace(e.IsSend, e.ReaderId, e.Raw, e.Note, e.IsAbnormal, e.IsChecksumFailure);
                 };
                 poller.Warning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
+                client.Notice += OnReaderNotice;
 
                 _readerClients.Add(client);
                 _pollers.Add(poller);
             }
 
             // —— 连接监控 ——
-            _monitor = new ConnectionMonitor();
+            _monitor = new ConnectionMonitor(_settings.Mes.ReconnectMaxBackoffMs);
             for (int i = 0; i < _readerClients.Count; i++)
                 _monitor.AddReader(_readerClients[i]);
             _monitor.SetMesClient(_mesClient);
@@ -309,10 +345,14 @@ namespace RFIDPostPro.Business
 
             // —— 上报调度 ——
             _resend = new ResendScheduler(_mesClient, _pending, _settings.Business, _settings.Mes, NextSequence);
-            _resend.RecordUpdated += (s, r) => RaiseRecordUpdated(r);
+            _resend.RecordUpdated += OnRecordUpdated;
             _resend.Warning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
             _resend.Trace += (s, e) => RaiseTrace(e.IsSend, e.Channel, e.Raw, e.Note,
                 e.IsAbnormal, e.IsChecksumFailure);
+
+            // —— 现场反馈（没配任何动作就不订阅，零开销） ——
+            _feedback = new FeedbackService(_settings.Feedback, _settings.Reader,
+                FindReaderClient, msg => { _logger.Warn(msg); RaiseNotice(msg); });
         }
 
         /// <summary>启动采集（连设备、开始轮询与上报）。</summary>
@@ -325,10 +365,15 @@ namespace RFIDPostPro.Business
                 _monitor.Start();
                 for (int i = 0; i < _pollers.Count; i++)
                     _pollers[i].Start();
-                _resend.Start();
+
+                if (ReportingEnabled) _resend.Start();
+
+                if (_sweepTimer == null)
+                    _sweepTimer = new Timer(OnSweepTick, null, SweepIntervalMs, SweepIntervalMs);
 
                 _running = true;
-                _logger.Info("采集已启动（设备 " + _pollers.Count + " 台）");
+                _logger.Info("采集已启动（设备 " + _pollers.Count + " 台"
+                    + (ReportingEnabled ? "" : "，上报闸门关闭：只采集不上报") + "）");
             }
         }
 
@@ -355,22 +400,40 @@ namespace RFIDPostPro.Business
             }
 
             if (_resend != null) _resend.Stop();
+
+            if (_sweepTimer != null)
+            {
+                try { _sweepTimer.Dispose(); } catch { }
+                _sweepTimer = null;
+            }
         }
 
         /// <summary>
         /// 应用新配置（热更）：停采集 → 释放旧组件 → 按新配置重建 → 恢复原运行状态。
+        /// 配置校验不通过时<b>不应用</b>，旧配置继续运行。
         /// </summary>
         /// <param name="newSettings">新配置（null = 用内存里的 _settings）</param>
         /// <param name="persist">是否写回 appsettings.json</param>
-        public void ApplySettings(AppSettings newSettings, bool persist)
+        /// <returns>null = 已生效；否则是没生效的原因</returns>
+        public string TryApplySettings(AppSettings newSettings, bool persist)
         {
             lock (_lock)
             {
-                if (_disposed) return;
+                if (_disposed) return "程序正在退出";
+
+                AppSettings target = newSettings ?? _settings;
+
+                string error = target.Validate();
+                if (error != null)
+                {
+                    _logger.Warn("配置未生效：" + error);
+                    RaiseNotice("配置未生效：" + error);
+                    return error;
+                }
 
                 bool wasRunning = _running;
 
-                _settings = newSettings ?? _settings;
+                _settings = target;
 
                 if (persist && _configRepo != null)
                 {
@@ -394,7 +457,14 @@ namespace RFIDPostPro.Business
                 if (wasRunning) Start();
 
                 _logger.Info("配置已生效（设备 " + _settings.Reader.Devices.Count + " 台）");
+                return null;
             }
+        }
+
+        /// <summary><see cref="TryApplySettings"/> 的无返回值版本（旧调用点用）。未生效的原因通过 <see cref="Notice"/> 发出。</summary>
+        public void ApplySettings(AppSettings newSettings, bool persist)
+        {
+            TryApplySettings(newSettings, persist);
         }
 
         /// <summary>释放组件（不置 _disposed，供热更复用）。</summary>
@@ -408,7 +478,12 @@ namespace RFIDPostPro.Business
 
             for (int i = 0; i < _readerClients.Count; i++)
             {
-                try { _readerClients[i].Dispose(); } catch { }
+                IReaderClient c = _readerClients[i];
+                if (c == null) continue;
+
+                // 先摘掉本类挂上去的订阅，再释放（避免释放过程中还回调宿主）
+                try { c.Notice -= OnReaderNotice; } catch { }
+                try { c.Dispose(); } catch { }
             }
             _readerClients.Clear();
 
@@ -418,8 +493,8 @@ namespace RFIDPostPro.Business
             if (_dedup != null) { try { _dedup.Dispose(); } catch { } _dedup = null; }
             if (_pending != null) { try { _pending.Dispose(); } catch { } _pending = null; }
 
+            _feedback = null;
             _pipeline = null;
-            _epcParser = null;
         }
 
         public void Dispose()
@@ -457,14 +532,15 @@ namespace RFIDPostPro.Business
             if (_logger != null) _logger.Warn("待发队列已被手动清空（" + q.Count + " 条剩余）");
         }
 
-        /// <summary>清空去重表（危险操作）。</summary>
+        /// <summary>清空去重表（危险操作）。在场状态与路线进度一并清，否则换了映射旧状态会误判。</summary>
         public void ClearDedup()
         {
             DedupStore d = _dedup;
             if (d == null) return;
 
             d.Clear();
-            if (_logger != null) _logger.Warn("去重表已被手动清空");
+            if (_pipeline != null) _pipeline.ClearState();
+            if (_logger != null) _logger.Warn("去重表已被手动清空（在场状态与路线进度同时清空）");
         }
 
         /// <summary>立即重连（单台或全部）。</summary>
@@ -481,7 +557,7 @@ namespace RFIDPostPro.Business
         /// <summary>保存配置并热更（界面"保存"按钮）。</summary>
         public void SaveAndApply()
         {
-            ApplySettings(_settings, true);
+            TryApplySettings(_settings, true);
         }
 
         /// <summary>把配置写回磁盘（不热更，设置页"保存"用）。</summary>
@@ -503,6 +579,28 @@ namespace RFIDPostPro.Business
             }
         }
 
+        /// <summary>
+        /// 打开/关闭上报闸门并立即生效（只影响"新记录发不发给 MES"，不必重建组件）。
+        /// 界面顶栏的闸门开关调它；保存与否由调用方决定（<see cref="SaveConfigOnly"/>）。
+        /// </summary>
+        public void SetReportingEnabled(bool enabled)
+        {
+            if (_settings.Mes == null) return;
+
+            bool before = ReportingEnabled;
+            _settings.Mes.ReportEnabled = enabled;
+            bool after = ReportingEnabled;
+
+            lock (_lock)
+            {
+                // 闸门从关到开：上报线程此前没启动，这里补上（已经在跑就不重复启动）
+                if (_running && after && _resend != null) _resend.Start();
+            }
+
+            if (before != after && _logger != null)
+                _logger.Warn(after ? "上报闸门已打开：新记录将发给 MES" : "上报闸门已关闭：新记录只采集不上报");
+        }
+
         /// <summary>取配置文件的绝对路径（设置页展示）。</summary>
         public string ConfigPath
         {
@@ -521,39 +619,85 @@ namespace RFIDPostPro.Business
             return Interlocked.Increment(ref _sequence);
         }
 
+        /// <summary>管道产出一条记录：决定入不入队（上报闸门），再通知界面。</summary>
         private void OnRecordProduced(object sender, ReadRecord record)
         {
             if (record == null) return;
 
-            // 补工位名（管道不知道工位表，宿主知道）
-            Station st = FindStation(record.StationId);
-            if (st != null) record.StationName = st.DisplayName;
-
-            PendingQueue q = _pending;
-            if (q != null) q.Enqueue(record);
-
-            ResendScheduler rs = _resend;
-            if (rs != null) rs.NotifyEnqueued();
-
-            EventHandler<ReadRecord> handler = RecordProduced;
-            if (handler != null)
+            if (ReportingEnabled)
             {
-                try { handler(this, record); }
+                PendingQueue q = _pending;
+                if (q != null) q.Enqueue(record);
+
+                ResendScheduler rs = _resend;
+                if (rs != null) rs.NotifyEnqueued();
+            }
+            else
+            {
+                // 闸门关着：记录照样生成、照样能在流水里看到，但不进待发队列、不发给 MES
+                record.Status = ReadStatus.Skipped;
+                record.MesResult = MesResult.None;
+            }
+
+            RaiseRecordEvent(RecordProduced, record);
+
+            // 顺序不能反：界面先把记录加进列表，后面的状态刷新才找得到它
+            if (record.Status == ReadStatus.Skipped) RaiseRecordEvent(RecordUpdated, record);
+        }
+
+        private void OnRecordUpdated(object sender, ReadRecord record)
+        {
+            if (record == null) return;
+
+            RaiseRecordEvent(RecordUpdated, record);
+
+            FeedbackService feedback = _feedback;
+            if (feedback != null && feedback.HasAction)
+            {
+                try { feedback.OnRecordUpdated(record); }
                 catch { }
             }
         }
 
-        private Station FindStation(string stationId)
+        private void OnMesReply(object sender, MesReplyEventArgs e)
         {
-            if (_settings == null || _settings.Stations == null) return null;
+            // 回包也进诊断（无论抓包开关，回包量不大）
+            if (e == null) return;
 
-            for (int i = 0; i < _settings.Stations.Count; i++)
+            MesReply reply = e.Reply;
+            if (reply == null)
+                reply = MesMessageCodec.ClassifyReply(e.RawLine, _settings.Mes, null);
+
+            RaiseTrace(false, "MES", Encode(e.RawLine),
+                reply == null ? "未识别回包" : ("服务器回复 " + reply.Result),
+                reply == null);
+        }
+
+        private byte[] Encode(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return new byte[0];
+            try { return MesMessageCodec.ResolveEncoding(_settings.Mes).GetBytes(text); }
+            catch { return System.Text.Encoding.ASCII.GetBytes(text); }
+        }
+
+        private void OnReaderNotice(object sender, string message)
+        {
+            if (_logger != null) _logger.Warn(message);
+            RaiseNotice(message);
+        }
+
+        private void OnSweepTick(object state)
+        {
+            if (_disposed) return;
+
+            TagPipeline pipeline = _pipeline;
+            if (pipeline == null) return;
+
+            try { pipeline.Sweep(); }
+            catch (Exception ex)
             {
-                Station s = _settings.Stations[i];
-                if (s != null && string.Equals(s.StationId, stationId, StringComparison.Ordinal))
-                    return s;
+                if (_logger != null) _logger.Error("在场扫描异常", ex);
             }
-            return null;
         }
 
         private void OnLogEntryWritten(object sender, LogEntry entry)
@@ -564,11 +708,10 @@ namespace RFIDPostPro.Business
             catch { }
         }
 
-        private void RaiseRecordUpdated(ReadRecord r)
+        private static void RaiseRecordEvent(EventHandler<ReadRecord> handler, ReadRecord record)
         {
-            EventHandler<ReadRecord> handler = RecordUpdated;
             if (handler == null) return;
-            try { handler(this, r); }
+            try { handler(null, record); }
             catch { }
         }
 
@@ -605,8 +748,10 @@ namespace RFIDPostPro.Business
 
         private void RaiseMesState(bool connected)
         {
+            string how = _mesClient == null ? "" : "（" + _mesClient.TransportText + "）";
+
             if (_logger != null)
-                _logger.Info("MES 服务器" + (connected ? " 已连接" : " 连接已断开，后台将持续自动重连"));
+                _logger.Info("MES 服务器" + how + (connected ? " 已连接" : " 连接已断开，后台将持续自动重连"));
 
             EventHandler<bool> handler = MesStateChanged;
             if (handler == null) return;
@@ -619,6 +764,14 @@ namespace RFIDPostPro.Business
             EventHandler<string> handler = Notice;
             if (handler == null) return;
             try { handler(this, message); }
+            catch { }
+        }
+
+        private void RaiseTagSkipped(TagSkippedEventArgs e)
+        {
+            EventHandler<TagSkippedEventArgs> handler = TagSkipped;
+            if (handler == null) return;
+            try { handler(this, e); }
             catch { }
         }
 

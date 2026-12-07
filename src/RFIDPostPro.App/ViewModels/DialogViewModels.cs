@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Storage;
 using RFIDPostPro.Business;
@@ -32,8 +33,16 @@ namespace RFIDPostPro.App.ViewModels
         private Brush _testResultBrush;
         private bool _isTesting;
 
+        private SettingOption _transportOption;
+        private string _serialPort;
+        private string _baudRateText;
+        private string _addressText;
+
         /// <summary>8 个天线的启用状态。</summary>
         public ObservableCollection<AntennaToggleViewModel> Antennas { get; private set; }
+
+        /// <summary>连接方式下拉（TCP 客户端 / TCP 服务端 / 串口）。</summary>
+        public ObservableCollection<SettingOption> TransportOptions { get; private set; }
 
         public ICommand TestConnectionCommand { get; private set; }
         public ICommand SaveCommand { get; private set; }
@@ -57,6 +66,25 @@ namespace RFIDPostPro.App.ViewModels
             _location = config.Location;
             _ip = config.Ip;
             _portText = config.Port.ToString();
+
+            TransportOptions = new ObservableCollection<SettingOption>(SettingLabels.Options<ReaderTransport>());
+            for (int i = 0; i < TransportOptions.Count; i++)
+            {
+                if (string.Equals(TransportOptions[i].Value, config.TransportValue.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    _transportOption = TransportOptions[i];
+                    break;
+                }
+            }
+            if (_transportOption == null && TransportOptions.Count > 0) _transportOption = TransportOptions[0];
+
+            _serialPort = string.IsNullOrWhiteSpace(config.SerialPort) ? "COM1" : config.SerialPort;
+            _baudRateText = config.BaudRate.ToString();
+
+            // -1 = 用全局地址，界面上留空表示"跟全局一样"
+            _addressText = config.Address >= 0 && config.Address <= 254
+                ? config.Address.ToString()
+                : "";
 
             Antennas = new ObservableCollection<AntennaToggleViewModel>();
             for (int i = 0; i < 8; i++)
@@ -100,6 +128,70 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _portText, value); }
         }
 
+        /// <summary>连接方式（下拉）。切到串口时 IP/端口隐藏、串口与波特率出现。</summary>
+        public SettingOption TransportOption
+        {
+            get { return _transportOption; }
+            set
+            {
+                if (!Set(ref _transportOption, value)) return;
+                RaiseAll(nameof(TransportValue), nameof(IsTcpTransport), nameof(IsTcpClient),
+                    nameof(IsSerialTransport), nameof(IpLabel), nameof(TestHint));
+            }
+        }
+
+        /// <summary>生效的连接方式。</summary>
+        public ReaderTransport TransportValue
+        {
+            get
+            {
+                return _transportOption == null
+                    ? ReaderTransport.TcpClient
+                    : SettingEnums.Parse(_transportOption.Value, ReaderTransport.TcpClient);
+            }
+        }
+
+        public bool IsTcpTransport { get { return TransportValue != ReaderTransport.Serial; } }
+
+        public bool IsTcpClient { get { return TransportValue == ReaderTransport.TcpClient; } }
+
+        public bool IsSerialTransport { get { return TransportValue == ReaderTransport.Serial; } }
+
+        /// <summary>IP 输入框的标签随连接方式变：客户端填读写器 IP，服务端填"只接受这个来源 IP"。</summary>
+        public string IpLabel
+        {
+            get { return IsTcpClient ? "IP : 端口" : "来源 : 端口"; }
+        }
+
+        public string TestHint
+        {
+            get
+            {
+                if (IsSerialTransport) return "串口连接不做在线测试，保存后自动尝试打开串口";
+                if (IsTcpClient) return "保存前先测试连接";
+                return "服务端模式：保存后等待读写器主动接入";
+            }
+        }
+
+        public string SerialPort
+        {
+            get { return _serialPort; }
+            set { Set(ref _serialPort, value); }
+        }
+
+        public string BaudRateText
+        {
+            get { return _baudRateText; }
+            set { Set(ref _baudRateText, value); }
+        }
+
+        /// <summary>设备地址（0~254）；留空 = 用全局地址。</summary>
+        public string AddressText
+        {
+            get { return _addressText; }
+            set { Set(ref _addressText, value); }
+        }
+
         public string TestResult
         {
             get { return _testResult; }
@@ -130,10 +222,21 @@ namespace RFIDPostPro.App.ViewModels
 
             cfg.Name = string.IsNullOrWhiteSpace(_name) ? cfg.Id : _name.Trim();
             cfg.Location = _location == null ? "" : _location.Trim();
+            cfg.Transport = TransportValue.ToString();
             cfg.Ip = (_ip ?? "").Trim();
 
             int port;
             cfg.Port = int.TryParse(_portText, out port) && port > 0 && port <= 65535 ? port : 4001;
+
+            cfg.SerialPort = string.IsNullOrWhiteSpace(_serialPort) ? "COM1" : _serialPort.Trim();
+
+            int baud;
+            cfg.BaudRate = int.TryParse(_baudRateText, out baud) && baud >= 300 && baud <= 4000000 ? baud : 115200;
+
+            int address;
+            cfg.Address = int.TryParse((_addressText ?? "").Trim(), out address) && address >= 0 && address <= 254
+                ? address
+                : -1;
 
             byte mask = 0;
             for (int i = 0; i < Antennas.Count; i++)
@@ -159,6 +262,20 @@ namespace RFIDPostPro.App.ViewModels
         private void TestConnection()
         {
             if (IsTesting) return;
+
+            if (IsSerialTransport)
+            {
+                TestResult = "串口模式不做在线测试：保存后会自动打开串口，连接状态在设备列表里看。";
+                TestResultBrush = ThemeService.GetBrush("MutedBrush");
+                return;
+            }
+
+            if (!IsTcpClient)
+            {
+                TestResult = "服务端模式不做在线测试：保存后本机监听端口，等读写器接入后状态会变成「已连接」。";
+                TestResultBrush = ThemeService.GetBrush("MutedBrush");
+                return;
+            }
 
             // 先做本地格式校验（不用连就能挡住的错，别浪费 3 秒超时）
             string ip = (_ip ?? "").Trim();
@@ -222,18 +339,66 @@ namespace RFIDPostPro.App.ViewModels
                 return;
             }
 
-            System.Net.IPAddress addr;
-            if (!System.Net.IPAddress.TryParse((_ip ?? "").Trim(), out addr))
+            if (IsTcpTransport)
             {
-                DialogService.ShowMessage("无法保存", "IP 地址格式不正确，例如 192.168.0.171。");
-                return;
+                int port;
+                if (!int.TryParse(_portText, out port) || port <= 0 || port > 65535)
+                {
+                    DialogService.ShowMessage("无法保存", "端口必须是 1~65535 的数字，例如 4001。");
+                    return;
+                }
+
+                if (IsTcpClient)
+                {
+                    System.Net.IPAddress addr;
+                    if (!System.Net.IPAddress.TryParse((_ip ?? "").Trim(), out addr))
+                    {
+                        DialogService.ShowMessage("无法保存", "IP 地址格式不正确，例如 192.168.0.171。");
+                        return;
+                    }
+                }
+                else
+                {
+                    // 服务端模式的"来源 IP"可以留空（不限制），填了就必须是合法地址
+                    string ip = (_ip ?? "").Trim();
+                    if (ip.Length > 0)
+                    {
+                        System.Net.IPAddress addr;
+                        if (!System.Net.IPAddress.TryParse(ip, out addr))
+                        {
+                            DialogService.ShowMessage("无法保存",
+                                "来源 IP 格式不正确。留空表示接受任何来源，填写后只接受这个 IP 的接入。");
+                            return;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(_serialPort))
+                {
+                    DialogService.ShowMessage("无法保存", "请填写串口名，例如 COM3。");
+                    return;
+                }
+
+                int baud;
+                if (!int.TryParse(_baudRateText, out baud) || baud < 300)
+                {
+                    DialogService.ShowMessage("无法保存", "波特率必须是 300 以上的整数，例如 115200。");
+                    return;
+                }
             }
 
-            int port;
-            if (!int.TryParse(_portText, out port) || port <= 0 || port > 65535)
+            string addressText = (_addressText ?? "").Trim();
+            if (addressText.Length > 0)
             {
-                DialogService.ShowMessage("无法保存", "端口必须是 1~65535 的数字，例如 4001。");
-                return;
+                int address;
+                if (!int.TryParse(addressText, out address) || address < 0 || address > 254)
+                {
+                    DialogService.ShowMessage("无法保存",
+                        "设备地址必须是 0~254 的整数。留空表示与全局地址一致（多台挂同一条 485 总线时每台必须不同）。");
+                    return;
+                }
             }
 
             bool anyOn = false;

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    MesSimulator 现场联调用的 MES 模拟器（控制台）
+
+    【干什么】在本机监听一个 TCP 端口，收上位机发来的过账报文，
+    按报文里的载体号与工位号回一行 REC（或按参数回 ERR / 不回），
+    把收发过程打印在屏幕上。没有 MES 也能把"采集 → 上报 → 应答 → 重发"整条链路跑通。
+
+    【为什么不做成 Windows 服务/带界面】现场只需要"双击打开、看日志、Ctrl+C 关掉"，
+    一个控制台程序最省事，也方便在工控机上直接跑。
+
+    【用法】见 tools/MesSimulator/README.md
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>MesSimulator</RootNamespace>
+    <AssemblyName>MesSimulator</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+  </PropertyGroup>
+
+</Project>
