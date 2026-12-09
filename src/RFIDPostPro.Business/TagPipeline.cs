@@ -270,7 +270,8 @@ namespace RFIDPostPro.Business
             }
 
             // ⑥ 生成记录
-            ReadRecord record = CreateRecord(carrierId, stationId, tag, reader, DateTime.Now, ReadDirection.In);
+            ReadRecord record = CreateRecord(carrierId, stationId, StationNameOf(mapping), tag, reader,
+                DateTime.Now, ReadDirection.In);
 
             if (state != null) _presence.MarkReported(state, now);
             if (_routeEnabled) _route.Record(carrierId, stationId);
@@ -294,8 +295,9 @@ namespace RFIDPostPro.Business
                 PresenceState state = leaving[i];
                 if (state.LastTag == null || state.Reader == null) continue;
 
-                ReadRecord record = CreateRecord(state.CarrierId, state.StationId, state.LastTag,
-                    state.Reader, DateTime.Now, ReadDirection.Out);
+                AntennaMapping mapping = state.Reader.FindAntenna(state.LastTag.Antenna);
+                ReadRecord record = CreateRecord(state.CarrierId, state.StationId, StationNameOf(mapping),
+                    state.LastTag, state.Reader, DateTime.Now, ReadDirection.Out);
                 OnRecordCreated(record);
             }
         }
@@ -307,14 +309,14 @@ namespace RFIDPostPro.Business
             _route.Clear();
         }
 
-        private ReadRecord CreateRecord(string carrierId, string stationId, TagReply tag, ReaderConfig reader,
-            DateTime readAt, ReadDirection direction)
+        private ReadRecord CreateRecord(string carrierId, string stationId, string stationName, TagReply tag,
+            ReaderConfig reader, DateTime readAt, ReadDirection direction)
         {
             ReadRecord record = new ReadRecord();
             record.Id = _idGenerator();
             record.CarrierId = carrierId;
             record.StationId = stationId;
-            record.StationName = FindStationName(stationId);
+            record.StationName = stationName;
             record.ReaderId = reader.Id;
             record.ReaderName = reader.Name;
             record.Antenna = tag.Antenna;
@@ -337,18 +339,13 @@ namespace RFIDPostPro.Business
                 : mapping.PointName.Trim();
         }
 
-        private string FindStationName(string stationId)
+        /// <summary>
+        /// 读点的工位名称（《天线逐口确认表》原文，如 <c>1_1号站</c>）。
+        /// 空则记录只显示工位号——不凭空编名字。
+        /// </summary>
+        private static string StationNameOf(AntennaMapping mapping)
         {
-            List<Station> stations = _settings.Stations;
-            if (stations == null || string.IsNullOrEmpty(stationId)) return "";
-
-            for (int i = 0; i < stations.Count; i++)
-            {
-                Station s = stations[i];
-                if (s != null && string.Equals(s.StationId, stationId, StringComparison.Ordinal))
-                    return s.DisplayName ?? "";
-            }
-            return "";
+            return mapping == null ? "" : (mapping.StationName ?? "").Trim();
         }
 
         /// <summary>未映射天线读到标签：配置问题，要让人看见；但同一根天线 30 秒只提示一次。</summary>

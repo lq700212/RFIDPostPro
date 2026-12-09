@@ -74,7 +74,8 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="{DynamicResource BtnCornerRadius}">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+              <!-- 同 AppTextBox：TextBoxView 已按 Padding 缩进一次，模板不要再补 Margin -->
+              <ScrollViewer x:Name="PART_ContentHost" />
             </Border>
           </ControlTemplate>
         </Setter.Value>

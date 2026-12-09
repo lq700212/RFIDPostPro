@@ -46,8 +46,14 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="6">
+              <!--
+                【不要给 PART_ContentHost 再加 Margin="{TemplateBinding Padding}"】
+                WPF 的 TextBoxView 内部已经按 TextBox.Padding 做过一次文本缩进，
+                模板里再补一次就是缩进两次：表格内文字比表头多右移一个 Padding（实测 7 逻辑像素），
+                「工位号 / 工位名称 / 读点」的列名与内容看起来永远错开半格。
+                垂直方向同样不需要 Margin：Padding 上下为 0，VerticalAlignment=Center 已负责居中。
+              -->
               <ScrollViewer x:Name="PART_ContentHost"
-                            Margin="{TemplateBinding Padding}"
                             VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
@@ -166,7 +172,17 @@
           <Border Grid.Row="1" Background="{DynamicResource TheadBgBrush}"
                   BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
                   Height="42" VerticalAlignment="Top">
-            <Grid>
+            <Grid Width="{Binding ElementName=RowsScroll, Path=ViewportWidth}"
+                  HorizontalAlignment="Left">
+              <!--
+                【为什么要绑 ViewportWidth】表头在 ScrollViewer 之外，占满卡片整宽；
+                行内容在 ScrollViewer 之内，可用宽度 = 整宽 − 垂直滚动条实际占位。
+                星号列（工位名称）会吸收这个差值，右边三个固定列（读点 / 上报 / 启用）
+                就整体左移，看起来和表头错位。
+                表头宽度直接取 ScrollViewer 的视口宽度（不含滚动条），列宽与行逐像素一致；
+                不要写死滚动条宽度——实测滚动条可见宽度是 12，但 ScrollViewer 模板给它的
+                占位不止 12，写死会留下几像素的残差。
+              -->
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="56" />
                 <ColumnDefinition Width="92" />
@@ -178,15 +194,22 @@
               <TextBlock Grid.Column="0" Text="天线" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" HorizontalAlignment="Center" />
+              <!--
+                【左对齐表头的 Margin 为什么是 17 而不是单元格排版基准 14】
+                单元格文字的大字号（15）比表头（13）字形左侧留白宽约 3 逻辑像素，
+                且输入框自身还有 1px 边框；表头按 14 排版时墨迹会比内容左偏 3~4 物理像素，
+                看上去「列名和内容没对齐」。这里按实测把表头墨迹推到与内容同一起点。
+                改字号/字体后要重新量，两条基准：表头 Margin + 字距 = 单元格 7(Grid) + 1(边框) + 6(Padding) + 字距。
+              -->
               <TextBlock Grid.Column="1" Text="工位号" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
+                         VerticalAlignment="Center" Margin="17,0,0,0" />
               <TextBlock Grid.Column="2" Text="工位名称" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
+                         VerticalAlignment="Center" Margin="17,0,0,0" />
               <TextBlock Grid.Column="3" Text="读点" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
+                         VerticalAlignment="Center" Margin="17,0,0,0" />
               <TextBlock Grid.Column="4" Text="上报" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" HorizontalAlignment="Center"
@@ -197,7 +220,8 @@
             </Grid>
           </Border>
 
-          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+          <ScrollViewer Grid.Row="1" x:Name="RowsScroll"
+                        VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled" Margin="0,42,0,0">
             <ItemsControl ItemsSource="{Binding Groups}">
               <ItemsControl.ItemTemplate>

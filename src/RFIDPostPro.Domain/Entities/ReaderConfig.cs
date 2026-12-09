@@ -23,6 +23,21 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>对应工位编号。空 = 未映射（界面上标黄提醒，也不参与轮询）。</summary>
         public string StationId { get; set; }
 
+        /// <summary>
+        /// 工位名称（客户《天线逐口确认表》"工位名称"列原文，如 <c>1_1号站</c> / <c>1_2号站</c>）。
+        ///
+        /// <para>
+        /// 【为什么逐口存，不查工位表】同一工位号的两个读点名称不同（缓存位 1_1号站、
+        /// 人工位 1_2号站），站级 <see cref="Station.DisplayName"/> 只能存一个名字，
+        /// 存哪一个都会跟客户表格对不上。客户口径就是逐口命名，这里照抄。
+        /// </para>
+        /// <para>
+        /// 只用于界面辨识、设备详情与读取记录的工位名展示，不参与报文
+        /// （默认 MES 模板只用工位号）。空 = 界面只显示工位号。
+        /// </para>
+        /// </summary>
+        public string StationName { get; set; }
+
         /// <summary>是否启用该天线。停用后该口不轮询。</summary>
         public bool Enabled { get; set; }
 
@@ -53,6 +68,8 @@ namespace RFIDPostPro.Domain.Entities
         {
             Enabled = true;
             ReportEnabled = true;
+            StationName = "";
+            PointName = "";
         }
 
         public AntennaMapping(string readerId, int index, string stationId, bool enabled)
@@ -62,6 +79,8 @@ namespace RFIDPostPro.Domain.Entities
             StationId = stationId;
             Enabled = enabled;
             ReportEnabled = true;
+            StationName = "";
+            PointName = "";
         }
 
         /// <summary>界面显示用的读点名（未命名时回落到"天线N"）。</summary>

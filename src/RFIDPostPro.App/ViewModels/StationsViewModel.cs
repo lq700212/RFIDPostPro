@@ -207,38 +207,6 @@ namespace RFIDPostPro.App.ViewModels
                       dirty ? "Warn" : "Plain");
         }
 
-        /// <summary>
-        /// 查工位名称：优先取其他行的草稿（同一工位号刚在别的行填过名称时，
-        /// 这里要能立刻带出来），再查已保存的工位表。
-        /// </summary>
-        internal string FindDraftStationName(string stationId, MappingRowViewModel exclude)
-        {
-            if (string.IsNullOrWhiteSpace(stationId)) return "";
-
-            for (int i = 0; i < Groups.Count; i++)
-            {
-                StationGroupViewModel group = Groups[i];
-                for (int r = 0; r < group.Rows.Count; r++)
-                {
-                    MappingRowViewModel row = group.Rows[r];
-                    if (ReferenceEquals(row, exclude)) continue;
-                    if (!string.Equals(row.StationIdDraft, stationId, StringComparison.Ordinal)) continue;
-
-                    string name = row.StationNameDraft;
-                    if (name.Length > 0) return name;
-                }
-            }
-
-            return FindStationName(stationId);
-        }
-
-        /// <summary>查已保存的工位名称（工位表是主页工位轨道的来源）。</summary>
-        internal string FindStationName(string stationId)
-        {
-            Station station = FindStation(stationId);
-            return station == null ? "" : (station.DisplayName ?? "");
-        }
-
         /// <summary>重算"已映射 X / Y"与顶部未映射提示。</summary>
         private void RefreshSummary()
         {
@@ -267,8 +235,16 @@ namespace RFIDPostPro.App.ViewModels
 
         /// <summary>
         /// 保存：整表校验 → 写配置 → 落盘 → 重建行。
-        /// 映射变化不影响 socket 连接，用 SaveConfigOnly 而不是 SaveAndApply
-        /// （不重启轮询、不重连 6 台设备，轮询器每次取天线时读的是同一份配置）。
+        ///
+        /// <para>
+        /// 【工位名称逐口存】"工位名称"是《天线逐口确认表》的逐口列
+        /// （<c>1_1号站</c> / <c>1_2号站</c>），写在 <see cref="AntennaMapping.StationName"/>，
+        /// 不覆盖站级 <see cref="Station.DisplayName"/>（总览轨道仍按"1号站"显示）。
+        /// 工位号如果还不在工位表里，补一条站级记录，保证总览与查询下拉能找到它。
+        /// </para>
+        ///
+        /// <para>映射变化不影响 socket 连接，用 SaveConfigOnly 而不是 SaveAndApply
+        /// （不重启轮询、不重连 6 台设备，轮询器每次取天线时读的是同一份配置）。</para>
         /// </summary>
         private void Save()
         {
@@ -303,21 +279,11 @@ namespace RFIDPostPro.App.ViewModels
                     string stationId = row.StationIdDraft;
                     if (stationId.Length == 0) continue;
 
-                    // 工位名称按工位号共享：同一工位号被多个天线引用时，
-                    // 保存时按行顺序写入，最后一个非空名称生效（界面显示也是同一份）。
-                    string name = row.StationNameDraft;
-                    Station station = FindStation(stationId);
-
-                    if (station == null)
-                    {
-                        if (name.Length > 0)
-                            _host.Settings.Stations.Add(
-                                new Station(stationId, name, NextStationSortOrder()));
-                    }
-                    else if (!string.Equals(station.DisplayName ?? "", name, StringComparison.Ordinal))
-                    {
-                        station.DisplayName = name;
-                    }
+                    // 逐口名称已写进 AntennaMapping；这里只兜工位表缺号
+                    // （现场新增工位时，总览轨道与记录查询的工位下拉要能出现）。
+                    if (FindStation(stationId) == null)
+                        _host.Settings.Stations.Add(
+                            new Station(stationId, DefaultStationName(stationId), NextStationSortOrder()));
                 }
             }
 
@@ -333,6 +299,15 @@ namespace RFIDPostPro.App.ViewModels
                 _main.Logs.AppendNotice("工位映射已保存");
 
             SetStatus("已保存，映射已生效", "Ok");
+        }
+
+        /// <summary>工位表缺号时补站级记录的默认名（<c>0001</c> → <c>1号站</c>）。</summary>
+        private static string DefaultStationName(string stationId)
+        {
+            if (string.IsNullOrEmpty(stationId)) return "";
+            string trimmed = stationId.TrimStart('0');
+            if (trimmed.Length == 0) trimmed = "0";
+            return trimmed + "号站";
         }
 
         /// <summary>还原：丢弃所有草稿，重新按配置生成表格。</summary>
@@ -560,9 +535,6 @@ namespace RFIDPostPro.App.ViewModels
         private bool _enabled;
         private bool _reportEnabled;
 
-        /// <summary>名称是否被用户手动改过（改工位号时只在没手动改过时才自动带出名称）。</summary>
-        private bool _nameEdited;
-
         public MappingRowViewModel(AntennaMapping mapping, string deviceName, StationsViewModel owner)
         {
             _mapping = mapping;
@@ -570,7 +542,8 @@ namespace RFIDPostPro.App.ViewModels
             _owner = owner;
 
             _stationIdInput = mapping.StationId ?? "";
-            _stationNameInput = owner.FindStationName(mapping.StationId);
+            // 工位名称逐口存（客户确认表原文，如 1_1号站），不从工位表共享。
+            _stationNameInput = mapping.StationName ?? "";
             _pointNameInput = mapping.PointName ?? "";
             _enabled = mapping.Enabled;
             _reportEnabled = mapping.ReportEnabled;
@@ -627,29 +600,21 @@ namespace RFIDPostPro.App.ViewModels
                     RaiseAll(nameof(StationIdError), nameof(HasStationIdError));
                 }
 
-                // 名称没被手动改过时跟着工位号走：改工位号等于换工位，
-                // 名称应显示新工位已保存（或其他行草稿）的名称，而不是旧工位的。
-                if (!_nameEdited)
-                {
-                    _stationNameInput = _owner == null
-                        ? ""
-                        : _owner.FindDraftStationName(StationIdDraft, this);
-                    Raise(nameof(StationNameInput));
-                }
-
                 Raise(nameof(IsMapped));
                 NotifyEdited();
             }
         }
 
-        /// <summary>工位名称输入框的草稿值。</summary>
+        /// <summary>
+        /// 工位名称草稿（《天线逐口确认表》"工位名称"列，如 <c>1_1号站</c>）。
+        /// 逐口独立，不随工位号联动，也不写站级工位表。
+        /// </summary>
         public string StationNameInput
         {
             get { return _stationNameInput; }
             set
             {
                 if (!Set(ref _stationNameInput, value)) return;
-                _nameEdited = true;
                 NotifyEdited();
             }
         }
@@ -747,9 +712,7 @@ namespace RFIDPostPro.App.ViewModels
                 if (!string.Equals(PointNameDraft, _mapping.PointName ?? "", StringComparison.Ordinal))
                     return true;
 
-                return !string.Equals(StationNameDraft,
-                                      _owner == null ? "" : _owner.FindStationName(_mapping.StationId),
-                                      StringComparison.Ordinal);
+                return !string.Equals(StationNameDraft, _mapping.StationName ?? "", StringComparison.Ordinal);
             }
         }
 
@@ -777,6 +740,7 @@ namespace RFIDPostPro.App.ViewModels
         public void ApplyToConfig()
         {
             _mapping.StationId = StationIdDraft;
+            _mapping.StationName = StationNameDraft;
             _mapping.Enabled = _enabled;
             _mapping.PointName = PointNameDraft;
             _mapping.ReportEnabled = _reportEnabled;
@@ -786,9 +750,8 @@ namespace RFIDPostPro.App.ViewModels
         public void RevertStationId()
         {
             _stationIdInput = _mapping.StationId ?? "";
-            _stationNameInput = _owner == null ? "" : _owner.FindStationName(_mapping.StationId);
+            _stationNameInput = _mapping.StationName ?? "";
             _stationIdError = null;
-            _nameEdited = false;
 
             RaiseAll(nameof(StationIdInput), nameof(StationNameInput), nameof(IsMapped),
                      nameof(StationIdError), nameof(HasStationIdError));
@@ -799,8 +762,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>Esc：放弃本次名称输入。</summary>
         public void RevertStationName()
         {
-            _stationNameInput = _owner == null ? "" : _owner.FindStationName(StationIdDraft);
-            _nameEdited = false;
+            _stationNameInput = _mapping.StationName ?? "";
 
             Raise(nameof(StationNameInput));
             NotifyEdited();

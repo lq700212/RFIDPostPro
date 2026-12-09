@@ -45,8 +45,8 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="6">
+              <!-- 同 StationsView：PART_ContentHost 不要再加 Margin=模板 Padding，否则文字缩进两次 -->
               <ScrollViewer x:Name="PART_ContentHost"
-                            Margin="{TemplateBinding Padding}"
                             VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>

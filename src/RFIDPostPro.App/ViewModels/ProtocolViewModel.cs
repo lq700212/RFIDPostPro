@@ -1147,10 +1147,41 @@ namespace RFIDPostPro.App.ViewModels
             for (int i = 0; i < _all.Count; i++) _all[i].Def.Set(_draft, _all[i].RawValue);
         }
 
+        /// <summary>
+        /// 试算用的工位名称：先按工位号找**第一个已映射天线口的逐口名**（`1_1号站`），
+        /// 与现场真实记录同源；该工位号还没有天线映射时才落回站级名（`1号站`）。
+        /// <para>
+        /// 为什么不能只取站级名：客户《天线逐口确认表》的「工位名称」是逐口的，
+        /// 真实记录里 `{stationName}` 打出去的是 `1_1号站`；试算要是显示 `1号站`，
+        /// 会让人误以为现场报文和试算不一致。
+        /// </para>
+        /// </summary>
         private string FindStationName(string stationId)
         {
+            if (string.IsNullOrEmpty(stationId)) return "";
+
+            List<ReaderConfig> devices = _draft.Reader == null ? null : _draft.Reader.Devices;
+            if (devices != null)
+            {
+                for (int d = 0; d < devices.Count; d++)
+                {
+                    ReaderConfig reader = devices[d];
+                    if (reader == null || reader.Antennas == null) continue;
+
+                    for (int a = 0; a < reader.Antennas.Count; a++)
+                    {
+                        AntennaMapping m = reader.Antennas[a];
+                        if (m == null) continue;
+                        if (!string.Equals(m.StationId, stationId, StringComparison.Ordinal)) continue;
+
+                        string name = (m.StationName ?? "").Trim();
+                        if (name.Length > 0) return name;
+                    }
+                }
+            }
+
             List<Station> stations = _draft.Stations;
-            if (stations == null || string.IsNullOrEmpty(stationId)) return "";
+            if (stations == null) return "";
 
             for (int i = 0; i < stations.Count; i++)
             {

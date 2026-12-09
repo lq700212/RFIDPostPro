@@ -372,9 +372,13 @@
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{DynamicResource BtnCornerRadius}">
-            <ScrollViewer x:Name="PART_ContentHost"
-                          Margin="{TemplateBinding Padding}"
-                          VerticalAlignment="Center" />
+            <!--
+              【不要给 PART_ContentHost 加 Margin="{TemplateBinding Padding}"】
+              TextBoxView 内部已经按 TextBox.Padding 做过一次缩进，模板里再补一次就是缩进两次：
+              文字距左边框变成两倍 Padding，弹窗里输入框的文字看起来往里缩了一大截。
+              需要调间距就改 Padding，不要动这里。
+            -->
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsFocused" Value="True">
@@ -418,9 +422,8 @@
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{DynamicResource BtnCornerRadius}">
-            <ScrollViewer x:Name="PART_ContentHost"
-                          Margin="{TemplateBinding Padding}"
-                          VerticalAlignment="Center" />
+            <!-- 同 AppTextBox：PasswordBoxView 已按 Padding 缩进一次，模板不要再补 -->
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsFocused" Value="True">

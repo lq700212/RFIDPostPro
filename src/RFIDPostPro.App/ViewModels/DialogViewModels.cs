@@ -506,7 +506,7 @@ namespace RFIDPostPro.App.ViewModels
                     if (config.Antennas == null) config.Antennas = new System.Collections.Generic.List<AntennaMapping>();
                     config.Antennas.Add(m);
                 }
-                Antennas.Add(new AntennaRowViewModel(m, host));
+                Antennas.Add(new AntennaRowViewModel(m));
             }
 
             SaveCommand = new RelayCommand(() => { DialogResult = true; RaiseClose(); });
@@ -606,23 +606,14 @@ namespace RFIDPostPro.App.ViewModels
         private readonly AntennaMapping _mapping;
         private bool _enabled;
 
-        public AntennaRowViewModel(AntennaMapping mapping, AppHost host)
+        public AntennaRowViewModel(AntennaMapping mapping)
         {
             _mapping = mapping;
             _enabled = mapping.Enabled;
 
-            if (mapping.IsMapped)
-            {
-                for (int i = 0; i < host.Settings.Stations.Count; i++)
-                {
-                    Station s = host.Settings.Stations[i];
-                    if (s != null && string.Equals(s.StationId, mapping.StationId, StringComparison.Ordinal))
-                    {
-                        StationName = s.DisplayName;
-                        break;
-                    }
-                }
-            }
+            // 工位名称逐口存（1_1号站 / 1_2号站），直接取映射，不再回查工位表
+            // ——同一工位号下两个读点名字不同，查工位表只能拿到站级的"1号站"。
+            StationName = mapping.StationName ?? "";
         }
 
         public int Index { get { return _mapping.Index; } }
