@@ -245,23 +245,29 @@ namespace RFIDPostPro.App.ViewModels
             get { return _totalDevices + " 台设备全部断线"; }
         }
 
-        /// <summary>工位表脚统计（在读 / 空闲 / 停滞 / 断线）。</summary>
+        /// <summary>工位表脚统计（在读 / 空闲 / 停滞 / 断线 / 未接入）。</summary>
         public string StationFootText
         {
             get
             {
-                int active = 0, idle = 0, stalled = 0, offline = 0;
+                int active = 0, idle = 0, stalled = 0, offline = 0, unmapped = 0;
                 for (int i = 0; i < Stations.Count; i++)
                 {
                     switch (Stations[i].StatusKind)
                     {
                         case "Ok": active++; break;
-                        case "Idle": idle++; break;
+                        case "Idle":
+                            if (Stations[i].HasAntennas) idle++;
+                            else unmapped++;
+                            break;
                         case "Ng": offline++; break;
                         default: stalled++; break;
                     }
                 }
-                return "在读 " + active + " · 空闲 " + idle + " · 停滞 " + stalled + " · 断线 " + offline;
+
+                string text = "在读 " + active + " · 空闲 " + idle + " · 停滞 " + stalled + " · 断线 " + offline;
+                // 只有真的存在未接线工位时才追加，避免正常产线多一段无意义文案
+                return unmapped > 0 ? text + " · 未接入 " + unmapped : text;
             }
         }
 
@@ -271,6 +277,7 @@ namespace RFIDPostPro.App.ViewModels
             {
                 int antennas = 0;
                 int mapped = 0;
+                int enabled = 0;
 
                 if (_host.Settings != null && _host.Settings.Reader != null)
                 {
@@ -285,17 +292,24 @@ namespace RFIDPostPro.App.ViewModels
                             if (m == null) continue;
 
                             antennas++;
-                            if (m.Enabled && m.IsMapped) mapped++;
+                            if (m.IsMapped) mapped++;
+                            if (m.Enabled && m.IsMapped) enabled++;
                         }
                     }
                 }
 
-                // 出厂默认全部未映射，直接说"48 个读取点循环覆盖"会让人以为配好了
-                string points = antennas == 0
-                    ? "未配置天线"
-                    : (mapped == antennas
+                // 出厂默认按逐口确认表全部映射，只有少数空口 Enabled=false。
+                // 此时不能再报"46 / 48 已映射"——那是"漏配两个口"的意思，
+                // 现场会去查不存在的接线错误；应报"46 / 48 个天线口启用"。
+                string points;
+                if (antennas == 0)
+                    points = "未配置天线";
+                else if (mapped == antennas)
+                    points = enabled == antennas
                         ? antennas + " 个天线口"
-                        : mapped + " / " + antennas + " 个天线口已映射");
+                        : enabled + " / " + antennas + " 个天线口启用";
+                else
+                    points = mapped + " / " + antennas + " 个天线口已映射";
 
                 return Stations.Count + " 个工位 · " + points;
             }
@@ -583,7 +597,7 @@ namespace RFIDPostPro.App.ViewModels
             // 两遍扫描：启用设备优先占可见名额。
             // 【为什么】停用设备不参与采集、不计入在线数，让它占着折叠名额的话，
             // 会出现"在用的设备没显示出来，提示却说还有 N 台"的怪现象。
-            // 同一组内保持配置顺序（装配段在前、包装段在后是业务语义）。
+            // 同一组内保持配置顺序（按现场接线从前往后是业务语义）。
             for (int pass = 0; pass < 2; pass++)
             {
                 bool wantEnabled = pass == 0;
@@ -653,6 +667,9 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         public string AntennaCountText { get { return _antennaCount + " 个读取点"; } }
+
+        /// <summary>是否有启用的读点（未接线的工位不能按"断线"标红）。</summary>
+        public bool HasAntennas { get { return _antennaCount > 0; } }
 
         public string TodayCountText { get { return _todayCount.ToString("N0"); } }
 
@@ -728,7 +745,14 @@ namespace RFIDPostPro.App.ViewModels
             string kind;
             string text;
 
-            if (IsStationOffline())
+            if (!HasAntennas)
+            {
+                // 第 6 站起尚未接线（0 个启用读点）不是故障：显示"未接入"灰色。
+                // 按"断线"标红会让现场以为设备坏了去排查，白白浪费工时。
+                kind = "Idle";
+                text = "未接入";
+            }
+            else if (IsStationOffline())
             {
                 kind = "Ng";
                 text = "断线";

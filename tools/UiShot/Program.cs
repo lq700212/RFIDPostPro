@@ -65,12 +65,16 @@ namespace UiShot
                 app.Resources["RatioToPercent"] = new RatioToPercentConverter();
 
                 AppHost host = new AppHost();
-                host.Initialize("appsettings.json");
+                // 用绝对路径读运行目录的配置：JsonConfigRepository 的相对路径按
+                // 程序集目录解析（UiShot.exe 的 bin），会和现场实际配置脱节，
+                // 截图里出现几年前的旧工位口径。
+                host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"));
                 ThemeService.Apply(true);           // 先截深色图（交付默认是浅色，见下）
 
                 // 截图里的设备地址用示例段，README 不暴露旧线内网 IP
                 DemoSeeder.MaskAddresses(host);
-                DemoSeeder.SeedExampleMappings(host);
+                // 天线映射不再铺演示数据：出厂默认已按《天线逐口确认表》配好 48 口，
+                // 截图直接用真实映射，才能反映现场打开时的样子。
 
                 MainViewModel vm = new MainViewModel(host);
 

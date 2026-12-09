@@ -10,10 +10,10 @@
 
 **这个项目是什么**：面向 RFID 产线的数据采集上位机（WPF + MVVM 实现）。
 程序跑在产线工控机上，负责从 6 台 RFID 读写器的 48 个天线口轮询标签、
-按天线映射到 9 个工位、把读取记录上报 MES、失败自动重发、并按天落盘。
+按天线映射到 24 个工位（1~24 号站，每站缓存 + 人工/设备两个读点）、把读取记录上报 MES、失败自动重发、并按天落盘。
 
 **唯一事实来源**：`Docs/00_项目总纲.md`（已合并原 01~07 七份分析文档）与 `Docs/ui_design_mockups_v2.html` 设计稿。
-代码注释里出现的 `Docs/0X` 是历史编号，对照见总纲附录。
+代码注释里出现的 `Docs/0X` 是合并前的历史编号（原文件已删除），对应内容已并入总纲。
 业务口径（帧结构、工位号、重发策略）与视觉口径（色板、布局）都以 Docs 为准，
 代码与 Docs 冲突时先看 Docs 是否已更新，不要凭印象改。
 
@@ -156,15 +156,19 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 默认主题改浅色后启动仍闪一帧深色 | `/App.xaml` 的合并字典写死深色，`UiSettings` 构造函数默认 `dark`，`ThemeService.IsDark` 默认 true | 三处同时改：`App.xaml` 合并 `ThemeLight.xaml` + `DialogShellLight.xaml`、`UiSettings.Theme="light"`（只有明确 `dark` 才深色）、`ThemeService.IsDark=false` |
 | 弹窗标题栏配色突兀、与主窗不像一个软件 | `DialogShell*.xaml` 的 `Brush.HeaderGrad` 写死紫→青渐变，与主窗顶栏 `BarBrush`（纯色）不是一套 | `Brush.HeaderGrad` 改成淡紫品牌调纯色（深 `#171334` / 浅 `#F1EDFD`），靠 `Brush.TopbarBorder` 底边线分隔；同时 `Brush.TopbarFg` 必须深浅两套（浅色底上白字看不见），并补 `Brush.Shell.TitleSubFg`（库 TitleBar 副题色，取不到就回落白字） |
 | 弹窗"上圆下方"、下两角是方的 | WPF 的 `Border.CornerRadius` **只裁自身背景、不裁子元素**；弹窗内容根是实底 `Grid`（`Background=PanelBrush`），把库骨架卡片下两角的圆弧填成了方角 | 复用库 `KxShellDefaults.UseContentClip = true`（`App.OnStartup` 设一次，全部弹窗生效）——库会给内容挂 `RectangleGeometry` 圆角 Clip，半径=外弧−1px 边框内缘弧。**不要自己写裁剪代码**，库里已有根治开关 |
-| 弹窗标题图标在浅色主题下糊成一团 / 挤占标题 | `TitleIconChar` 用字符渲染，各弹窗各自选符号，观感不统一 | 14 个弹窗统一**不设 `TitleIconChar`**，标题栏只留标题 + 副题 + 关闭钮 |
+| 弹窗标题图标在浅色主题下糊成一团 / 挤占标题 | `TitleIconChar` 用字符渲染，各弹窗各自选符号，观感不统一 | 12 个弹窗统一**不设 `TitleIconChar`**，标题栏只留标题 + 副题 + 关闭钮 |
 | 登录弹窗塞满冗余文案、窗口过高 | 品牌区 + 说明 + 出厂账号提示 + "回车直接登录"脚注堆在一起 | 只留账号/密码/错误提示三块，窗口按内容收缩（440×330）；出厂账号提示不要写在屏幕上（现场屏幕会被拍到），由管理员当面交付 |
 | 给页面加了"仅 dev 可见"的入口后，截图工具截出来的还是旧页面 | `MainViewModel.SelectedPage` 里加了 `if (value == AppPage.Diagnostics && !IsDeveloper) return;` 拦截，UiShot harness 没登录 dev，跳转被静默吞掉，**截图不报错但内容是上一页** | 离屏截图 harness 必须真实登录：`host.Accounts.Verify("dev","dev123")` + `Reflect.Call(vm,"SetCurrentUser",acct)`。凡是"入口按权限隐藏"的页面，改完都要**重新截图核对图里是不是那一页** |
+| README 截图里工位/映射是老口径，与现场配置不符 | `JsonConfigRepository` 的相对路径按**程序集目录**解析，UiShot 传 `"appsettings.json"` 读到的是 `UiShot/bin/.../appsettings.json`（构建时复制的旧副本），不是运行目录 | harness 用绝对路径：`host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"))`；截图工具不要自己铺演示映射（`SeedExampleMappings` 已删除），直接用出厂配置截图 |
+| 映射页顶部标签/概览摘要在空口停用时误导（"全部启用""46 / 48 已映射"） | 标签只判 `AllMapped`（有没有工位号），不判启用；概览把"已映射"和"已启用"混成一个数。逐口表 48 口全映射、2 个空口不启用，于是显示成"漏配 2 个口" | 标签改「全部已映射」；概览分三态：全部启用→`48 个天线口`、全映射但有停用→`46 / 48 个天线口启用`、真有未映射→`X / 48 个天线口已映射` |
 | 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
 | 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画"满月"（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
 | 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；修改密码弹窗/用户管理的角色胶囊同一口径 |
 | 权限不同、区块多少不同的弹窗底部总有一大块空白（如用户管理非 dev 看不到"添加用户"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`，不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
 | 弹窗右上角 × 悬停是浅蓝、不是宿主配的红色 | 库 `TitleBar` 三钮只设了 `Background`，WPF 默认 Button 模板由系统主题画 hover chrome，红色被压在下面 | 通讯库 V2.6.4 起三钮自带最小 `ControlTemplate`（Border + ContentPresenter + TemplateBinding），**不要删这段模板**；自己写系统钮同理，必须给模板 |
 | 账号/登录按钮点击左右摇摆，观感像"抖动" | `KxIconButton.ClickMotion="Wobble"` 是"提醒/呼叫"语义（手机配对），常规入口用它会抢注意力 | 常规入口用 `ClickMotion="Nod"`（V2.6.4 新增，垂直轻点头）+ `MotionDuration="0.36"`；Wobble 只留给需要提醒的按钮 |
+| 同一工位接缓存 + 人工两个读点，缓存先读到时人工位被 120 秒去重吞掉 | 去重键是「载体 + 工位号」，不区分读点；两个读点填同一工位号时先读到者占窗口，后者被判 `Duplicate` | 读点级「上报」开关：缓存位关掉（仍轮询/计数，但不占去重窗口），人工位或设备位负责过账；两个读点都要报时，必须用不同工位号 |
+| 通用消息弹窗（ShowMessage）多行文案被裁，只能看到前两行、也没有明显滚动条 | `MessageDialog.xaml` 写死 `Height="200"`：标题栏 46 + 按钮行 + 上下边距吃掉一大半，内容区只剩约 70px（3 行） | 固定 `Width` + `SizeToContent="Height"` + `MaxHeight`（620）；内容区本来就是 `ScrollViewer`，超长自动滚动，短消息靠 `MinHeight` 保底。**不要把 Height 写死** |
 | 设备页/工位页改了输入框，界面显示变了但配置没变、或改一半就被写进配置 | 行内编辑是**草稿模式**：`NameInput`/`IpInput`/`StationIdInput` 等只是 VM 草稿，`ApplyToConfig()` 只在点「保存修改」时调用；若在 `LostFocus` 里提交，失焦即生效，等于回到"改完立即写配置" | 输入框只绑草稿属性（`UpdateSourceTrigger=PropertyChanged`），**不要在 LostFocus/TextChanged 里写配置**；保存时先整表 `Validate()`，全通过再 `ApplyToConfig()` + `SaveConfigOnly`/`SaveAndApply` |
 | 设备页点保存后，工位映射页刚改的草稿全没了 | 设备保存会 `Stations.Reload()`（设备名/顺序变了必须重建分组），工位页未保存草稿被静默丢弃 | `DevicesViewModel.Save()` 开头检查 `_main.Stations.HasUnsavedChanges`，有草稿就拦下并在状态条提示"请先保存或还原工位映射" |
 | 改工位号后名称不跟着变，或把用户手改的名称覆盖掉 | 工位名称按工位号共享，但用户可能想给同一工位号起不同别名 | 行 VM 记 `_nameTouched`：名称框被手动改过就置 true；改工位号时只有 `!_nameTouched` 才自动带名（先查其他行草稿，再查 `Settings.Stations`）；`RevertStationName()` 要把标记复位 |
@@ -176,6 +180,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 通用配置页一打开就抛「无法对只读属性 EpcOutput 进行 TwoWay 绑定」 | `TextBox.Text` 默认 `TwoWay`，绑到只有 getter 的结果属性上，运行期直接抛 | 只读结果框一律写 `Mode=OneWay`（`ProtocolView` 的四个试算结果框） |
 | 通用配置页某些项改了一个、另一组也跟着变/消失 | 字段清单里的 `Show` 条件读的是草稿，编辑后没有重算 | `ProtocolViewModel.OnFieldEdited` 里统一 `RefreshVisibility()`，新增条件显隐不要绕过它 |
 | 设备断线时点「详情」要卡 2~3 秒，在线时正常 | 弹窗绑定 `LastError`，而 `ReaderClient.LastError` 用 `lock (_sync)` 同步读；断线时轮询线程每轮都在 `EnsureConnected` 里持锁做最长 `ConnectTimeoutMs`（3000ms）的连接尝试，UI 线程跟着抢锁被卡住（实测 2515~2903ms） | 给界面看的通讯状态属性（`LastError` 等）一律 **`volatile` 字段无锁读**，写入仍在通讯锁内；只读快照，不拿通讯锁。详情弹窗打开后订阅 `ReaderStateChanged` 刷新，关闭时 `Dispose` 退订 |
+| 未接线的工位在总览标红「断线」，现场以为设备坏了 | 工位状态只判「映射的读点是否在线」，0 个启用读点时 `IsStationOffline()` 恒为 true | 先判 `HasAntennas`（启用读点数 > 0）：为 0 显示灰色「未接入」，表脚单独统计；断线仅用于"接了但连不上" |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -225,7 +230,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.14**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.16**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
@@ -341,7 +346,8 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
-- [ ] **默认天线映射是空的**（未映射、不启用），现场必须按实际接线逐口配置；未配置前不轮询。
+- [x] **默认天线映射已按 2026-12-09《天线逐口确认表》预置**（48 口 / 24 站，2 个空口不启用）；
+      换线或接线变化后仍需按现场实际核对/更新，改完在「工位映射」页保存生效。
 - [ ] **上报闸门默认关闭**：交付前必须到「通用配置 → MES 对接」打开，否则记录只采集不上报。
 - [ ] **默认设备 IP 是旧线实测值**（`192.168.0.171`~`176`），换线后按现场实际修改。
 - [ ] **默认 MES 地址是旧线实测值**（`10.254.0.12:6001`），现场必须改。

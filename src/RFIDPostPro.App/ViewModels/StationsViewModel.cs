@@ -94,7 +94,7 @@ namespace RFIDPostPro.App.ViewModels
             get { return _unmappedCount > 0; }
         }
 
-        /// <summary>全部天线都已映射（顶部"全部启用"标签用）。</summary>
+        /// <summary>全部天线都已映射（顶部"全部已映射"标签用；空口可能停用，不代表全部启用）。</summary>
         public bool AllMapped
         {
             get { return _unmappedCount == 0; }
@@ -349,13 +349,14 @@ namespace RFIDPostPro.App.ViewModels
         {
             int unmapped = 0;
             int invalid = 0;
-            int duplicate = 0;
+            int multiPoint = 0;
             string detail = "";
 
             for (int i = 0; i < Groups.Count; i++)
             {
                 StationGroupViewModel group = Groups[i];
-                Dictionary<string, int> seen = new Dictionary<string, int>();
+                Dictionary<string, List<MappingRowViewModel>> seen =
+                    new Dictionary<string, List<MappingRowViewModel>>(StringComparer.Ordinal);
 
                 for (int r = 0; r < group.Rows.Count; r++)
                 {
@@ -376,31 +377,54 @@ namespace RFIDPostPro.App.ViewModels
                         continue;
                     }
 
-                    int n;
-                    seen[stationId] = seen.TryGetValue(stationId, out n) ? n + 1 : 1;
+                    List<MappingRowViewModel> list;
+                    if (!seen.TryGetValue(stationId, out list))
+                    {
+                        list = new List<MappingRowViewModel>();
+                        seen[stationId] = list;
+                    }
+                    list.Add(row);
                 }
 
+                // 【一站多点不是错误】现场一个工位可能接缓存位 + 人工位（或设备位），
+                // 多个天线映射到同一工位是合法结构。这里只检查这些读点有没有填读点名——
+                // 没有名字，排障时分不清是"缓存没读到"还是"人工没读到"。
+                // 【重名允许】2026-12-09 逐口表里 23 号站两个读点都叫"缓存"（双缓存位），
+                // 同名是现场真实结构，不能当配置错误拦下；行内还有天线口可区分。
                 foreach (var kv in seen)
                 {
-                    if (kv.Value > 1)
+                    if (kv.Value.Count <= 1) continue;
+
+                    bool allNamed = true;
+                    for (int k = 0; k < kv.Value.Count; k++)
                     {
-                        duplicate++;
-                        detail += "\n· " + group.DeviceName + " 有 " + kv.Value
-                                + " 个天线都映射到工位 " + kv.Key;
+                        if (kv.Value[k].PointNameDraft.Length == 0)
+                        {
+                            allNamed = false;
+                            break;
+                        }
+                    }
+
+                    if (!allNamed)
+                    {
+                        multiPoint++;
+                        detail += "\n· " + group.DeviceName + " 有 " + kv.Value.Count
+                                + " 个天线都映射到工位 " + kv.Key
+                                + "，请给每个读点填读点名（如缓存/人工）";
                     }
                 }
             }
 
             string message;
-            if (unmapped == 0 && invalid == 0 && duplicate == 0)
-                message = "映射校验通过：所有天线都已配置工位，没有重复映射。";
+            if (unmapped == 0 && invalid == 0 && multiPoint == 0)
+                message = "映射校验通过：所有天线都已配置工位，一站多点也都填了读点名。";
             else
                 message = "映射校验结果：\n· 未映射天线 " + unmapped + " 个"
                         + (invalid > 0 ? "\n· 工位号格式错误 " + invalid + " 处" + detail : "")
-                        + (duplicate > 0 && invalid == 0
-                            ? "\n· 同设备重复映射 " + duplicate + " 处" + detail
+                        + (multiPoint > 0 && invalid == 0
+                            ? "\n· 同一工位多读点但读点名为空 " + multiPoint + " 处" + detail
                             : "")
-                        + "\n\n未映射的天线读到标签也不会上报（没有工位号）。";
+                        + "\n\n未映射的天线读到标签也不会上报（没有工位号）；关闭「上报」的读点只采集、不生成记录。";
 
             DialogService.ShowMessage("映射校验", message);
             if (_main != null && _main.Logs != null)
@@ -531,8 +555,10 @@ namespace RFIDPostPro.App.ViewModels
 
         private string _stationIdInput;
         private string _stationNameInput;
+        private string _pointNameInput;
         private string _stationIdError;
         private bool _enabled;
+        private bool _reportEnabled;
 
         /// <summary>名称是否被用户手动改过（改工位号时只在没手动改过时才自动带出名称）。</summary>
         private bool _nameEdited;
@@ -545,7 +571,9 @@ namespace RFIDPostPro.App.ViewModels
 
             _stationIdInput = mapping.StationId ?? "";
             _stationNameInput = owner.FindStationName(mapping.StationId);
+            _pointNameInput = mapping.PointName ?? "";
             _enabled = mapping.Enabled;
+            _reportEnabled = mapping.ReportEnabled;
         }
 
         public int AntennaIndex { get { return _mapping.Index; } }
@@ -567,6 +595,21 @@ namespace RFIDPostPro.App.ViewModels
         public string StationNameAutomationName
         {
             get { return _deviceName + " 天线 " + _mapping.Index + " 工位名称"; }
+        }
+
+        public string PointNameAutomationName
+        {
+            get { return _deviceName + " 天线 " + _mapping.Index + " 读点名称"; }
+        }
+
+        public string ReportAutomationName
+        {
+            get { return _deviceName + " 天线 " + _mapping.Index + " 是否上报"; }
+        }
+
+        public string EnabledAutomationName
+        {
+            get { return _deviceName + " 天线 " + _mapping.Index + " 是否启用"; }
         }
 
         /// <summary>工位号输入框的草稿值（点单元格直接改）。</summary>
@@ -611,6 +654,34 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
+        /// <summary>
+        /// 读点名称草稿（如"缓存""人工""螺丝机"）。
+        /// 只用于界面辨识与排障，不参与 MES 报文；同一个工位的多个读点靠它区分。
+        /// </summary>
+        public string PointNameInput
+        {
+            get { return _pointNameInput; }
+            set
+            {
+                if (!Set(ref _pointNameInput, value)) return;
+                NotifyEdited();
+            }
+        }
+
+        /// <summary>
+        /// 该读点是否上报。关闭 = 只轮询、只计数，不生成记录（缓存位兜底用）。
+        /// 未映射时禁用（没有工位号，上报开关没有意义）。
+        /// </summary>
+        public bool ReportEnabled
+        {
+            get { return _reportEnabled; }
+            set
+            {
+                if (!Set(ref _reportEnabled, value)) return;
+                NotifyEdited();
+            }
+        }
+
         /// <summary>工位号校验错误（非空时输入框标红并显示 ToolTip）。</summary>
         public string StationIdError
         {
@@ -645,6 +716,12 @@ namespace RFIDPostPro.App.ViewModels
             get { return (_stationNameInput ?? "").Trim(); }
         }
 
+        /// <summary>草稿读点名称（去空格）。保存时由 owner 收集。</summary>
+        internal string PointNameDraft
+        {
+            get { return (_pointNameInput ?? "").Trim(); }
+        }
+
         public bool Enabled
         {
             get { return _enabled; }
@@ -664,6 +741,11 @@ namespace RFIDPostPro.App.ViewModels
                     return true;
 
                 if (_enabled != _mapping.Enabled) return true;
+
+                if (_reportEnabled != _mapping.ReportEnabled) return true;
+
+                if (!string.Equals(PointNameDraft, _mapping.PointName ?? "", StringComparison.Ordinal))
+                    return true;
 
                 return !string.Equals(StationNameDraft,
                                       _owner == null ? "" : _owner.FindStationName(_mapping.StationId),
@@ -696,6 +778,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             _mapping.StationId = StationIdDraft;
             _mapping.Enabled = _enabled;
+            _mapping.PointName = PointNameDraft;
+            _mapping.ReportEnabled = _reportEnabled;
         }
 
         /// <summary>Esc：放弃本次工位号输入，恢复配置里的值。</summary>
@@ -719,6 +803,14 @@ namespace RFIDPostPro.App.ViewModels
             _nameEdited = false;
 
             Raise(nameof(StationNameInput));
+            NotifyEdited();
+        }
+
+        /// <summary>Esc：放弃本次读点名输入，恢复配置里的值。</summary>
+        public void RevertPointName()
+        {
+            _pointNameInput = _mapping.PointName ?? "";
+            Raise(nameof(PointNameInput));
             NotifyEdited();
         }
 

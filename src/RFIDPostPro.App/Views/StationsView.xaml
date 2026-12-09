@@ -36,7 +36,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
-      <Setter Property="ToolTip" Value="点击直接编辑，回车保存 / Esc 撤销" />
+      <Setter Property="ToolTip" Value="点击直接编辑，回车跳下一行 / Esc 撤销" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
@@ -105,7 +105,7 @@
             <TextBlock Text="{Binding MappedText}" FontSize="13"
                        Foreground="{DynamicResource MutedBrush}" />
 
-            <ctrl:ChipPresenter Text="全部启用"
+            <ctrl:ChipPresenter Text="全部已映射"
                                 Tone="Ok"
                                 ChipHeight="24"
                                 ChipPadding="9,0"
@@ -169,9 +169,11 @@
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="56" />
-                <ColumnDefinition Width="100" />
+                <ColumnDefinition Width="92" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="70" />
+                <ColumnDefinition Width="118" />
+                <ColumnDefinition Width="58" />
+                <ColumnDefinition Width="58" />
               </Grid.ColumnDefinitions>
               <TextBlock Grid.Column="0" Text="天线" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
@@ -182,7 +184,14 @@
               <TextBlock Grid.Column="2" Text="工位名称" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBlock Grid.Column="3" Text="启用" FontSize="13" FontWeight="SemiBold"
+              <TextBlock Grid.Column="3" Text="读点" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" Margin="14,0,0,0" />
+              <TextBlock Grid.Column="4" Text="上报" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TheadFgBrush}"
+                         VerticalAlignment="Center" HorizontalAlignment="Center"
+                         ToolTip="关闭后该读点只采集、不生成上报记录（缓存位兜底用）" />
+              <TextBlock Grid.Column="5" Text="启用" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" HorizontalAlignment="Center" />
             </Grid>
@@ -241,9 +250,11 @@
                             <Grid>
                               <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="56" />
-                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="92" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="118" />
+                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="58" />
                               </Grid.ColumnDefinitions>
 
                               <TextBlock Grid.Column="0" Text="{Binding AntennaText}"
@@ -312,9 +323,32 @@
                                 </TextBlock>
                               </Grid>
 
-                              <CheckBox Grid.Column="3" Style="{StaticResource AppSwitch}"
+                              <!-- 读点名称：同一个工位可能接缓存/人工/设备多个读点，
+                                   这里填名字只为界面辨识与排障，不参与 MES 报文。 -->
+                              <Grid Grid.Column="3" Margin="7,0">
+                                <TextBox x:Name="PointNameBox"
+                                         Style="{StaticResource MappingStationNameBox}"
+                                         Text="{Binding PointNameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="{Binding PointNameAutomationName}"
+                                         ToolTip="读点名（如缓存 / 人工 / 螺丝机），仅用于辨识与排障"
+                                         MaxLength="10"
+                                         IsEnabled="{Binding IsMapped}"
+                                         PreviewKeyDown="MappingCell_PreviewKeyDown" />
+                              </Grid>
+
+                              <!-- 上报：关闭后只轮询、只计数，不生成记录（缓存位兜底）。
+                                   关闭的读点不占用去重窗口，同工位其他读点照常上报。 -->
+                              <CheckBox Grid.Column="4" Style="{StaticResource AppSwitch}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        IsChecked="{Binding Enabled, Mode=TwoWay}" />
+                                        IsChecked="{Binding ReportEnabled, Mode=TwoWay}"
+                                        IsEnabled="{Binding IsMapped}"
+                                        AutomationProperties.Name="{Binding ReportAutomationName}"
+                                        ToolTip="关闭后该读点只采集、不上报（缓存位兜底用）" />
+
+                              <CheckBox Grid.Column="5" Style="{StaticResource AppSwitch}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding EnabledAutomationName}" />
                             </Grid>
                           </Border>
                         </DataTemplate>

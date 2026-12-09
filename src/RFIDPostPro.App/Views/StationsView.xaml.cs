@@ -67,6 +67,7 @@ namespace RFIDPostPro.App.Views
                 if (row != null)
                 {
                     if (box.Name == "StationIdBox") row.RevertStationId();
+                    else if (box.Name == "PointNameBox") row.RevertPointName();
                     else row.RevertStationName();
                 }
 

@@ -24,7 +24,10 @@ namespace RFIDPostPro.Business
         RouteBlocked = 3,
 
         /// <summary>上报策略判定本次不需要重复上报（时间窗、在场、稳定确认未满）。</summary>
-        Duplicate = 4
+        Duplicate = 4,
+
+        /// <summary>该读点配置为"只采集、不上报"（如缓存位），标签被有意丢弃。</summary>
+        Suppressed = 5
     }
 
     /// <summary>标签被丢弃的通知（诊断页）。</summary>
@@ -96,6 +99,7 @@ namespace RFIDPostPro.Business
         private long _routeBlocked;
         private long _routeWarned;
         private long _recordCreated;
+        private long _suppressed;
 
         /// <summary>解析不出载体号的累计次数。</summary>
         public long ParseFailures { get { return Interlocked.Read(ref _parseFailures); } }
@@ -117,6 +121,9 @@ namespace RFIDPostPro.Business
 
         /// <summary>生成的记录总数（含进出事件模式下的"离开"记录）。</summary>
         public long RecordCreatedCount { get { return Interlocked.Read(ref _recordCreated); } }
+
+        /// <summary>读点配置为"只采集、不上报"而有意丢弃的累计次数（缓存位等）。</summary>
+        public long SuppressedCount { get { return Interlocked.Read(ref _suppressed); } }
 
         /// <summary>当前正在跟踪的「载体 + 工位」数量（在场类策略才有意义）。</summary>
         public int PresenceCount { get { return _presence.Count; } }
@@ -213,6 +220,18 @@ namespace RFIDPostPro.Business
 
             string stationId = mapping.StationId.Trim();
 
+            // ③.5 读点只采集、不上报（典型：缓存位）
+            //     仍然轮询、仍然解析、仍然计数——现场能确认"缓存位读到了哪个载体"；
+            //     但不生成记录、不占用去重窗口、不推进工艺路线，让人工位/设备位负责过账。
+            //     这样缓存位先读到不会把人工位"顶掉"，缓存位漏读也不影响人工位。
+            if (!mapping.ReportEnabled)
+            {
+                Interlocked.Increment(ref _suppressed);
+                RaiseSkipped(reader, tag, TagSkipStage.Suppressed,
+                    carrierId + " 读点「" + PointLabel(mapping) + "」仅采集、不上报");
+                return null;
+            }
+
             // ④ 工艺路线
             if (_routeEnabled)
             {
@@ -307,6 +326,15 @@ namespace RFIDPostPro.Business
             record.Status = ReadStatus.Pending;
             record.MesResult = MesResult.None;
             return record;
+        }
+
+        /// <summary>读点的显示名（未命名时回落到"天线N"）。</summary>
+        private static string PointLabel(AntennaMapping mapping)
+        {
+            if (mapping == null) return "";
+            return string.IsNullOrWhiteSpace(mapping.PointName)
+                ? "天线" + mapping.Index
+                : mapping.PointName.Trim();
         }
 
         private string FindStationName(string stationId)

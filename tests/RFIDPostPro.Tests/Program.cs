@@ -270,6 +270,8 @@ namespace RFIDPostPro.Tests
                 original.Reader.TagReply.EndFrameDataLengths = "7,9";
                 original.Reader.Devices[0].Antennas[0].StationId = "0003";
                 original.Reader.Devices[0].Antennas[0].Enabled = true;
+                original.Reader.Devices[0].Antennas[0].PointName = "缓存";
+                original.Reader.Devices[0].Antennas[0].ReportEnabled = false;
 
                 JsonConfigRepository repo = new JsonConfigRepository(path);
                 repo.Save(original);
@@ -282,6 +284,21 @@ namespace RFIDPostPro.Tests
                 Equal("帧头往返", "E1", loaded.Reader.Frame.Header.ToString("X2"));
                 Equal("结束帧长度往返", "7,9", loaded.Reader.TagReply.EndFrameDataLengths);
                 Equal("映射往返", "0003", loaded.Reader.Devices[0].Antennas[0].StationId);
+                Equal("读点名往返", "缓存", loaded.Reader.Devices[0].Antennas[0].PointName);
+                True("上报开关往返", !loaded.Reader.Devices[0].Antennas[0].ReportEnabled);
+
+                // 旧配置没有 PointName / ReportEnabled 字段：必须保持"上报开启"，
+                // 否则升级后现场所有天线都变成"只采集不上报"，MES 一条都收不到。
+                string legacy = "{ \"Reader\": { \"Devices\": [ { \"Id\": \"R1\", \"Name\": \"设备一\","
+                    + " \"Antennas\": [ { \"ReaderId\": \"R1\", \"Index\": 0,"
+                    + " \"StationId\": \"0003\", \"Enabled\": true } ] } ] } }";
+                File.WriteAllText(path, legacy, Encoding.UTF8);
+                AppSettings legacyLoaded;
+                repo.Load(out legacyLoaded);
+                True("旧配置缺 ReportEnabled 默认上报",
+                    legacyLoaded.Reader.Devices[0].Antennas[0].ReportEnabled);
+                True("旧配置读点名为空",
+                    string.IsNullOrEmpty(legacyLoaded.Reader.Devices[0].Antennas[0].PointName));
 
                 // 只读属性不该写进配置（现场手改时会误以为能改）
                 string json = File.ReadAllText(path, Encoding.UTF8);

@@ -21,7 +21,7 @@ namespace RFIDPostPro.App.Controls
     /// </para>
     /// <para>
     /// 【怎么写】当作 ItemsControl.ItemsPanel 用即可。所有槽位统一取子元素最大宽度，
-    /// 保证 9 个节点视觉宽度一致（宽度各不相同时 space-between 的间距会看起来忽宽忽窄）。
+    /// 保证各节点视觉宽度一致（宽度各不相同时 space-between 的间距会看起来忽宽忽窄）。
     /// </para>
     /// </summary>
     public class SpaceBetweenPanel : Panel

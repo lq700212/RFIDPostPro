@@ -9,16 +9,29 @@ namespace RFIDPostPro.Infrastructure.Storage
     /// 默认配置工厂（首次启动 / 配置损坏重置时用）。
     ///
     /// <para>
-    /// 【默认值来源】全部对齐 Docs/05 §2 的配置表，以及 Docs/05 §3 的旧版迁移映射。
-    /// 设备默认值取现场确认口径：6 台 QBG985N-8P，IP 按 192.168.0.171~176 顺序编号；
-    /// 工位 9 个（<c>0003</c>~<c>0007</c>、<c>0009</c>~<c>0012</c>，跳过 1/2/8）。
+    /// 【默认值来源】对齐客户 2026-12-09 填写的《天线逐口确认表》
+    ///（<c>Docs/天线逐口确认表.xlsx</c>）：6 台 QBG985N-8P，IP 按
+    /// <c>192.168.0.171</c>~<c>176</c> 顺序编号；每台 8 个天线口，**相邻两口组成一个工位**
+    ///（缓存位 + 人工/设备位），共 24 个工位（工位号 <c>0001</c>~<c>0024</c>）。
     /// </para>
     ///
     /// <para>
-    /// 【为什么默认值要用真实 IP】<br/>
-    /// 现场第一次打开就能连上，工程师改起来是"微调"而不是"从零填"。
-    /// 这些 IP 已于 2026-12-04 按现场确认结果更新为 192.168.0.171~176；
-    /// 换线/换机台后仍需按现场实际修改。
+    /// 【工位名称怎么来的】确认表把每个读点的位置写成「1_1号站 / 1_2号站」，
+    /// 其中前半截是站号、后半截是读点序号。工位本身按工位号共享（一站多点），
+    /// 名称取「1号站」~「24号站」；读点性质（缓存 / 人工 / 螺丝机 / 口子胶 /
+    /// 重合机进料 / 重合机出料 / 空）进 <see cref="AntennaMapping.PointName"/>，
+    /// 不参与 MES 报文。
+    /// </para>
+    ///
+    /// <para>
+    /// 【为什么默认值要用真实 IP】现场第一次打开就能连上，工程师改起来是"微调"
+    /// 而不是"从零填"。换线/换机台后仍需按现场实际修改。
+    /// </para>
+    ///
+    /// <para>
+    /// 【出厂即可采集】早期版本默认"未映射、不启用"，要求现场逐口配；逐口表确认后，
+    /// 默认值直接按表配好，开箱轮询的就是真实接线。MES 上报闸门仍默认关闭
+    ///（见 <see cref="MesSettings.ReportEnabled"/>），不会误发。
     /// </para>
     /// </summary>
     public static class DefaultSettingsFactory
@@ -45,20 +58,159 @@ namespace RFIDPostPro.Infrastructure.Storage
             "设备一", "设备二", "设备三", "设备四", "设备五", "设备六"
         };
 
+        /// <summary>
+        /// 设备位置说明。
+        /// <para>
+        /// 确认表没有"位置"列，这里按每台设备实际负责的工位段推导，
+        /// 便于现场在设备列表里一眼对上（设备一接 1~4 号站，以此类推）。
+        /// 换线后按现场实际修改。
+        /// </para>
+        /// </summary>
         private static readonly string[] DefaultLocations =
         {
-            "装配段", "预装段", "焊接段", "检测段", "老化段", "包装段"
+            "1~4 号站",
+            "5~8 号站",
+            "9~12 号站",
+            "13~16 号站",
+            "17~20 号站",
+            "21~24 号站"
         };
 
-        /// <summary>新线实测的 9 个工位（Docs/05 §1.2，跳过 0001/0002/0008）。</summary>
+        /// <summary>
+        /// 现场工位：24 个，工位号 <c>0001</c>~<c>0024</c>。
+        /// <para>
+        /// 【来源】《天线逐口确认表》按「每台设备 8 口 = 4 个工位」展开：
+        /// 设备一 1~4 号站、设备二 5~8 号站……设备六 21~24 号站。
+        /// 旧口径（2026-12-08 沟通的 1~9 号站）已被逐口表推翻，不要再改回去。
+        /// </para>
+        /// </summary>
         private static readonly string[] DefaultStationIds =
         {
-            "0003", "0004", "0005", "0006", "0007", "0009", "0010", "0011", "0012"
+            "0001", "0002", "0003", "0004", "0005", "0006",
+            "0007", "0008", "0009", "0010", "0011", "0012",
+            "0013", "0014", "0015", "0016", "0017", "0018",
+            "0019", "0020", "0021", "0022", "0023", "0024"
         };
 
         private static readonly string[] DefaultStationNames =
         {
-            "装配", "预装", "焊接", "检测", "清洗", "老化", "复检", "包装", "下线"
+            "1号站", "2号站", "3号站", "4号站", "5号站", "6号站",
+            "7号站", "8号站", "9号站", "10号站", "11号站", "12号站",
+            "13号站", "14号站", "15号站", "16号站", "17号站", "18号站",
+            "19号站", "20号站", "21号站", "22号站", "23号站", "24号站"
+        };
+
+        /// <summary>
+        /// 一个天线口的默认配置（《天线逐口确认表》的一行）。
+        /// </summary>
+        private sealed class AntennaSeed
+        {
+            public readonly string StationId;
+            public readonly string PointName;
+            public readonly bool ReportEnabled;
+            public readonly bool Enabled;
+
+            public AntennaSeed(string stationId, string pointName, bool reportEnabled, bool enabled)
+            {
+                StationId = stationId;
+                PointName = pointName;
+                ReportEnabled = reportEnabled;
+                Enabled = enabled;
+            }
+        }
+
+        /// <summary>
+        /// 48 个天线口的逐口默认值，按设备顺序（设备一~六）、每台天线口 0~7 排列。
+        /// <para>
+        /// 【必须逐口照抄确认表，不要按规则推算】工位号虽然大部分是"每两口一站"，
+        /// 但读点性质、上报开关、启用开关并不规律（例如 7_2、10_2 是空口不启用；
+        /// 23 号站两个读点都是缓存且都不上报）。按规则生成会把现场接线配错。
+        /// </para>
+        /// <para>
+        /// 【空口为什么保留工位号】确认表给空口也填了所属工位（0007 / 0010），
+        /// 保留映射但 <c>Enabled = false</c>，界面能看出"这口属于哪站、只是没接线"，
+        /// 不会误报成未配置。
+        /// </para>
+        /// </summary>
+        private static readonly AntennaSeed[][] DeviceAntennas =
+        {
+            // —— 设备一 192.168.0.171：1~4 号站 ——
+            new[]
+            {
+                new AntennaSeed("0001", "缓存", false, true),
+                new AntennaSeed("0001", "人工", true, true),
+                new AntennaSeed("0002", "缓存", false, true),
+                new AntennaSeed("0002", "人工", true, true),
+                new AntennaSeed("0003", "缓存", false, true),
+                new AntennaSeed("0003", "人工", true, true),
+                new AntennaSeed("0004", "缓存", false, true),
+                new AntennaSeed("0004", "人工", true, true)
+            },
+
+            // —— 设备二 192.168.0.172：5~8 号站 ——
+            new[]
+            {
+                new AntennaSeed("0005", "缓存", false, true),
+                new AntennaSeed("0005", "人工", true, true),
+                new AntennaSeed("0006", "缓存", false, true),
+                new AntennaSeed("0006", "螺丝机", true, true),
+                new AntennaSeed("0007", "口子胶", true, true),
+                new AntennaSeed("0007", "空", false, false),
+                new AntennaSeed("0008", "缓存", false, true),
+                new AntennaSeed("0008", "人工", true, true)
+            },
+
+            // —— 设备三 192.168.0.173：9~12 号站 ——
+            new[]
+            {
+                new AntennaSeed("0009", "人工", true, true),
+                new AntennaSeed("0009", "缓存", false, true),
+                new AntennaSeed("0010", "重合机进料", true, true),
+                new AntennaSeed("0010", "空", false, false),
+                new AntennaSeed("0011", "缓存", false, true),
+                new AntennaSeed("0011", "重合机出料", true, true),
+                new AntennaSeed("0012", "缓存", false, true),
+                new AntennaSeed("0012", "人工", true, true)
+            },
+
+            // —— 设备四 192.168.0.174：13~16 号站 ——
+            new[]
+            {
+                new AntennaSeed("0013", "缓存", false, true),
+                new AntennaSeed("0013", "人工", true, true),
+                new AntennaSeed("0014", "缓存", false, true),
+                new AntennaSeed("0014", "螺丝机", true, true),
+                new AntennaSeed("0015", "缓存", false, true),
+                new AntennaSeed("0015", "人工", true, true),
+                new AntennaSeed("0016", "缓存", false, true),
+                new AntennaSeed("0016", "人工", true, true)
+            },
+
+            // —— 设备五 192.168.0.175：17~20 号站 ——
+            new[]
+            {
+                new AntennaSeed("0017", "缓存", false, true),
+                new AntennaSeed("0017", "人工", true, true),
+                new AntennaSeed("0018", "缓存", false, true),
+                new AntennaSeed("0018", "人工", true, true),
+                new AntennaSeed("0019", "缓存", false, true),
+                new AntennaSeed("0019", "人工", true, true),
+                new AntennaSeed("0020", "缓存", false, true),
+                new AntennaSeed("0020", "螺丝机", true, true)
+            },
+
+            // —— 设备六 192.168.0.176：21~24 号站 ——
+            new[]
+            {
+                new AntennaSeed("0021", "缓存", false, true),
+                new AntennaSeed("0021", "螺丝机", true, true),
+                new AntennaSeed("0022", "缓存", false, true),
+                new AntennaSeed("0022", "人工", true, true),
+                new AntennaSeed("0023", "缓存", false, true),
+                new AntennaSeed("0023", "缓存", false, true),
+                new AntennaSeed("0024", "缓存", false, true),
+                new AntennaSeed("0024", "人工", true, true)
+            }
         };
 
         /// <summary>生成一份完整的默认配置。</summary>
@@ -73,7 +225,7 @@ namespace RFIDPostPro.Infrastructure.Storage
                 s.Stations.Add(st);
             }
 
-            // —— 设备：6 台，每台 8 天线 ——
+            // —— 设备与逐口映射：6 台，每台 8 天线 ——
             for (int i = 0; i < DefaultIps.Length; i++)
             {
                 ReaderConfig r = new ReaderConfig();
@@ -85,11 +237,15 @@ namespace RFIDPostPro.Infrastructure.Storage
                 r.Enabled = true;
                 r.AntennaMask = 255;
 
-                // 天线映射默认"未映射、不启用"：现场按实际接线配好之前，
-                // 这台设备一个口都不轮询，绝不会产生过账记录。
-                // （早期版本按 0~7 循环填 9 个工位当占位，映射没核对就采集会报出错误工位。）
-                for (int a = 0; a < 8; a++)
-                    r.Antennas.Add(new AntennaMapping(r.Id, a, "", false));
+                AntennaSeed[] seeds = DeviceAntennas[i];
+                for (int a = 0; a < seeds.Length; a++)
+                {
+                    AntennaSeed seed = seeds[a];
+                    AntennaMapping m = new AntennaMapping(r.Id, a, seed.StationId, seed.Enabled);
+                    m.PointName = seed.PointName;
+                    m.ReportEnabled = seed.ReportEnabled;
+                    r.Antennas.Add(m);
+                }
 
                 s.Reader.Devices.Add(r);
             }

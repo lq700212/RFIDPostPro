@@ -268,7 +268,7 @@
           <ColumnDefinition Width="412" />
         </Grid.ColumnDefinitions>
 
-        <!-- 左：9 个工位，一列看全 -->
+        <!-- 左：工位实时状态，一列看全（逐口确认表 24 个工位，超出可滚动） -->
         <Border Grid.Column="0" Background="{DynamicResource PanelBrush}"
                 BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
                 CornerRadius="{DynamicResource CardCornerRadius}"

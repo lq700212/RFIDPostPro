@@ -26,9 +26,33 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>是否启用该天线。停用后该口不轮询。</summary>
         public bool Enabled { get; set; }
 
+        /// <summary>
+        /// 读点名称（如"缓存""人工""螺丝机"）。
+        ///
+        /// <para>
+        /// 【为什么要有这个字段】现场一个工位可能接多个读点：产品先经过缓存位、
+        /// 再到人工/设备位，两个点都要读，但 MES 只认一个工位号。名称只用于
+        /// 界面辨识与排障（"到底是缓存位没读到，还是人工位没读到"），不参与报文。
+        /// 空 = 界面只显示天线口。
+        /// </para>
+        /// </summary>
+        public string PointName { get; set; }
+
+        /// <summary>
+        /// 该读点读到标签后是否生成上报记录。
+        ///
+        /// <para>
+        /// false = 只轮询、只计数，不生成记录也不上报（典型场景：缓存位只做兜底感知，
+        /// 由人工位负责过账）。默认 true，保持"映射了天线就上报"的既有行为。
+        /// 注意：关掉上报的读点**不占用去重时间窗**，人工位读到时仍会正常上报。
+        /// </para>
+        /// </summary>
+        public bool ReportEnabled { get; set; }
+
         public AntennaMapping()
         {
             Enabled = true;
+            ReportEnabled = true;
         }
 
         public AntennaMapping(string readerId, int index, string stationId, bool enabled)
@@ -37,6 +61,18 @@ namespace RFIDPostPro.Domain.Entities
             Index = index;
             StationId = stationId;
             Enabled = enabled;
+            ReportEnabled = true;
+        }
+
+        /// <summary>界面显示用的读点名（未命名时回落到"天线N"）。</summary>
+        public string PointText
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(PointName)
+                    ? "天线" + Index
+                    : PointName.Trim();
+            }
         }
 
         /// <summary>是否已配置工位（未配置的天线在界面上必须标黄，否则现场漏配看不出来）。</summary>
@@ -68,7 +104,7 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>显示名（如"设备一"）。</summary>
         public string Name { get; set; }
 
-        /// <summary>位置说明（如"装配段"），显示在设备列表名称下方。</summary>
+        /// <summary>位置说明（如"1~4 站"），显示在设备列表名称下方。</summary>
         public string Location { get; set; }
 
         /// <summary>连接方式，见 <see cref="Configuration.ReaderTransport"/>。</summary>

@@ -49,7 +49,7 @@
                      Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
                    Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}"
-                   ToolTip="如：装配段、包装段。仅用于界面显示。" />
+                   ToolTip="如：1~4 站、5~8 站。仅用于界面显示。" />
         </Grid>
 
         <Grid Margin="0,0,0,12">

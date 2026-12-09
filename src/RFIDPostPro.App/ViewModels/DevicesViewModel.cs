@@ -25,7 +25,7 @@ namespace RFIDPostPro.App.ViewModels
     ///
     /// <para>
     /// 【上下排序】每行 ↑↓ 调整设备顺序，顺序随保存写入配置。
-    /// 工位映射页按设备顺序分组，所以顺序也是业务可见的（装配段在前、包装段在后）。
+    /// 工位映射页按设备顺序分组，所以顺序也是业务可见的（按现场接线从前往后）。
     /// </para>
     /// </summary>
     public class DevicesViewModel : ViewModelBase
