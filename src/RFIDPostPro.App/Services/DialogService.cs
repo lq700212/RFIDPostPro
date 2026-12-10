@@ -98,6 +98,23 @@ namespace RFIDPostPro.App.Services
             }
         }
 
+        /// <summary>
+        /// 读取明细弹窗（总览 KPI / 工位行数字点开）。
+        /// 只读预览，无返回值；数据由调用方整理成快照传入。
+        /// </summary>
+        public static void ShowReadDetail(ReadDetailDialogViewModel vm)
+        {
+            if (vm == null) return;
+
+            ReadDetailDialog dialog = new ReadDetailDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            dialog.ShowDialog();
+        }
+
         /// <summary>导出数据弹窗（返回 true = 确认导出）。</summary>
         public static bool? ShowExportDialog(int recordCount)
         {

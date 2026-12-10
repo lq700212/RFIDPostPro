@@ -418,7 +418,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 catch (Exception ex)
                 {
                     _lastError = "发送失败：" + ex.Message;
-                    Disconnect();
+                    DisconnectAfterFailure();
                     return list;
                 }
                 finally
@@ -446,7 +446,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 catch (Exception ex)
                 {
                     _lastError = "发送失败：" + ex.Message;
-                    Disconnect();
+                    DisconnectAfterFailure();
                     return false;
                 }
             }
@@ -486,7 +486,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 _lastError = "发送失败：" + ex.Message;
                 fatal = true;
-                Disconnect();
+                DisconnectAfterFailure();
                 return null;
             }
             finally
@@ -529,8 +529,27 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public void Disconnect()
         {
+            // 外部主动断开（停止采集 / 配置热更 / 换绑）：原因明确写上，
+            // 避免把上一次轮询超时的 LastError 误当成这次断开的原因。
+            DisconnectCore("主动断开（停止采集/配置热更）", true);
+        }
+
+        /// <summary>
+        /// 出错路径内部使用：<c>_lastError</c> 已由调用方写成具体原因（发送失败 / 心跳超限），
+        /// 这里只负责关链路，不再覆盖原因。
+        /// </summary>
+        private void DisconnectAfterFailure()
+        {
+            DisconnectCore(null, false);
+        }
+
+        private void DisconnectCore(string reason, bool overwriteReason)
+        {
             lock (_connLock)
             {
+                if (overwriteReason && _connected)
+                    _lastError = reason;
+
                 StopReaderNoLock();
                 SetConnected(false);
             }
@@ -622,7 +641,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     _lastError = "心跳连续 " + HeartbeatMissLimit + " 次无应答，已断开等待重连";
                     RaiseNotice("设备[" + (Config.Name ?? Config.Id) + "] " + _lastError);
-                    Disconnect();
+                    DisconnectAfterFailure();
                 }
             }
             finally

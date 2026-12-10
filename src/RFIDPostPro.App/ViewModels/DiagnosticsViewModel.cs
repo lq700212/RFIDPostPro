@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.Business;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
@@ -552,11 +553,23 @@ namespace RFIDPostPro.App.ViewModels
 
             IProgress<ProbeStep> progress = new Progress<ProbeStep>(OnProbeStep);
 
+            // 体检优先复用生产采集连接：这样"体检通过"就等于"生产链路能正常收发"。
+            // 设备停用 / 还没启动 / 手动输入了别的 IP 时返回 null，引擎会自动退回独立探针。
+            IReaderClient productionClient = null;
+            ReaderSettings productionSettings = null;
+            if (!string.IsNullOrEmpty(target.DeviceId)
+                && !string.Equals(target.DeviceId, "manual", StringComparison.Ordinal))
+            {
+                productionClient = _host.FindReaderClient(target.DeviceId);
+                productionSettings = _host.Settings == null ? null : _host.Settings.Reader;
+            }
+
             try
             {
                 await Task.Run(() =>
                 {
-                    ReaderProbe.Run(target, 2500, 1500, progress, CancellationToken.None);
+                    ReaderProbe.Run(target, 2500, 1500, progress, CancellationToken.None,
+                        productionClient, productionSettings);
                 });
             }
             catch (Exception ex)
@@ -689,7 +702,6 @@ namespace RFIDPostPro.App.ViewModels
                     ProbeTargets.Add(new ProbeTargetOption
                     {
                         Display = (cfg.Name ?? cfg.Id) + " · " + cfg.AddressText
-                                  + (cfg.TransportValue == ReaderTransport.Serial ? "（串口：体检只支持 TCP）" : "")
                                   + (cfg.Enabled ? "" : "（停用）"),
                         Target = new ProbeTarget
                         {
@@ -699,6 +711,7 @@ namespace RFIDPostPro.App.ViewModels
                             Port = cfg.Port,
                             Enabled = cfg.Enabled,
                             MappedAntennas = mapped,
+                            IsSerial = cfg.TransportValue == ReaderTransport.Serial,
                             ConfiguredLengthOffset = _host.Settings.Reader.Frame == null
                                 ? 2
                                 : _host.Settings.Reader.Frame.LengthOffset
@@ -750,6 +763,7 @@ namespace RFIDPostPro.App.ViewModels
                     Port = port,
                     Enabled = option.Target.Enabled,
                     MappedAntennas = option.Target.MappedAntennas,
+                    IsSerial = option.Target.IsSerial,
                     ConfiguredLengthOffset = option.Target.ConfiguredLengthOffset
                 };
             }

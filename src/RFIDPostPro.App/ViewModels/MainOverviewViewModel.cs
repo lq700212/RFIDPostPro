@@ -29,7 +29,6 @@ namespace RFIDPostPro.App.ViewModels
     {
         private readonly AppHost _host;
         private readonly MainViewModel _main;
-        private readonly DateTime _startedAt = DateTime.Now;
 
         /// <summary>工位行（按 SortOrder，工位号不连续也照实显示）。</summary>
         public ObservableCollection<StationRowViewModel> Stations { get; private set; }
@@ -73,6 +72,26 @@ namespace RFIDPostPro.App.ViewModels
         private DateTime? _lastAckAt;
         private readonly Queue<DateTime> _recentReadTimes = new Queue<DateTime>();
 
+        /// <summary>
+        /// 今日明细缓存上限。
+        /// <para>
+        /// 【为什么是 5 万】单日峰值实测约 3 万条（2026-06-15，29,525 条），
+        /// 5 万留出余量；每条 ReadRecord 约 200 字节，5 万条约 10MB，可以接受。
+        /// 超上限后停止缓存（KPI 继续计数），弹窗里会明确提示"明细只保留最近 N 条"，
+        /// 不做 RemoveAt(0) ——那样每条新记录都要搬 5 万元素，白天高峰会卡 UI 线程。
+        /// </para>
+        /// </summary>
+        /// <summary>今日明细缓存上限（弹窗截断提示也用它，所以是 public const）。</summary>
+        public const int MaxTodayRecords = 50000;
+
+        /// <summary>今天一共生成过多少条记录（不受明细缓存上限影响，与 KPI 同源）。</summary>
+        private readonly List<ReadRecord> _todayRecords = new List<ReadRecord>(4096);
+        private bool _todayTruncated;
+
+        /// <summary>"今日"的日期（跨天检测用）与今日起算时刻（页脚"HH:mm 起算"用）。</summary>
+        private DateTime _countDate = DateTime.Today;
+        private DateTime _todayStartAt = DateTime.Now;
+
         public MainOverviewViewModel(AppHost host, MainViewModel main)
         {
             if (host == null) throw new ArgumentNullException(nameof(host));
@@ -85,6 +104,8 @@ namespace RFIDPostPro.App.ViewModels
             Readers = new ObservableCollection<DeviceTileViewModel>();
             VisibleReaders = new ObservableCollection<DeviceTileViewModel>();
             RecentReads = new ObservableCollection<FlowRowViewModel>();
+
+            OpenTodayReadsCommand = new RelayCommand(() => OpenReadDetail(null, null));
 
             BuildStations();
             BuildReaders();
@@ -113,6 +134,16 @@ namespace RFIDPostPro.App.ViewModels
         {
             get { return "最近 1 分钟 " + _recentReadTimes.Count + " 条"; }
         }
+
+        /// <summary>
+        /// 点「今日读取」大数字 → 打开今天全部读取明细。
+        /// <para>
+        /// 口径与 KPI 完全同源（同一个 <see cref="ReadRecord"/> 事件流），
+        /// 不会出现"数字 5、点开只有 3 条"的对不上情况；唯一例外是超过
+        /// <see cref="MaxTodayRecords"/> 后明细截断，弹窗里有明确提示。
+        /// </para>
+        /// </summary>
+        public System.Windows.Input.ICommand OpenTodayReadsCommand { get; private set; }
 
         /// <summary>成功率文本：无数据时显示“—”，避免 0.0% 被误读成“全部失败”。</summary>
         public string SuccessRateText
@@ -227,7 +258,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string CollectingHintText
         {
-            get { return _startedAt.ToString("HH:mm") + " 起算 · 实时刷新"; }
+            get { return _todayStartAt.ToString("HH:mm") + " 起算 · 实时刷新"; }
         }
 
         public bool IsEmpty
@@ -424,6 +455,14 @@ namespace RFIDPostPro.App.ViewModels
             UiInvoke(() =>
             {
                 _todayReadCount++;
+
+                // 明细缓存：尾部追加 O(1)，弹窗打开时倒序读（最新在上）。
+                // 超上限只置标记、不驱逐旧数据（见 MaxTodayRecords 注释）。
+                if (_todayRecords.Count < MaxTodayRecords)
+                    _todayRecords.Add(record);
+                else
+                    _todayTruncated = true;
+
                 _recentReadTimes.Enqueue(record.ReadAt);
 
                 StationRowViewModel row = FindStation(record.StationId);
@@ -475,6 +514,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             DateTime now = DateTime.Now;
 
+            RollOverIfNeeded(now);
+
             while (_recentReadTimes.Count > 0 && (now - _recentReadTimes.Peek()).TotalSeconds > 60)
                 _recentReadTimes.Dequeue();
 
@@ -483,6 +524,74 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(RecentMinuteText), nameof(StationFootText),
                      nameof(SuccessSubText), nameof(OnlineSubText), nameof(ReaderOnlineText));
+        }
+
+        /// <summary>
+        /// 跨天归零。
+        /// <para>
+        /// 【为什么必须有】早期"今日读取"实际上是"本次运行累计"：连续跑过夜后，
+        /// 第二天早上仍显示昨天的数字，操作员会拿它当班产对账，口径就错了。
+        /// 这里在每秒 Tick 里做一次日期比较（开销可忽略），过零点就把今日计数、
+        /// 今日明细、各工位今日计数一并清零；「最近 1 分钟」队列不清（它是滚动窗口，
+        /// 跨天那一分钟的读取仍应算数，交给它自己滚动出队）。
+        /// </para>
+        /// <para>
+        /// 程序重启后仍从 0 开始（记录没有按天落盘，本进程只保留本进程产生的记录），
+        /// 弹窗底栏已明确写出这一点，避免现场误以为丢数据。
+        /// </para>
+        /// </summary>
+        private void RollOverIfNeeded(DateTime now)
+        {
+            if (now.Date == _countDate) return;
+
+            _countDate = now.Date;
+            _todayStartAt = now.Date;
+            _todayReadCount = 0;
+            _todayRecords.Clear();
+            _todayTruncated = false;
+
+            for (int i = 0; i < Stations.Count; i++)
+                Stations[i].ResetTodayCount();
+
+            RaiseAll(nameof(TodayReadText), nameof(CollectingHintText));
+        }
+
+        /// <summary>
+        /// 打开读取明细弹窗。
+        /// <paramref name="stationId"/> 为 null = 今天全部工位；否则只取该工位。
+        /// 传进来的行是**快照**（弹窗打开那一刻的结果状态），不跟随后续回包刷新。
+        /// </summary>
+        private void OpenReadDetail(string stationId, string stationName)
+        {
+            List<ReadDetailRowViewModel> rows = new List<ReadDetailRowViewModel>();
+            for (int i = _todayRecords.Count - 1; i >= 0; i--)
+            {
+                ReadRecord record = _todayRecords[i];
+                if (record == null) continue;
+                if (stationId != null && !string.Equals(record.StationId, stationId, StringComparison.Ordinal))
+                    continue;
+
+                rows.Add(new ReadDetailRowViewModel(record));
+            }
+
+            // 表格最后一行不画下边框（设计稿 .fl:last-child），否则底部显得厚重
+            if (rows.Count > 0) rows[rows.Count - 1].IsLast = true;
+
+            string scope;
+            if (stationId == null)
+            {
+                scope = "全部工位";
+            }
+            else
+            {
+                scope = string.IsNullOrWhiteSpace(stationName)
+                    ? stationId
+                    : stationId + " " + stationName;
+            }
+
+            ReadDetailDialogViewModel vm = new ReadDetailDialogViewModel(
+                _countDate, scope, stationId == null, rows, _todayReadCount, _todayTruncated);
+            DialogService.ShowReadDetail(vm);
         }
 
         private void RefreshLastFlag()
@@ -562,7 +671,8 @@ namespace RFIDPostPro.App.ViewModels
                 if (st == null || !st.Enabled) continue;
 
                 int antennas = CountAntennas(st.StationId);
-                Stations.Add(new StationRowViewModel(st, antennas, _host, Stations.Count));
+                Stations.Add(new StationRowViewModel(st, antennas, _host, Stations.Count,
+                    row => OpenReadDetail(row.StationId, row.StationName)));
             }
 
             Raise(nameof(StationCountText));
@@ -648,12 +758,30 @@ namespace RFIDPostPro.App.ViewModels
         private string _statusKind = "Idle";
         private string _statusText = "空闲";
 
-        public StationRowViewModel(Station station, int antennaCount, AppHost host, int index)
+        public StationRowViewModel(Station station, int antennaCount, AppHost host, int index,
+                                   Action<StationRowViewModel> openReads)
         {
             _station = station;
             _antennaCount = antennaCount;
             _host = host;
             IsOdd = index % 2 == 1;
+
+            OpenReadsCommand = new RelayCommand(() =>
+            {
+                if (openReads != null) openReads(this);
+            });
+        }
+
+        /// <summary>点「今日读取」数字 → 只看这个工位的明细（由总览 VM 统一弹窗）。</summary>
+        public System.Windows.Input.ICommand OpenReadsCommand { get; private set; }
+
+        /// <summary>
+        /// 无障碍名必须带工位号：24 行按钮同名会让 UIA 无法唯一定位
+        /// （本项目"表格每行按钮都叫详情"踩过这个坑）。
+        /// </summary>
+        public string OpenReadsAutomationName
+        {
+            get { return "查看工位 " + _station.StationId + " 的今日读取明细"; }
         }
 
         /// <summary>斑马纹：奇数行淡底（设计稿 .tbl tbody tr:nth-child(even)）。</summary>
@@ -737,6 +865,21 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(TodayCountText), nameof(LastTimeText), nameof(LastCarrierText));
             RefreshState(DateTime.Now, 30, 300, 1800);
+        }
+
+        /// <summary>
+        /// 跨天清零"今日读取"。
+        /// <para>
+        /// 只清计数，不动 <see cref="_lastReadAt"/> / <see cref="_lastCarrierId"/>：
+        /// 「最近一次读取」是绝对时间语义，过零点后它自然会被状态机判成超时，
+        /// 清掉反而会显示成"从未读过"，丢掉现场排查线索。
+        /// </para>
+        /// </summary>
+        public void ResetTodayCount()
+        {
+            if (_todayCount == 0) return;
+            _todayCount = 0;
+            Raise(nameof(TodayCountText));
         }
 
         /// <summary>刷新状态（断线优先，其次按最近读取时间分档）。</summary>

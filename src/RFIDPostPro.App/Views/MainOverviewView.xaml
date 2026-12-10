@@ -58,6 +58,40 @@
       </Setter>
     </Style>
 
+    <!--
+      可点击的数字（今日读取 / 工位读取数）。
+      静态观感与设计稿一致：无底、无边框、数字保持原字号；
+      hover 时由内容 TextBlock（CountLinkText）变主色 + 下划线，Cursor 变手型。
+      Padding 给足点击面积——工位行数字只有 16px，光点数字本体太难点中。
+    -->
+    <Style x:Key="CountButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 数字链接的文字态：默认跟随主题前景色，hover 变主色并加下划线 -->
+    <Style x:Key="CountLinkText" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}"
+                     Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+          <Setter Property="TextDecorations" Value="Underline" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
@@ -124,14 +158,21 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
-          <!-- 今日读取 -->
+          <!-- 今日读取（数字可点：查看今天读取了哪些载体） -->
           <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center">
             <TextBlock Text="今日读取" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="{Binding TodayReadText}" FontSize="35" FontWeight="Bold"
-                       FontFamily="{DynamicResource Fn.MonoFont}"
-                       Foreground="{DynamicResource FgBrush}" Margin="0,1,0,0"
-                       HorizontalAlignment="Center" />
+            <Button Command="{Binding OpenTodayReadsCommand}"
+                    Style="{StaticResource CountButton}"
+                    Padding="8,2"
+                    HorizontalAlignment="Center"
+                    Margin="0,1,0,0"
+                    ToolTip="点击查看今天读取了哪些载体"
+                    AutomationProperties.Name="查看今日读取明细">
+              <TextBlock Text="{Binding TodayReadText}" FontSize="35" FontWeight="Bold"
+                         FontFamily="{DynamicResource Fn.MonoFont}"
+                         Style="{StaticResource CountLinkText}" />
+            </Button>
             <TextBlock Text="{Binding RecentMinuteText}" FontSize="13"
                        Foreground="{DynamicResource MutedBrush}"
                        HorizontalAlignment="Center" />
@@ -390,12 +431,20 @@
                                        Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
                           </StackPanel>
 
-                          <TextBlock Grid.Column="1" Text="{Binding TodayCountText}"
-                                     FontSize="16" FontWeight="SemiBold"
-                                     FontFamily="{DynamicResource Fn.MonoFont}"
-                                     Foreground="{DynamicResource FgBrush}"
-                                     HorizontalAlignment="Right" VerticalAlignment="Center"
-                                     Margin="0,0,16,0" />
+                          <!-- 读取数可点：只看该工位今天的明细 -->
+                          <Button Grid.Column="1"
+                                  Command="{Binding OpenReadsCommand}"
+                                  Style="{StaticResource CountButton}"
+                                  Padding="8,4"
+                                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                                  Margin="0,0,8,0"
+                                  ToolTip="点击查看该工位今天读取了哪些载体"
+                                  AutomationProperties.Name="{Binding OpenReadsAutomationName}">
+                            <TextBlock Text="{Binding TodayCountText}"
+                                       FontSize="16" FontWeight="SemiBold"
+                                       FontFamily="{DynamicResource Fn.MonoFont}"
+                                       Style="{StaticResource CountLinkText}" />
+                          </Button>
 
                           <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0">
                             <TextBlock Text="{Binding LastTimeText}" FontSize="13.5"

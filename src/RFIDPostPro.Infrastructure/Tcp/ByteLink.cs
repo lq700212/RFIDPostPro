@@ -45,6 +45,39 @@ namespace RFIDPostPro.Infrastructure.Tcp
     }
 
     /// <summary>
+    /// 链路层的异常分类（TCP 客户端 / 服务端共用）。
+    /// </summary>
+    internal static class LinkErrors
+    {
+        /// <summary>
+        /// 判断 <see cref="NetworkStream.Read"/> 抛出的 <see cref="IOException"/> 是不是"读超时"。
+        ///
+        /// <para>
+        /// 【必须按 Socket 错误码判断，不能只看异常文本】<br/>
+        /// .NET Framework 在中文 Windows 上的读超时是：
+        /// <c>IOException("无法从传输连接中读取数据: 由于连接方在一段时间后没有正确答复或连接的主机没有反应，连接尝试失败。",
+        /// new SocketException(10060))</c>。
+        /// 消息里既没有 "timed out" 也没有"超时"二字，按文本判断会漏判，
+        /// 把正常读超时当成真断线：读线程每 200ms 退出一次、连接断了又重连，
+        /// 现场表现为"设备一直连上又断开"（2026-12-10 事故根因）。
+        /// </para>
+        /// </summary>
+        internal static bool IsReadTimeout(IOException ex)
+        {
+            // ① 最可靠：读超时 = SocketException(TimedOut / 10060)
+            SocketException socket = ex.InnerException as SocketException;
+            if (socket != null) return socket.SocketErrorCode == SocketError.TimedOut;
+
+            // ② 个别运行库把读超时包成 TimeoutException
+            if (ex.InnerException is TimeoutException) return true;
+
+            // ③ 文本兜底（自定义链路 / 其他框架实现）
+            string message = (ex.Message ?? "").ToLowerInvariant();
+            return message.Contains("timed out") || message.Contains("超时") || message.Contains("wsaetimeout");
+        }
+    }
+
+    /// <summary>
     /// 主动连接对端的 TCP 链路（上位机 → 读写器 / MES）。
     /// </summary>
     internal sealed class TcpClientLink : IByteLink
@@ -111,11 +144,17 @@ namespace RFIDPostPro.Infrastructure.Tcp
             try
             {
                 stream.ReadTimeout = Math.Max(50, timeoutMs);
-                return stream.Read(buffer, offset, count);
+                int n = stream.Read(buffer, offset, count);
+
+                // 阻塞模式下读超时是抛 IOException（下面 catch 里转成 0），
+                // 能走到这里的 0 只有一种含义：对端正常关闭（FIN）。
+                // 必须转成 -1；否则上层把"对端已关闭"当成"这段时间没数据"，
+                // 连接假活、永远不重连（设备重启/优雅关闭后的隐蔽故障）。
+                return n == 0 ? -1 : n;
             }
             catch (IOException ex)
             {
-                if (IsReadTimeout(ex)) return 0;
+                if (LinkErrors.IsReadTimeout(ex)) return 0;
                 throw;
             }
         }
@@ -143,18 +182,6 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (_disposed) return;
             _disposed = true;
             Close();
-        }
-
-        /// <summary>
-        /// 网络流的读超时表现为 <see cref="IOException"/>（内含 <see cref="TimeoutException"/>）；
-        /// 其它 <see cref="IOException"/> 是真的断了。
-        /// </summary>
-        private static bool IsReadTimeout(IOException ex)
-        {
-            if (ex.InnerException is TimeoutException) return true;
-
-            string message = (ex.Message ?? "").ToLowerInvariant();
-            return message.Contains("timed out") || message.Contains("超时") || message.Contains("wsaetimeout");
         }
     }
 
@@ -267,14 +294,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
             try
             {
                 stream.ReadTimeout = Math.Max(50, timeoutMs);
-                return stream.Read(buffer, offset, count);
+                int n = stream.Read(buffer, offset, count);
+
+                // 与 TcpClientLink.Read 同口径：读超时抛 IOException 转 0，
+                // 返回 0 表示对端正常关闭（FIN），转 -1 让上层断开重等接入。
+                return n == 0 ? -1 : n;
             }
             catch (IOException ex)
             {
-                if (ex.InnerException is TimeoutException) return 0;
-
-                string message = (ex.Message ?? "").ToLowerInvariant();
-                if (message.Contains("timed out") || message.Contains("超时")) return 0;
+                if (LinkErrors.IsReadTimeout(ex)) return 0;
                 throw;
             }
         }

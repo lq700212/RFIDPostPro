@@ -725,7 +725,21 @@ namespace RFIDPostPro.Business
                 ReaderConfig cfg = FindReaderConfig(e.ReaderId);
                 if (cfg != null) name = cfg.Name;
 
-                _logger.Info("设备[" + name + "]" + (e.Connected ? " 已连接" : " 连接已断开，后台将持续自动重连"));
+                // 日志带上 IP:Port 与重连耗时/原因：
+                // 现场"一直断连重连"必须能看出是哪台、活了多久、谁先断的。
+                // 否则只能看到一堆"连接已断开"，无法区分对端拒绝、命令帧不认、
+                // 还是多客户端互踢（读写器通常只允许 1 个 TCP 客户端）。
+                string where = cfg == null ? "" : "（" + cfg.Ip + ":" + cfg.Port + "）";
+                if (e.Connected)
+                {
+                    _logger.Info("设备[" + name + "]" + where + " 已连接");
+                }
+                else
+                {
+                    string reason = string.IsNullOrEmpty(e.Reason) ? "未记录（多为主动断开）" : e.Reason;
+                    _logger.Info("设备[" + name + "]" + where + " 连接已断开（存活 "
+                        + e.ConnectedMs + "ms，原因：" + reason + "），后台将持续自动重连");
+                }
             }
 
             EventHandler<ConnectionStateEventArgs> handler = ReaderStateChanged;

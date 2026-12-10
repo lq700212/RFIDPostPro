@@ -70,6 +70,13 @@ namespace RFIDPostPro.Business
         /// <summary>每台设备的连续失败次数（决定退避档位）。</summary>
         private readonly Dictionary<string, int> _failCount = new Dictionary<string, int>();
 
+        /// <summary>
+        /// 每台设备本次连接的建立时刻（Environment.TickCount）。
+        /// 断开时用它算"活了多久"：连上 200ms 就断和连上 30 秒被心跳判死，
+        /// 是完全不同的两类故障，日志里必须能区分。
+        /// </summary>
+        private readonly Dictionary<string, long> _connectedAt = new Dictionary<string, long>();
+
         private long _mesNextAttempt;
         private int _mesFailCount;
 
@@ -321,10 +328,36 @@ namespace RFIDPostPro.Business
             IReaderClient r = sender as IReaderClient;
             if (r == null || r.Config == null) return;
 
+            string id = r.Config.Id;
+            string reason = null;
+            int aliveMs = 0;
+
+            lock (_lock)
+            {
+                if (connected)
+                {
+                    _connectedAt[id] = Environment.TickCount;
+                }
+                else
+                {
+                    long since;
+                    if (_connectedAt.TryGetValue(id, out since))
+                    {
+                        aliveMs = unchecked((int)(Environment.TickCount - since));
+                        _connectedAt.Remove(id);
+                    }
+
+                    // 断开瞬间的 LastError 由 ReaderClient 在断开路径上写入：
+                    // 接收异常 / 发送失败 / 心跳连续无应答 / 主动断开。
+                    // 它是 volatile 无锁读，这里拿不到锁内通讯状态，不会卡住心跳线程。
+                    reason = r.LastError;
+                }
+            }
+
             EventHandler<ConnectionStateEventArgs> handler = ReaderStateChanged;
             if (handler == null) return;
 
-            try { handler(this, new ConnectionStateEventArgs(r.Config.Id, connected)); }
+            try { handler(this, new ConnectionStateEventArgs(id, connected, reason, aliveMs)); }
             catch { }
         }
 
@@ -374,10 +407,26 @@ namespace RFIDPostPro.Business
         /// <summary>是否已连接。</summary>
         public bool Connected { get; private set; }
 
+        /// <summary>
+        /// 断开原因（连接事件为空）。取自 <c>ReaderClient.LastError</c>：
+        /// "接收失败：..." / "发送失败：..." / "心跳连续 3 次无应答..." / 主动断开时的旧值。
+        /// </summary>
+        public string Reason { get; private set; }
+
+        /// <summary>本次连接存活时长（毫秒）；连接事件为 0。用于区分"连上就断"和"跑一阵才断"。</summary>
+        public int ConnectedMs { get; private set; }
+
         public ConnectionStateEventArgs(string readerId, bool connected)
+            : this(readerId, connected, null, 0)
+        {
+        }
+
+        public ConnectionStateEventArgs(string readerId, bool connected, string reason, int connectedMs)
         {
             ReaderId = readerId;
             Connected = connected;
+            Reason = reason;
+            ConnectedMs = connectedMs;
         }
     }
 }

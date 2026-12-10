@@ -5,7 +5,9 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
+using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
@@ -84,29 +86,38 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <summary>
         /// 当前配置的帧长口径（整帧 = LEN + 该值）。探针实测出口径后与它对比，
         /// 不一致就在结论里提醒——"体检能过、采集却读不到"最常见的原因就是它。
+        /// <para>只在独立探针通道有意义；复用生产连接时生产解析器已经验过口径。</para>
         /// </summary>
         public int ConfiguredLengthOffset { get; set; }
+
+        /// <summary>
+        /// 是否串口设备。串口没有 IP/端口，网段、ping、TCP 三步都不适用；
+        /// 体检只能复用生产连接（串口字节链路就在 ReaderClient 里）。
+        /// </summary>
+        public bool IsSerial { get; set; }
     }
 
     /// <summary>
     /// 读写器通讯体检（调试助手的后台引擎）。
     ///
     /// <para>
-    /// 【为什么要独立于 ReaderClient】<br/>
-    /// 采集链路（ReaderClient + ReaderFrameParser）是生产路径：它按项目现有口径
-    /// <c>LEN = 总长 − 1</c> 分帧、校验默认 None。如果用它来"体检"，
-    /// 一旦口径本身有问题，体检会把设备的正常回包判成异常，反而误导现场。
-    /// 所以这里从零实现一条<b>只读探针</b>：自己建 TCP、自己组标准 R2000 帧、
-    /// 自己对两种 LEN 口径做判定，不共享生产链路的任何状态。
+    /// 【两条通道：优先复用生产连接】<br/>
+    /// 体检的目的是回答"<b>现在这条采集链路健不健康</b>"，所以只要生产客户端可用
+    /// （设备已启用、已按当前配置创建，目标 IP/端口与配置一致），协议步骤就直接
+    /// 走 <see cref="IReaderClient.Transact"/>——和轮询共用同一条 TCP、同一把 IO 锁、
+    /// 同一套应答过滤。体检通过 = 生产链路能正常完成协议事务，不存在
+    /// "体检走另一条连接所以结论不作数"的问题。<br/>
+    /// 生产客户端不存在（设备停用 / 还没启动采集 / 手动输入了别的 IP）时，
+    /// 才退回独立探针：自己建一条 TCP，用标准 R2000 帧判断"设备本身怎么说"。
+    /// 独立探针只用于设备不在线时的诊断，不参与"生产链路是否健康"的结论。
     /// </para>
     ///
     /// <para>
-    /// 【为什么同时认 LEN+2 和 LEN+1】<br/>
-    /// 官方 R2000 Demo（MessageTran）的口径是 <c>LEN = ADDR + CMD + DATA 长度</c>，
-    /// 即整帧 = LEN + 2；而本项目 Docs/04 从旧版 1,255 个帧里统计出的是
-    /// <c>LEN = 总长 − 1</c>。两者差 1 字节，必须让现场设备自己说话：
-    /// 探针收到回包后分别按两种口径校验两补数校验和，哪个自洽就报哪个。
-    /// 这既是"连通性"证据，也是"协议口径"证据。
+    /// 【为什么独立探针还要保留】<br/>
+    /// 生产配置的帧格式如果写错了（例如 LEN 口径差 1 字节），生产连接会一直超时，
+    /// 此时只有独立探针能告诉现场"设备其实有回包、它说的是 LEN+2"。
+    /// 这是采集坏掉之后才用的诊断手段，不能反过来当成日常体检的主通道——
+    /// 部分读写器内部只有一条命令通道，双连接会互相抢应答（现场已实测）。
     /// </para>
     ///
     /// <para>
@@ -148,16 +159,26 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// </para>
         /// </summary>
         /// <param name="target">目标设备</param>
-        /// <param name="connectTimeoutMs">TCP 连接超时（建议 2000~3000）</param>
+        /// <param name="connectTimeoutMs">TCP 连接超时（建议 2000~3000；复用生产连接时不使用）</param>
         /// <param name="readTimeoutMs">单条命令等待回包超时（建议 1200~2000）</param>
         /// <param name="progress">每步结果回调（可为 null）</param>
         /// <param name="ct">取消令牌</param>
+        /// <param name="productionClient">
+        /// 生产采集客户端（<c>AppHost.FindReaderClient</c>）。非空且目标与它匹配时，
+        /// 协议步骤直接复用这条连接；null = 设备没在运行，走独立探针。
+        /// </param>
+        /// <param name="productionSettings">
+        /// 生产读写器配置（帧格式 / 命令模板 / 设备地址）。复用生产连接时用它组帧，
+        /// 保证体检发的就是生产平时发的命令。
+        /// </param>
         public static void Run(
             ProbeTarget target,
             int connectTimeoutMs,
             int readTimeoutMs,
             IProgress<ProbeStep> progress,
-            CancellationToken ct)
+            CancellationToken ct,
+            IReaderClient productionClient = null,
+            ReaderSettings productionSettings = null)
         {
             if (target == null)
             {
@@ -175,41 +196,52 @@ namespace RFIDPostPro.Infrastructure.Tcp
             connectTimeoutMs = Math.Max(300, connectTimeoutMs);
             readTimeoutMs = Math.Max(200, readTimeoutMs);
 
+            // 能复用生产连接就复用：体检结论直接代表采集链路的真实状态。
+            // 拿不到生产客户端、或目标 IP 被手改成别的设备时，才退回独立探针。
+            IReaderClient live = ResolveProductionClient(target, productionClient);
+            if (live != null && productionSettings == null) live = null;
+            bool viaProduction = live != null;
+
             // ① 配置核对（纯静态，0 成本）
-            ProbeStep config = CheckConfig(target);
+            ProbeStep config = CheckConfig(target, viaProduction);
             Report(progress, config);
             if (config.Level == ProbeLevel.Fail) return;
 
             if (ct.IsCancellationRequested) return;
 
-            // ② 本机网段
-            ProbeStep subnet = CheckSubnet(target.Ip);
-            Report(progress, subnet);
+            // ② 本机网段（串口没有 IP，不适用）
+            if (target.IsSerial)
+                Report(progress, Skipped("subnet", "本机网络环境", "串口设备，不需要网段检查。"));
+            else
+                Report(progress, CheckSubnet(target.Ip));
 
             if (ct.IsCancellationRequested) return;
 
-            // ③ ping（失败只算警告：很多读写器默认禁 ICMP）
-            ProbeStep ping = CheckPing(target.Ip, ct);
-            Report(progress, ping);
+            // ③ ping（失败只算警告：很多读写器默认禁 ICMP；串口不适用）
+            if (target.IsSerial)
+                Report(progress, Skipped("ping", "物理连通（Ping）", "串口设备，不需要 ping。"));
+            else
+                Report(progress, CheckPing(target.Ip, ct));
 
             if (ct.IsCancellationRequested) return;
 
-            // ④ TCP 端口
-            ProbeStep tcp = CheckTcp(target.Ip, target.Port, connectTimeoutMs);
+            // ④ 连接：生产链路看客户端状态（必要时重连），独立探针才另开 TCP
+            ProbeStep tcp = viaProduction
+                ? CheckProductionLink(target, live)
+                : CheckTcp(target.Ip, target.Port, connectTimeoutMs);
             Report(progress, tcp);
 
             if (ct.IsCancellationRequested) return;
 
             if (tcp.Level != ProbeLevel.Pass)
             {
-                Report(progress, Skipped("firmware", "读取固件版本",
-                    "TCP 端口没连上，协议层无法检测。"));
-                Report(progress, Skipped("antenna", "读取工作天线",
-                    "TCP 端口没连上，协议层无法检测。"));
+                string reason = "连接没建立，协议层无法检测。";
+                Report(progress, Skipped("firmware", "读取固件版本", reason));
+                Report(progress, Skipped("antenna", "读取工作天线", reason));
                 return;
             }
 
-            // ⑤⑥ 协议层：一次连接里连做两条命令
+            // ⑤⑥ 协议层：有生产连接就在它上面跑，没有才用独立连接
             ProbeStep firmware = new ProbeStep
             {
                 Key = "firmware",
@@ -227,16 +259,24 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 Detail = "等待上一步完成…"
             };
 
-            int detectedOffset;
-            ProbeProtocol(target.Ip, target.Port, readTimeoutMs, firmware, antenna, ct, out detectedOffset);
-
-            // 探针按标准口径能通，但生产配置的口径与设备实际不一致：提醒去改配置
-            if (firmware.Level == ProbeLevel.Pass && target.ConfiguredLengthOffset != detectedOffset)
+            if (viaProduction)
             {
-                firmware.Level = ProbeLevel.Warn;
-                firmware.Detail += "。注意：设备实际按「LEN+" + detectedOffset + "」应答，"
-                                 + "而当前配置是「LEN+" + target.ConfiguredLengthOffset + "」，采集时帧会被切错。";
-                firmware.Advice = "到「通用配置 → 帧格式」把「长度口径」改成 " + detectedOffset + "，或确认设备型号。";
+                ProbeProtocolViaClient(live, productionSettings, readTimeoutMs,
+                    firmware, antenna, ct);
+            }
+            else
+            {
+                int detectedOffset;
+                ProbeProtocol(target.Ip, target.Port, readTimeoutMs, firmware, antenna, ct, out detectedOffset);
+
+                // 探针按标准口径能通，但生产配置的口径与设备实际不一致：提醒去改配置
+                if (firmware.Level == ProbeLevel.Pass && target.ConfiguredLengthOffset != detectedOffset)
+                {
+                    firmware.Level = ProbeLevel.Warn;
+                    firmware.Detail += "。注意：设备实际按「LEN+" + detectedOffset + "」应答，"
+                                     + "而当前配置是「LEN+" + target.ConfiguredLengthOffset + "」，采集时帧会被切错。";
+                    firmware.Advice = "到「通用配置 → 帧格式」把「长度口径」改成 " + detectedOffset + "，或确认设备型号。";
+                }
             }
 
             Report(progress, firmware);
@@ -266,6 +306,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep firmware = Find(steps, "firmware");
             ProbeStep antenna = Find(steps, "antenna");
 
+            // 这次体检走的是不是生产采集连接（第 4 步打的标记）
+            bool viaProduction = tcp != null && string.Equals(tcp.Tag, "via-production", StringComparison.Ordinal);
+
             if (config != null && config.Level == ProbeLevel.Fail)
             {
                 level = ProbeLevel.Fail;
@@ -275,6 +318,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             if (tcp == null || tcp.Level != ProbeLevel.Pass)
             {
+                // 这次体检用的是设备现有连接：它不可用就说明设备现在确实连不上
+                if (viaProduction)
+                {
+                    level = ProbeLevel.Fail;
+                    nextAction = "连接当前不可用。先看「设备与通讯」页和运行日志里的断线原因，恢复后再体检。";
+                    return "连接不可用：现在连不上设备。";
+                }
+
                 // 网段不对是最常见、也最容易自己修的一种
                 if (subnet != null && string.Equals(subnet.Tag, "subnet-mismatch", StringComparison.Ordinal))
                 {
@@ -291,7 +342,20 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (firmware == null || firmware.Level == ProbeLevel.Fail)
             {
                 level = ProbeLevel.Fail;
-                nextAction = "端口是通的，但设备不按 R2000 协议应答。把第 5 步的报文发给设备厂家确认型号与协议版本。";
+
+                if (firmware != null && string.Equals(firmware.Tag, "production-failed", StringComparison.Ordinal))
+                {
+                    nextAction = "连接是通的，但设备没有正常应答协议命令。看下方「报文流」抓包确认设备到底有没有回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。";
+                    return "连接是通的，但设备没有正常应答协议命令。";
+                }
+
+                if (firmware != null && string.Equals(firmware.Tag, "reply-mismatch", StringComparison.Ordinal))
+                {
+                    nextAction = "设备有应答，但回的不是 0x72（收到的是别的命令的报文）。先停止采集，再点一次「开始检测」；停采集后仍这样，把第 5 步报文发厂家。";
+                    return "端口通了，但收到的不是 0x72 的应答（是别的命令的报文）。";
+                }
+
+                nextAction = "端口是通的，但设备不按 R2000 协议应答。先停止采集后重试；仍失败再把第 5 步的报文发给设备厂家确认型号与协议版本。";
                 return "网络通了，但读写器不回应协议命令。";
             }
 
@@ -316,7 +380,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         // ==================== ① 配置 ====================
 
-        private static ProbeStep CheckConfig(ProbeTarget t)
+        private static ProbeStep CheckConfig(ProbeTarget t, bool viaProduction)
         {
             ProbeStep s = new ProbeStep
             {
@@ -324,6 +388,26 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 Title = "配置核对",
                 Level = ProbeLevel.Pass
             };
+
+            // 串口设备没有 IP / 端口，只能复用生产连接体检（串口链路就在 ReaderClient 里）
+            if (t.IsSerial)
+            {
+                if (!t.Enabled)
+                {
+                    s.Level = ProbeLevel.Warn;
+                    s.Detail = "串口设备「" + Safe(t.DeviceName) + "」在配置里是停用状态。";
+                    s.Advice = "停用的设备采集时不会连接。如果现场要用，先在「设备与通讯」页启用它。";
+                    return s;
+                }
+
+                s.Detail = "串口设备「" + Safe(t.DeviceName) + "」。";
+                if (!viaProduction)
+                {
+                    s.Level = ProbeLevel.Fail;
+                    s.Advice = "串口没有 IP，需要设备已启动才能检测：先启动采集（确认设备已启用），再点「开始检测」。";
+                }
+                return s;
+            }
 
             if (string.IsNullOrWhiteSpace(t.Ip))
             {
@@ -512,7 +596,92 @@ namespace RFIDPostPro.Infrastructure.Tcp
             return s;
         }
 
-        // ==================== ④ TCP 端口 ====================
+        // ==================== ④ 连接检查 ====================
+
+        /// <summary>
+        /// 判断这次体检能否复用生产采集连接。
+        /// <para>
+        /// 只有"目标就是这台生产设备"时才复用：设备能对上，且手输的 IP/端口与生产配置一致。
+        /// 现场允许在界面上改 IP 探测另一台设备，改过就不能拿原设备的生产连接冒充——
+        /// 那样体检通过反而会误导（测的是 A 设备，生产连的是 B 设备）。
+        /// </para>
+        /// </summary>
+        private static IReaderClient ResolveProductionClient(ProbeTarget t, IReaderClient client)
+        {
+            if (t == null || client == null || client.Config == null) return null;
+
+            ReaderConfig cfg = client.Config;
+
+            if (t.IsSerial)
+                return cfg.TransportValue == ReaderTransport.Serial ? client : null;
+
+            if (cfg.TransportValue == ReaderTransport.Serial) return null;
+
+            string configuredIp = (cfg.Ip ?? "").Trim();
+            string targetIp = (t.Ip ?? "").Trim();
+            if (!string.Equals(configuredIp, targetIp, StringComparison.Ordinal)) return null;
+
+            return cfg.Port == t.Port ? client : null;
+        }
+
+        /// <summary>
+        /// 生产链路连接检查：优先用现有连接，断了就调 <see cref="IReaderClient.EnsureConnected"/> 尝试恢复。
+        /// <para>
+        /// 【为什么不另开 TCP】读写器内部往往只有一条命令通道，另开连接会和采集抢应答；
+        /// 而且独立连接通了也证明不了生产连接是好的。体检要回答的是"生产链路现在能不能用"，
+        /// 所以这里只检查/恢复那条唯一的采集连接。
+        /// </para>
+        /// </summary>
+        private static ProbeStep CheckProductionLink(ProbeTarget t, IReaderClient client)
+        {
+            ProbeStep s = new ProbeStep
+            {
+                Key = "tcp",
+                Title = t.IsSerial ? "串口连接" : "TCP 连接",
+                Level = ProbeLevel.Fail,
+                Tag = "via-production"
+            };
+
+            bool connected;
+            try { connected = client.IsConnected; }
+            catch { connected = false; }
+
+            if (connected)
+            {
+                s.Level = ProbeLevel.Pass;
+                s.Detail = "连接正常（"
+                         + (t.IsSerial ? Safe(t.DeviceName) : t.Ip + " : " + t.Port)
+                         + "）。";
+                return s;
+            }
+
+            long start = Environment.TickCount;
+            bool ok;
+            try
+            {
+                ok = client.EnsureConnected();
+            }
+            catch (Exception ex)
+            {
+                s.Detail = "连接不可用：" + Safe(ex.Message);
+                s.Advice = "先看「设备与通讯」页的断线原因和运行日志。";
+                return s;
+            }
+            long cost = Environment.TickCount - start;
+
+            if (ok)
+            {
+                s.Level = ProbeLevel.Pass;
+                s.Detail = "连接原来断着，已自动重连成功，耗时 " + cost + " ms。";
+                return s;
+            }
+
+            s.Detail = "连接不可用：" + Safe(client.LastError ?? "连接失败");
+            s.Advice = BuildTcpAdvice(client.LastError);
+            return s;
+        }
+
+        // ==================== ④ 独立探针：TCP 端口 ====================
 
         private static ProbeStep CheckTcp(string targetIp, int port, int connectTimeoutMs)
         {
@@ -567,8 +736,153 @@ namespace RFIDPostPro.Infrastructure.Tcp
         // ==================== ⑤⑥ 协议层 ====================
 
         /// <summary>
-        /// 一次 TCP 连接里连发两条只读命令（0x72 固件、0x75 工作天线）。
+        /// 复用生产采集连接做协议体检（0x72 固件 + 0x75 工作天线）。
+        ///
         /// <para>
+        /// 【为什么这是首选通道】走的 <see cref="IReaderClient.Transact"/> 就是采集平时用的方法：
+        /// 同一把 IO 锁、同一套分帧与校验、同一套"只认本命令应答"的过滤。
+        /// 因此这一通道通过 = 生产链路能正常完成协议事务；失败 = 生产当前也有问题，
+        /// 不会出现"体检过了但采集读不到"的假绿。
+        /// </para>
+        ///
+        /// <para>
+        /// 请求帧用生产配置的帧格式与命令模板生成，保证发出去的字节与采集一致。
+        /// 0x75 读工作天线在生产命令集里没有模板（多数型号也不实现该命令），
+        /// 按配置的帧格式现场拼一条；失败只判警告，不影响结论。
+        /// </para>
+        /// </summary>
+        private static void ProbeProtocolViaClient(
+            IReaderClient client, ReaderSettings settings, int readTimeoutMs,
+            ProbeStep firmware, ProbeStep antenna, CancellationToken ct)
+        {
+            FrameFormatSettings format = settings.Frame ?? new FrameFormatSettings();
+            ReaderCommandSet commands = settings.Commands ?? new ReaderCommandSet();
+
+            ReaderConfig cfg = client.Config ?? new ReaderConfig();
+            byte address = (byte)cfg.EffectiveAddress(settings.Address);
+
+            // ---- 0x72 读固件版本（用生产命令模板组帧）----
+            string template = commands.GetFirmware;
+            int command = commands.GetCommandCode(template);
+            if (command < 0)
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "配置里没有有效的「读固件」命令模板。";
+                firmware.Advice = "到「通用配置 → 读写器命令」把「读固件」填成 72，保存后再体检。";
+                return;
+            }
+
+            string error;
+            byte[] request = ReaderCommandSet.BuildFrame(template,
+                ReaderCommandSet.BaseVariables(address, settings), format, null, out error);
+            if (request == null)
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "读固件命令模板无效：" + Safe(error);
+                firmware.Advice = "到「通用配置 → 读写器命令」修正模板后再体检。";
+                return;
+            }
+
+            ReaderFrame reply = client.Transact(request, (byte)command, readTimeoutMs);
+
+            if (ct.IsCancellationRequested)
+            {
+                firmware.Level = ProbeLevel.Skip;
+                firmware.Detail = "已取消。";
+                return;
+            }
+
+            if (reply == null)
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "读固件没有应答：" + Safe(client.LastError ?? "没有应答");
+                firmware.Advice = "连接是通的，但设备没有回读固件命令。看下方「报文流」抓包确认设备是否回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。";
+                firmware.Evidence = "发送：" + ToHex(request);
+                return;
+            }
+
+            firmware.Tag = "via-production";
+            firmware.Evidence = "发送：" + ToHex(request) + "\r\n接收：" + reply.ToHexText();
+
+            // Transact 已按 IsReplyTo 过滤，这里再防御一次：命令字必须对得上
+            if (reply.Command != (byte)command)
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "收到命令字 0x" + reply.Command.ToString("X2")
+                                + " 的报文，不是 0x" + command.ToString("X2") + " 的应答。";
+                firmware.Advice = "把上面的报文发厂家确认协议；同时确认设备地址 0x"
+                                + address.ToString("X2") + " 是否配置正确。";
+                return;
+            }
+
+            byte[] data = reply.Data ?? new byte[0];
+            if (data.Length >= 2)
+            {
+                firmware.Level = ProbeLevel.Pass;
+                firmware.Detail = "应答正常：固件版本 V" + data[0] + "." + data[1] + "。";
+            }
+            else if (data.Length == 1)
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "设备返回错误码 0x" + data[0].ToString("X2") + "，拿不到版本号。";
+                firmware.Advice = "按手册查这个错误码；读固件一般不会带错误码，优先确认设备地址 0x"
+                                + address.ToString("X2") + " 是否与设备一致。";
+            }
+            else
+            {
+                firmware.Level = ProbeLevel.Fail;
+                firmware.Tag = "production-failed";
+                firmware.Detail = "收到 0x" + reply.Command.ToString("X2") + " 应答，但数据区为空，拿不到版本号。";
+                firmware.Advice = "把上面的报文发厂家确认协议格式。";
+            }
+
+            if (firmware.Level != ProbeLevel.Pass) return;
+            if (ct.IsCancellationRequested) return;
+
+            // ---- 0x75 读工作天线（按配置帧格式现场拼）----
+            antenna.Level = ProbeLevel.Running;
+            antenna.Detail = "正在发送 0x75 命令…";
+
+            byte[] antReq = ReaderFrame.Build(address, CmdGetWorkAntenna, null, format, null);
+            ReaderFrame antReply = client.Transact(antReq, CmdGetWorkAntenna, readTimeoutMs);
+
+            if (antReply == null)
+            {
+                antenna.Level = ProbeLevel.Warn;
+                antenna.Detail = "没有读到工作天线（部分型号不实现该命令）。";
+                antenna.Advice = "这一条不影响采集，可以忽略。";
+                antenna.Evidence = "发送：" + ToHex(antReq)
+                                 + "\r\n结果：" + Safe(client.LastError ?? "无应答");
+                return;
+            }
+
+            antenna.Tag = "via-production";
+            antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n接收：" + antReply.ToHexText();
+
+            byte[] antData = antReply.Data ?? new byte[0];
+            if (antReply.Command == CmdGetWorkAntenna && antData.Length >= 1)
+            {
+                antenna.Level = ProbeLevel.Pass;
+                antenna.Detail = "应答正常：当前工作天线口 " + (antData[0] + 1)
+                               + "（原始值 0x" + antData[0].ToString("X2") + "）。";
+            }
+            else
+            {
+                antenna.Level = ProbeLevel.Warn;
+                antenna.Detail = "有回包，但内容不是标准的工作天线下标。";
+                antenna.Advice = "不影响采集，可忽略。";
+            }
+        }
+
+        /// <summary>
+        /// 独立探针：一次 TCP 连接里连发两条只读命令（0x72 固件、0x75 工作天线）。
+        /// <para>
+        /// 只在生产客户端不存在时使用（设备停用 / 还没启动 / 手动输入了别的 IP）。
         /// 复用连接是有意的：每次新建连接都要重新握手，既慢又会掩盖
         /// "第一条能通、第二条断"这种半死状态。
         /// </para>
@@ -598,7 +912,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     byte[] request = BuildStandardFrame(ReaderAddress, CmdGetFirmware, null);
                     string format;
                     bool checksumOk;
-                    byte[] reply = Transact(stream, request, readTimeoutMs, out format, out checksumOk, out detectedOffset, ct);
+                    string ignoredFrames;
+                    byte[] reply = Transact(stream, request, CmdGetFirmware, readTimeoutMs,
+                        out format, out checksumOk, out detectedOffset, out ignoredFrames, ct);
 
                     if (ct.IsCancellationRequested)
                     {
@@ -610,14 +926,29 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     if (reply == null)
                     {
                         firmware.Level = ProbeLevel.Fail;
-                        firmware.Detail = "已发出 0x72 读固件命令，但在 " + readTimeoutMs + " ms 内没有收到任何回包。";
-                        firmware.Advice = "TCP 端口是通的，但设备不回应协议命令。可能是端口被别的服务占用、设备型号不是 R2000 兼容协议，或设备还在启动中。";
-                        firmware.Evidence = "发送：" + ToHex(request);
+
+                        if (!string.IsNullOrEmpty(ignoredFrames))
+                        {
+                            // 收到过报文，但没有一条是 0x72 的应答：典型的多连接串包。
+                            firmware.Tag = "reply-mismatch";
+                            firmware.Detail = "已发出 0x72 读固件命令，收到的却是别的命令的应答（没有 0x72）。";
+                            firmware.Advice = "设备有回包，但都不是 0x72 的应答，疑似多路连接抢应答：先停止采集后重试；停采集后仍这样，把下面的报文发给设备厂家。";
+                            firmware.Evidence = "发送：" + ToHex(request) + "\r\n期间收到但不是 0x72 的报文：" + ignoredFrames;
+                        }
+                        else
+                        {
+                            firmware.Tag = "no-reply";
+                            firmware.Detail = "已发出 0x72 读固件命令，但在 " + readTimeoutMs + " ms 内没有收到任何回包。";
+                            firmware.Advice = "TCP 端口是通的，但设备不回应协议命令。可能是端口被别的服务占用、设备型号不是 R2000 兼容协议，或设备还在启动中；也确认一下没有其它软件（旧版程序 / 厂家工具）连着同一台设备。";
+                            firmware.Evidence = "发送：" + ToHex(request);
+                        }
                         return;
                     }
 
                     firmware.Evidence = "发送：" + ToHex(request) + "\r\n接收：" + ToHex(reply) +
                                         "\r\n帧长口径：" + format + "；校验：" + (checksumOk ? "两补数校验通过" : "不匹配");
+                    if (!string.IsNullOrEmpty(ignoredFrames))
+                        firmware.Evidence += "\r\n期间忽略的无关帧：" + ignoredFrames;
                     firmware.Detail = DescribeFirmware(reply, format);
 
                     if (reply.Length >= MinFrameLength && reply[3] == CmdGetFirmware && reply.Length - 5 >= 2)
@@ -625,7 +956,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     else
                     {
                         firmware.Level = ProbeLevel.Fail;
-                        firmware.Advice = "设备有回包但内容对不上 0x72 应答格式。把上面的十六进制报文发给厂家确认协议。";
+                        firmware.Tag = "bad-reply";
+                        firmware.Advice = "收到了 0x72 命令字的回包，但数据区长度或校验不符合标准 R2000 口径。把上面的十六进制报文发给厂家确认协议。";
                     }
 
                     if (firmware.Level != ProbeLevel.Pass) return;
@@ -639,19 +971,32 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     string antFormat;
                     bool antChecksumOk;
                     int antOffset;
-                    byte[] antReply = Transact(stream, antReq, readTimeoutMs, out antFormat, out antChecksumOk, out antOffset, ct);
+                    string antIgnored;
+                    byte[] antReply = Transact(stream, antReq, CmdGetWorkAntenna, readTimeoutMs,
+                        out antFormat, out antChecksumOk, out antOffset, out antIgnored, ct);
 
                     if (antReply == null)
                     {
                         antenna.Level = ProbeLevel.Warn;
-                        antenna.Detail = "0x75 读工作天线没有回包（部分型号不实现该命令）。";
                         antenna.Advice = "这一条不影响采集，可以忽略。";
-                        antenna.Evidence = "发送：" + ToHex(antReq);
+
+                        if (!string.IsNullOrEmpty(antIgnored))
+                        {
+                            antenna.Detail = "0x75 读工作天线没有收到本命令的应答（期间收到过别的命令报文，已忽略）。";
+                            antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n期间忽略的无关帧：" + antIgnored;
+                        }
+                        else
+                        {
+                            antenna.Detail = "0x75 读工作天线没有回包（部分型号不实现该命令）。";
+                            antenna.Evidence = "发送：" + ToHex(antReq);
+                        }
                         return;
                     }
 
                     antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n接收：" + ToHex(antReply) +
                                        "\r\n帧长口径：" + antFormat + "；校验：" + (antChecksumOk ? "两补数校验通过" : "不匹配");
+                    if (!string.IsNullOrEmpty(antIgnored))
+                        antenna.Evidence += "\r\n期间忽略的无关帧：" + antIgnored;
 
                     if (antReply.Length >= MinFrameLength && antReply[3] == CmdGetWorkAntenna && antReply.Length - 5 >= 1)
                     {
@@ -680,6 +1025,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         private static string DescribeFirmware(byte[] reply, string format)
         {
+            // 防御：命令字不对时绝不能把数据字节硬拼成"固件版本"（会拼出 V150.100 这种假版本号）
+            if (reply.Length < MinFrameLength || reply[3] != CmdGetFirmware)
+            {
+                return "收到 " + reply.Length + " 字节报文，但命令字是 0x"
+                       + (reply.Length >= 4 ? reply[3].ToString("X2") : "??")
+                       + "，不是 0x72，不能当固件版本解析。";
+            }
+
             int dataLen = reply.Length - MinFrameLength;
 
             if (dataLen >= 2)
@@ -728,12 +1081,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// </para>
         /// </summary>
         private static byte[] Transact(
-            NetworkStream stream, byte[] request, int timeoutMs,
-            out string format, out bool checksumOk, out int lengthOffset, CancellationToken ct)
+            NetworkStream stream, byte[] request, byte expectedCommand, int timeoutMs,
+            out string format, out bool checksumOk, out int lengthOffset,
+            out string ignoredFrames, CancellationToken ct)
         {
             format = null;
             checksumOk = false;
             lengthOffset = 2;
+            ignoredFrames = null;
 
             try
             {
@@ -745,39 +1100,63 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 return null;
             }
 
-            return ReadFrame(stream, timeoutMs, out format, out checksumOk, out lengthOffset, ct);
+            return ReadMatchingFrame(stream, expectedCommand, timeoutMs,
+                out format, out checksumOk, out lengthOffset, out ignoredFrames, ct);
         }
 
         /// <summary>
-        /// 从流里读出完整一帧。
+        /// 从流里读出 <b>命令字匹配</b> 的完整一帧；期间收到的其它帧
+        /// （迟到应答、别的命令串到本连接上的帧）记入 <paramref name="ignoredFrames"/> 后丢弃。
         ///
         /// <para>
-        /// 判定顺序（这是全类最需要小心的地方）：<br/>
-        /// ① 先按 <c>LEN+1</c> 检查——若已收齐且两补数校验命中，立即采纳（兼容旧口径设备）；<br/>
+        /// 【为什么要按命令字过滤】体检连接和主程序采集连接是两条独立 TCP，
+        /// 但部分读写器的 TCP 服务内部只有一条命令通道：主程序轮询的标签应答、
+        /// 迟到的旧应答可能串到体检连接上。原来"读到的第一帧就当回包"会把
+        /// 这些无关帧误判成协议不匹配——现场表现为同一台设备时好时坏。
+        /// 本方法循环读帧、只接受本命令的应答，与生产链路 ReaderClient.TryTakeReply 同一口径。
+        /// </para>
+        ///
+        /// <para>
+        /// 帧长判定顺序（与旧版一致）：<br/>
+        /// ① 先按 <c>LEN+1</c> 检查——若已收齐且两补数校验命中，采纳（兼容旧口径设备）；<br/>
         /// ② 再等 <c>LEN+2</c>——收齐且校验命中则采纳（标准 R2000）；<br/>
         /// ③ 两者都不命中时，回退到 <c>LEN+2</c> 并标记"校验不匹配"，让上层如实报告。
         /// </para>
         ///
         /// <para>
+        /// 【为什么 buffer 跨帧保留】一次 Read 可能收到多帧粘包：丢弃第一帧后
+        /// 剩下的字节必须继续参与解析，否则会把真正想要的应答切坏（丢字节）。
         /// 不能一上来就死等 LEN+2：如果设备真的用 LEN+1，会永远等那多出来的 1 字节，
         /// 把"其实通了"误报成"没回包"。
         /// </para>
         /// </summary>
-        private static byte[] ReadFrame(
-            NetworkStream stream, int timeoutMs,
-            out string format, out bool checksumOk, out int lengthOffset, CancellationToken ct)
+        private static byte[] ReadMatchingFrame(
+            NetworkStream stream, byte expectedCommand, int timeoutMs,
+            out string format, out bool checksumOk, out int lengthOffset,
+            out string ignoredFrames, CancellationToken ct)
         {
             format = null;
             checksumOk = false;
             lengthOffset = 2;
+            ignoredFrames = null;
 
             List<byte> buffer = new List<byte>(64);
             byte[] chunk = new byte[256];
+            List<string> ignored = null;
             long deadline = Environment.TickCount + Math.Max(200, timeoutMs);
 
-            while (Environment.TickCount < deadline)
+            while (true)
             {
-                if (ct.IsCancellationRequested) return null;
+                if (ct.IsCancellationRequested) break;
+
+                // 先榨干缓冲区里已有的字节（可能一次读到多帧）
+                byte[] frame = TryExtractFrame(buffer, expectedCommand,
+                    ref format, ref checksumOk, ref lengthOffset, ref ignored);
+                if (frame != null)
+                {
+                    ignoredFrames = JoinIgnored(ignored);
+                    return frame;
+                }
 
                 int remain = (int)(deadline - Environment.TickCount);
                 if (remain <= 0) break;
@@ -800,21 +1179,42 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     break;
                 }
+            }
+
+            ignoredFrames = JoinIgnored(ignored);
+            return null;
+        }
+
+        /// <summary>
+        /// 从缓冲区尝试切出一帧：命令字匹配就返回；不匹配就从缓冲区移除并记入忽略列表；
+        /// 数据不够一帧时返回 null（调用方继续读流）。
+        /// </summary>
+        private static byte[] TryExtractFrame(
+            List<byte> buffer, byte expectedCommand,
+            ref string format, ref bool checksumOk, ref int lengthOffset,
+            ref List<string> ignored)
+        {
+            while (true)
+            {
+                if (buffer.Count < 2) return null;
 
                 // 丢掉帧头之前的噪声（设备上电时可能吐半帧）
                 int start = buffer.IndexOf(Header);
                 if (start < 0)
                 {
                     buffer.Clear();
-                    continue;
+                    return null;
                 }
                 if (start > 0)
                     buffer.RemoveRange(0, start);
 
-                if (buffer.Count < 2) continue;
-
                 int len = buffer[1];
-                if (len < 3 || len > MaxFrameLength) { buffer.Clear(); continue; }
+                if (len < 3 || len > MaxFrameLength)
+                {
+                    // 长度非法：只丢帧头这一字节，继续找下一个帧头
+                    buffer.RemoveAt(0);
+                    continue;
+                }
 
                 // ① LEN+1 候选
                 if (buffer.Count >= len + 1)
@@ -822,10 +1222,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     byte[] small = CopyRange(buffer, 0, len + 1);
                     if (NegSum8.ComputeByte(small, 0, small.Length - 1) == small[small.Length - 1])
                     {
-                        format = "LEN+1";
-                        checksumOk = true;
-                        lengthOffset = 1;
-                        return small;
+                        if (IsExpectedCommand(small, expectedCommand))
+                        {
+                            format = "LEN+1";
+                            checksumOk = true;
+                            lengthOffset = 1;
+                            buffer.RemoveRange(0, small.Length);
+                            return small;
+                        }
+
+                        AddIgnored(ref ignored, small);
+                        buffer.RemoveRange(0, small.Length);
+                        continue;
                     }
                 }
 
@@ -835,20 +1243,58 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     byte[] standard = CopyRange(buffer, 0, len + 2);
                     if (NegSum8.ComputeByte(standard, 0, standard.Length - 1) == standard[standard.Length - 1])
                     {
+                        if (IsExpectedCommand(standard, expectedCommand))
+                        {
+                            format = "标准 R2000（LEN+2）";
+                            checksumOk = true;
+                            lengthOffset = 2;
+                            buffer.RemoveRange(0, standard.Length);
+                            return standard;
+                        }
+
+                        AddIgnored(ref ignored, standard);
+                        buffer.RemoveRange(0, standard.Length);
+                        continue;
+                    }
+
+                    // ③ 长度够了但校验不符：回退标准口径，如实标记。
+                    //    但命令字不匹配时仍然丢弃——不能把校验错的无关帧当回包。
+                    if (IsExpectedCommand(standard, expectedCommand))
+                    {
                         format = "标准 R2000（LEN+2）";
-                        checksumOk = true;
+                        checksumOk = false;
                         lengthOffset = 2;
+                        buffer.RemoveRange(0, standard.Length);
                         return standard;
                     }
 
-                    // ③ 长度够了但校验不符：回退标准口径，如实标记
-                    format = "标准 R2000（LEN+2）";
-                    checksumOk = false;
-                    return standard;
+                    AddIgnored(ref ignored, standard);
+                    buffer.RemoveRange(0, standard.Length);
+                    continue;
                 }
-            }
 
-            return null;
+                // 数据还不够一帧：等下一次 Read
+                return null;
+            }
+        }
+
+        private static bool IsExpectedCommand(byte[] frame, byte expectedCommand)
+        {
+            return frame.Length >= 4 && frame[3] == expectedCommand;
+        }
+
+        private static void AddIgnored(ref List<string> ignored, byte[] frame)
+        {
+            if (ignored == null) ignored = new List<string>();
+            // 最多记 8 帧，防设备狂吐时把证据区撑爆
+            if (ignored.Count < 8)
+                ignored.Add(ToHex(frame));
+        }
+
+        private static string JoinIgnored(List<string> ignored)
+        {
+            if (ignored == null || ignored.Count == 0) return null;
+            return string.Join("；", ignored.ToArray());
         }
 
         private static byte[] CopyRange(List<byte> source, int start, int count)
