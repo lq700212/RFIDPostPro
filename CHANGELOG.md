@@ -6,6 +6,36 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.23] — 2026-12-12 同步 Kaleidoscope UI 的 KxIconButton 跨栈动效内核
+
+> 背景：IrisVision 项目把 WinForms / WPF 两份 `KxIconButton` 的重复动效逻辑
+> 抽成库内共享内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`，库 V1.10.2 / V2.7.3）。
+> RFIDPostPro 的账号按钮用的就是 WPF `KxIconButton`；上游本轮已正式发版，
+> submodule 由 `359a43b`（V1.6.1 / WPF V2.5.3）统一升级到 `d56fb50`
+> （V1.10.2 / WPF V2.7.3），原先准备的本地 cherry-pick 副本作废、不再保留。
+
+### 变更
+
+- **submodule 升级到上游正式版 `d56fb50`**：WinForms 线 V1.6.1 → V1.10.2，
+  WPF 线 V2.5.3 → V2.7.3，包含 `KxIconButton` 动效内核下沉、圆形图标按钮族、
+  标题栏双击修复等上游版本；不再本地维护 cherry-pick 副本。
+- **WPF `KxIconButton` 接入跨栈内核**：`MotionDuration` 默认值、`PlayWobble`/`PlayNod`
+  改走内核关键帧表（`BuildKeyFrames`）、`PlayRipple`/`PlayArc` 的时长与几何、
+  提醒循环间隔全部改调内核常量。
+- **`Kaleidoscope.UI.csproj`（WPF）** 以 `<Compile Include="..\Shared\KxIconButtonCore.cs" ...>`
+  链接同一份源文件（与 WinForms 侧同写法），同时链接 V2.6.0 的 `KxFrostCore.cs`。
+
+### 兼容性
+
+- **控件行为零变化**：所有动效数值与接入前逐项等价（涟漪 0.5s、光弧 1.15 倍、Wobble/Nod
+  关键帧与缓动不变），不改公开 API，账号按钮的图标/角色配色/Hover 逻辑不动。
+- 主程序只复用行为/结构类控件，库整体升级不影响本项目键板与样式族。
+
+### 验证
+
+- `dotnet build ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj` → 0 error。
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` → 0 error（仅既有无害警告）。
+
 ## [0.0.22] — 2026-12-10 体检改为复用生产采集连接，体检结论即生产结论
 
 > 背景：0.0.21 把体检的"串包误判"修掉了，但体检仍然是独立 TCP。现场提出更根本的问题：

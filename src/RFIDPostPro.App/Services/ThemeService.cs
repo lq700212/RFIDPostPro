@@ -17,7 +17,7 @@ namespace RFIDPostPro.App.Services
     /// <para>
     /// 【红线：绝不用 StaticResource】<br/>
     /// StaticResource 在 XAML 解析时就把值固化进控件，之后换字典完全不生效。
-    /// 这是 WPF 换肤最常见的坑（Docs/07 §5.3 坑位表第一条）。
+    /// 这是 WPF 换肤最常见的坑（`AGENTS.md`「已知 UI 坑位」第一条）。
     /// 本工程的 XAML 里凡是主题键一律 DynamicResource。
     /// </para>
     ///

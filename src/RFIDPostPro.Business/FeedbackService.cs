@@ -23,7 +23,7 @@ namespace RFIDPostPro.Business
     /// 命令是十六进制模板（<c>feedback.successCommand</c> / <c>failureCommand</c>），
     /// 可带 <c>{result}</c>（1 = 成功，0 = 失败）等占位符，帧头、长度、地址、校验自动补。
     /// 读写器型号不同，指示灯/蜂鸣器命令也不同，所以不内置任何具体命令——
-    /// 现场按厂家手册填（填法见 <c>Docs/08_后续开发指南.md</c>）。
+    /// 现场按厂家手册填（填法见 <c>Docs/00_项目总纲.md</c> §七 第 8 步）。
     /// </para>
     ///
     /// <para>

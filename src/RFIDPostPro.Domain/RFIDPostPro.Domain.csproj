@@ -12,7 +12,7 @@
       · 任何 NuGet 包（配置序列化也留在 Infrastructure）
     引用一个 System.IO 或 Socket 就说明代码放错层了。
 
-    【依据】Docs/00_项目总纲.md §5.1「四层结构」。
+    【依据】AGENTS.md「工程结构」+ Docs/00_项目总纲.md §2.3「分层」。
     ========================================================================= -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>

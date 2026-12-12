@@ -12,7 +12,7 @@
 程序跑在产线工控机上，负责从 6 台 RFID 读写器的 48 个天线口轮询标签、
 按天线映射到 24 个工位（1~24 号站，每站缓存 + 人工/设备两个读点）、把读取记录上报 MES、失败自动重发、并按天落盘。
 
-**唯一事实来源**：`Docs/00_项目总纲.md`（已合并原 01~07 七份分析文档）与 `Docs/ui_design_mockups_v2.html` 设计稿。
+**唯一事实来源**：`Docs/00_项目总纲.md`（已合并原 00~10 全部分析与指南文档）与 `Docs/ui_design_mockups_v2.html` 设计稿。
 代码注释里出现的 `Docs/0X` 是合并前的历史编号（原文件已删除），对应内容已并入总纲。
 业务口径（帧结构、工位号、重发策略）与视觉口径（色板、布局）都以 Docs 为准，
 代码与 Docs 冲突时先看 Docs 是否已更新，不要凭印象改。
@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，当前 **V2.6.4**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对） |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，`d56fb50`；库 WinForms 线 **V1.10.2** / WPF 线 **V2.7.3**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -273,7 +273,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.20**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.23**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
@@ -389,6 +389,8 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
+- [ ] **本线 24 个工位未在 MES 位置表注册**：客户 2026-12-11 提供的 `MRFID_LOCATION` 只含 L04/L08/L10/L11；
+      未注册前上报会被回 `ERR`（见 `Docs/00_项目总纲.md` §六）。
 - [x] **默认天线映射已按 2026-12-09《天线逐口确认表》预置**（48 口 / 24 站，2 个空口不启用）；
       换线或接线变化后仍需按现场实际核对/更新，改完在「工位映射」页保存生效。
 - [ ] **上报闸门默认关闭**：交付前必须到「通用配置 → MES 对接」打开，否则记录只采集不上报。
@@ -396,7 +398,7 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 - [ ] **默认 MES 地址是旧线实测值**（`10.254.0.12:6001`），现场必须改。
 - [ ] 报表/统计功能未做（当前只有查询 + 导出）。
 - [ ] 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、文本分隔符协议、
-      记录归档回放、手动补过账、超过 8 口的天线（扩展思路见 `Docs/08` §七）。
+      记录归档回放、手动补过账、超过 8 口的天线（扩展思路见 `Docs/00_项目总纲.md` §十）。
 - [ ] 未做 24 小时以上稳定性测试。
 - [ ] 在场类上报策略（进入事件 / 周期重报 / 稳定确认 / 进出事件）状态在内存里，
       程序重启后正在工位上的载体会再报一次；对重复上报敏感的现场用时间窗。
