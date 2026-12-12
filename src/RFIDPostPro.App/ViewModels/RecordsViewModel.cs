@@ -416,7 +416,43 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     case MesResult.Rec: return "REC";
                     case MesResult.Err: return "ERR";
-                    default: return _record.Status == ReadStatus.Failed ? "失败" : "…";
+                    case MesResult.None:
+                    default:
+                        if (_record.Status == ReadStatus.Failed) return "失败";
+                        if (_record.Status == ReadStatus.Skipped) return "未上报";
+                        return _record.ResendCount > 0 ? "重发中" : "待确认";
+                }
+            }
+        }
+
+        /// <summary>
+        /// 结果胶囊的悬停说明。
+        ///
+        /// <para>
+        /// 【为什么原来显示"…"】早期用省略号表示"等 MES 回包"，现场把它当成了
+        /// 文本被截断的省略号，点它没反应就报成 bug。改成「待确认」并把原因放进
+        /// ToolTip：省略号本身不是可点控件，真正的信息在悬停说明里。
+        /// </para>
+        /// </summary>
+        public string ResultTooltip
+        {
+            get
+            {
+                switch (_record.MesResult)
+                {
+                    case MesResult.Rec:
+                        return "MES 已回 REC：服务器判定通过";
+                    case MesResult.Err:
+                        return "MES 已回 ERR：服务器判定不通过";
+                    case MesResult.None:
+                    default:
+                        if (_record.Status == ReadStatus.Failed)
+                            return "上报失败：已超过重发次数" + (_record.ResendCount > 0 ? "（重发 " + _record.ResendCount + " 次）" : "");
+                        if (_record.Status == ReadStatus.Skipped)
+                            return "未上报：该读点的「上报」开关未打开，只采集不占去重窗口";
+                        if (_record.ResendCount > 0)
+                            return "重发中：已重发 " + _record.ResendCount + " 次，尚未收到 MES 回执";
+                        return "待确认：已采集，尚未收到 MES 回执（检查「通用配置 → MES 对接」的上报闸门与 MES 连接）";
                 }
             }
         }
@@ -452,7 +488,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (record == null) return;
             _record = record;
-            RaiseAll(nameof(ResultText), nameof(ResultTone), nameof(ResultBrush), nameof(ResendText), nameof(ResendCount));
+            RaiseAll(nameof(ResultText), nameof(ResultTone), nameof(ResultTooltip),
+                     nameof(ResultBrush), nameof(ResendText), nameof(ResendCount));
         }
     }
 }

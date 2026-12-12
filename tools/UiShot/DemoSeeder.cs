@@ -180,6 +180,16 @@ namespace UiShot
                 r.Status = err ? ReadStatus.Rejected : ReadStatus.Acked;
                 r.ResendCount = i % 53 == 0 ? 1 : 0;
                 r.AckedAt = r.ReadAt.AddMilliseconds(38 + (i % 12));
+
+                if (i == 0)
+                {
+                    r.CarrierId = "000000000000000000000752E280117120000062E9FA09B1";
+                    r.MesResult = MesResult.None;
+                    r.Status = ReadStatus.Sent;
+                    r.ResendCount = 1;
+                    r.AckedAt = null;
+                }
+
                 all.Add(r);
             }
 

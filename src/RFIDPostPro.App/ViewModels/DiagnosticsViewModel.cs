@@ -79,6 +79,9 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand ToggleCaptureCommand { get; private set; }
         public ICommand ClearCommand { get; private set; }
 
+        /// <summary>把已抓到的报文流导出成 .log 文件（现场发给研发排障用）。</summary>
+        public ICommand ExportTraceCommand { get; private set; }
+
         // ==================== 通信体检（调试助手） ====================
         //
         // 【为什么体检和抓包放在同一个页面】
@@ -127,6 +130,7 @@ namespace RFIDPostPro.App.ViewModels
 
             ToggleCaptureCommand = new RelayCommand(ToggleCapture);
             ClearCommand = new RelayCommand(Clear);
+            ExportTraceCommand = new RelayCommand(ExportTrace);
             RunProbeCommand = new RelayCommand(RunProbe);
             ToggleProbePanelCommand = new RelayCommand(ToggleProbePanel);
             CopyProbeReportCommand = new RelayCommand(CopyProbeReport);
@@ -369,6 +373,81 @@ namespace RFIDPostPro.App.ViewModels
             while (_buffer.TryDequeue(out _)) { }   // 清空后台残留
 
             RaiseAll(nameof(BufferText), nameof(IsEmpty));
+        }
+
+        /// <summary>
+        /// 导出报文流到 .log 文件。
+        ///
+        /// <para>
+        /// 【导出哪一份】导 <c>_all</c>（抓包全量缓冲，最多 5000 条），不是界面当前筛选视图。
+        /// 现场反馈问题时，筛选往往只是临时看一眼；研发需要的是完整上下文，
+        /// 所以导出全量，并在文件头注明当前筛选与统计，避免"以为导的是筛选后"。
+        /// </para>
+        ///
+        /// <para>
+        /// 【为什么带 BOM】现场多数用记事本 / 写字板打开，UTF-8 无 BOM 会把中文备注
+        /// 显示成乱码（与 CSV 导出同一原因）。日志文件给研发看，也按带 BOM 写。
+        /// </para>
+        /// </summary>
+        private void ExportTrace()
+        {
+            if (_all.Count == 0)
+            {
+                DialogService.ShowMessage("导出报文流", "当前还没有抓到报文。先点「开始抓包」，等出现收发帧后再导出。");
+                return;
+            }
+
+            string dir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "exports");
+            try { System.IO.Directory.CreateDirectory(dir); } catch { }
+
+            string defaultName = "报文流_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".log";
+            string path = DialogService.ShowSaveFile(
+                "导出报文流",
+                "日志文件 (*.log)|*.log|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+                defaultName, dir);
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("# RFID 产线数据采集 · 通讯调试助手报文流");
+                sb.AppendLine("# 导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                sb.AppendLine("# 抓包统计：发送 " + SentFrames + " · 接收 " + ReceivedFrames
+                              + " · 校验失败 " + ChecksumFailures + " · 平均 " + AverageRoundTripText + " ms");
+                sb.AppendLine("# 导出条数：" + _all.Count + " 条（内存最多保留 " + MaxRows + " 条）");
+                sb.AppendLine("# 当前筛选：设备=" + _deviceFilter + " · 方向=" + _directionFilter
+                              + " · 只显示异常=" + (_onlyAbnormal ? "是" : "否"));
+                sb.AppendLine("# 格式：时间  方向 链路  | 报文(HEX)  | 备注");
+                sb.AppendLine();
+
+                for (int i = 0; i < _all.Count; i++)
+                {
+                    CommTraceEventArgs e = _all[i];
+                    if (e == null) continue;
+
+                    sb.Append(e.Time.ToString("yyyy-MM-dd HH:mm:ss.fff"));
+                    sb.Append("  ");
+                    sb.Append(e.IsSend ? "→ " : "← ");
+                    sb.Append(e.Channel ?? "");
+                    sb.Append("  | ");
+                    sb.Append(e.Raw == null || e.Raw.Length == 0 ? "" : ReaderFrame.ToHex(e.Raw));
+                    sb.Append("  | ");
+                    sb.Append(e.Note ?? "");
+                    if (e.IsChecksumFailure) sb.Append("  [校验失败]");
+                    else if (e.IsAbnormal) sb.Append("  [异常]");
+                    sb.AppendLine();
+                }
+
+                System.IO.File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+
+                _main.Logs.AppendNotice("报文流已导出：" + path);
+                DialogService.ShowMessage("导出完成", "报文流已导出：\n" + path);
+            }
+            catch (Exception ex)
+            {
+                DialogService.ShowMessage("导出失败", "写文件失败：" + ex.Message, MessageBoxImage.Warning);
+            }
         }
 
         /// <summary>当前筛选条件是否命中一条报文。</summary>

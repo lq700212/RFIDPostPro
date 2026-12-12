@@ -129,6 +129,31 @@ namespace RFIDPostPro.App.Services
         }
 
         /// <summary>
+        /// 选择保存路径（报文流导出等"直接写文件"的场景）。
+        /// 返回 null = 用户取消。
+        /// <para>
+        /// 【为什么不用系统原生样式】这里只是选路径，系统 SaveFileDialog 是
+        /// 标准资源管理器窗口，与主题无关，不需要自绘；项目里的"自绘弹窗"
+        /// 只针对会长期显示的业务弹窗（消息/确认/编辑）。
+        /// </para>
+        /// </summary>
+        public static string ShowSaveFile(string title, string filter, string defaultFileName,
+                                          string initialDirectory = null)
+        {
+            Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog();
+            dialog.Title = title;
+            dialog.Filter = filter;
+            dialog.FileName = defaultFileName;
+            dialog.AddExtension = true;
+            dialog.OverwritePrompt = true;
+
+            if (!string.IsNullOrEmpty(initialDirectory))
+                dialog.InitialDirectory = initialDirectory;
+
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
+        /// <summary>
         /// 软件激活弹窗（返回 true = 本次打开期间激活成功过）。
         /// <para>
         /// 【为什么要回传结果】设置页那张授权卡要即时刷新状态与设备码，

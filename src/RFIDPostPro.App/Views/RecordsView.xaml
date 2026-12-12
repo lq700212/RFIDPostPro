@@ -38,6 +38,127 @@
       <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
       <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
     </Style>
+
+    <!--
+      ==================== 结果表列头 ====================
+
+      【为什么用 DataGrid 而不是 Grid】原表头与行各写一份 ColumnDefinition，
+      列宽写死、不可拖动，长载体被裁掉也没有任何查看入口（现场反馈"载体重显示不全"）。
+      DataGrid 原生支持拖动列宽 + 横向滚动 + 行虚拟化，是这类"记录表"的正确载体。
+
+      【列头模板必须自己带 Thumb】一旦替换 DataGridColumnHeader 的 ControlTemplate，
+      默认的 PART_Left/RightHeaderGripper 就没了，鼠标放上去不会出现拖动光标，
+      CanUserResizeColumns 形同虚设。这里显式补一个透明的右缘 Thumb。
+    -->
+    <Style x:Key="RecordColumnHeader" TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource TheadBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TheadFgBrush}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridColumnHeader">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="{TemplateBinding Padding}">
+              <Grid>
+                <ContentPresenter VerticalAlignment="Center"
+                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right"
+                       Width="9" Margin="0,0,-9,0" Cursor="SizeWE">
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border Background="Transparent" />
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Grid>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="RecordColumnHeaderRight" TargetType="DataGridColumnHeader"
+           BasedOn="{StaticResource RecordColumnHeader}">
+      <Setter Property="HorizontalContentAlignment" Value="Right" />
+      <Setter Property="Padding" Value="0,0,14,0" />
+    </Style>
+
+    <!-- 单元格：去掉系统焦点框与选中蓝底，选中效果统一由行模板画 -->
+    <Style x:Key="RecordCell" TargetType="DataGridCell">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="RecordRow" TargetType="DataGridRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridRow">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
+                    SnapsToDevicePixels="True">
+              <DataGridCellsPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource RowHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background"
+                        Value="{DynamicResource PrimaryDimBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="RecordCellText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="14,0,0,0" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="ToolTipService.ShowDuration" Value="60000" />
+    </Style>
+
+    <Style x:Key="RecordMonoCellText" TargetType="TextBlock" BasedOn="{StaticResource RecordCellText}">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+    </Style>
+
+    <Style x:Key="RecordSourceCellText" TargetType="TextBlock" BasedOn="{StaticResource RecordMonoCellText}">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+
+    <Style x:Key="RecordNumberCellText" TargetType="TextBlock" BasedOn="{StaticResource RecordMonoCellText}">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="Margin" Value="0,0,14,0" />
+    </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
@@ -157,7 +278,6 @@
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
@@ -195,108 +315,99 @@
             </Grid>
           </Border>
 
-          <!-- 表头 -->
-          <Border Grid.Row="1" Background="{DynamicResource TheadBgBrush}" Height="42"
-                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="180" />
-                <ColumnDefinition Width="120" />
-                <ColumnDefinition Width="180" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="80" />
-                <ColumnDefinition Width="90" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="时间" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBlock Grid.Column="1" Text="载体" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBlock Grid.Column="2" Text="工位" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBlock Grid.Column="3" Text="来源" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBlock Grid.Column="4" Text="重发" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" HorizontalAlignment="Right"
-                         Margin="0,0,14,0" />
-              <TextBlock Grid.Column="5" Text="结果" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="14,0,0,0" />
-            </Grid>
-          </Border>
+          <!--
+            ==== 结果表（DataGrid：列宽可拖动、长内容有悬停全文）====
+            默认载体列给到 440，24 字节 EPC（48 个十六进制字符）不用拖动就能看全；
+            以后遇到更长的标签，列宽可以拖，剩余列用星号吸收，超出会出横向滚动条。
+          -->
+          <DataGrid Grid.Row="1"
+                    ItemsSource="{Binding PageRows}"
+                    AutoGenerateColumns="False"
+                    CanUserAddRows="False"
+                    CanUserDeleteRows="False"
+                    CanUserResizeRows="False"
+                    CanUserResizeColumns="True"
+                    CanUserSortColumns="False"
+                    CanUserReorderColumns="False"
+                    IsReadOnly="True"
+                    SelectionMode="Single"
+                    SelectionUnit="FullRow"
+                    HeadersVisibility="Column"
+                    GridLinesVisibility="None"
+                    RowHeight="54"
+                    ColumnHeaderHeight="42"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    RowBackground="Transparent"
+                    AlternatingRowBackground="Transparent"
+                    HorizontalGridLinesBrush="Transparent"
+                    VerticalGridLinesBrush="Transparent"
+                    FocusVisualStyle="{x:Null}"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    VirtualizingPanel.IsVirtualizing="True"
+                    VirtualizingPanel.VirtualizationMode="Recycling"
+                    ColumnHeaderStyle="{StaticResource RecordColumnHeader}"
+                    CellStyle="{StaticResource RecordCell}"
+                    RowStyle="{StaticResource RecordRow}">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="时间" Width="180" MinWidth="150"
+                                  Binding="{Binding TimeText}"
+                                  ElementStyle="{StaticResource RecordMonoCellText}" />
 
-          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl ItemsSource="{Binding PageRows}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type vm:RecordRowViewModel}">
-                  <Border Height="54" BorderBrush="{DynamicResource SeplineBrush}"
-                          BorderThickness="0,0,0,1">
-                    <Border.Style>
-                      <Style TargetType="Border">
-                        <Setter Property="Background" Value="Transparent" />
-                        <Style.Triggers>
-                          <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource RowHoverBrush}" />
-                          </Trigger>
-                        </Style.Triggers>
-                      </Style>
-                    </Border.Style>
+              <DataGridTextColumn Header="载体" Width="440" MinWidth="160"
+                                  Binding="{Binding CarrierText}">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource RecordMonoCellText}">
+                    <Setter Property="ToolTip" Value="{Binding CarrierText}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
 
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="180" />
-                        <ColumnDefinition Width="120" />
-                        <ColumnDefinition Width="180" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="80" />
-                        <ColumnDefinition Width="90" />
-                      </Grid.ColumnDefinitions>
+              <DataGridTextColumn Header="工位" Width="190" MinWidth="140"
+                                  Binding="{Binding StationText}">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource RecordCellText}">
+                    <Setter Property="FontSize" Value="15" />
+                    <Setter Property="ToolTip" Value="{Binding StationText}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
 
-                      <TextBlock Grid.Column="0" Text="{Binding TimeText}" FontSize="13.5"
-                                 FontFamily="{DynamicResource Fn.MonoFont}"
-                                 Foreground="{DynamicResource FgBrush}"
-                                 VerticalAlignment="Center" Margin="14,0,0,0" />
-                      <TextBlock Grid.Column="1" Text="{Binding CarrierText}" FontSize="13.5"
-                                 FontFamily="{DynamicResource Fn.MonoFont}"
-                                 Foreground="{DynamicResource FgBrush}"
-                                 VerticalAlignment="Center" Margin="14,0,0,0" />
-                      <TextBlock Grid.Column="2" Text="{Binding StationText}" FontSize="15"
-                                 Foreground="{DynamicResource FgBrush}"
-                                 VerticalAlignment="Center" Margin="14,0,0,0"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Column="3" Text="{Binding SourceText}" FontSize="13"
-                                 FontFamily="{DynamicResource Fn.MonoFont}"
-                                 Foreground="{DynamicResource MutedBrush}"
-                                 VerticalAlignment="Center" Margin="14,0,0,0"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Column="4" Text="{Binding ResendText}" FontSize="14"
-                                 FontFamily="{DynamicResource Fn.MonoFont}"
-                                 Foreground="{DynamicResource MutedBrush}"
-                                 VerticalAlignment="Center" HorizontalAlignment="Right"
-                                 Margin="0,0,14,0" />
+              <DataGridTextColumn Header="来源" Width="*" MinWidth="160"
+                                  Binding="{Binding SourceText}">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource RecordSourceCellText}">
+                    <Setter Property="ToolTip" Value="{Binding SourceText}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
 
-                      <ctrl:ChipPresenter Grid.Column="5"
-                                          Text="{Binding ResultText}"
-                                          Tone="{Binding ResultTone}"
-                                          ShowDot="False"
-                                          ChipHeight="24"
-                                          ChipPadding="9,0"
-                                          ChipFontSize="12"
-                                          HorizontalAlignment="Left"
-                                          VerticalAlignment="Center" />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+              <DataGridTextColumn Header="重发" Width="80" MinWidth="64"
+                                  HeaderStyle="{StaticResource RecordColumnHeaderRight}"
+                                  Binding="{Binding ResendText}"
+                                  ElementStyle="{StaticResource RecordNumberCellText}" />
 
-          <Border Grid.Row="3" Background="{DynamicResource Panel2Brush}"
+              <DataGridTemplateColumn Header="结果" Width="120" MinWidth="100">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate DataType="{x:Type vm:RecordRowViewModel}">
+                    <ctrl:ChipPresenter Text="{Binding ResultText}"
+                                        Tone="{Binding ResultTone}"
+                                        ShowDot="False"
+                                        ChipHeight="24"
+                                        ChipPadding="9,0"
+                                        ChipFontSize="12"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Margin="14,0,0,0"
+                                        ToolTip="{Binding ResultTooltip}" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+
+          <Border Grid.Row="2" Background="{DynamicResource Panel2Brush}"
                   BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
                   Padding="16,9">
             <Grid>

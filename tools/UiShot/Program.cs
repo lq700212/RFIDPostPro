@@ -32,6 +32,14 @@ namespace UiShot
         [STAThread]
         private static int Main(string[] args)
         {
+            // --live：不截图，把演示数据塞进真实主窗并停在屏幕上，供人工/自动化
+            // 验证交互（典型场景：DataGrid 列宽拖动这种"静态截图看不出来"的改动）。
+            // --live-diag：同上但停在通讯调试助手页（验证导出报文等交互）。
+            // 离屏截图路径（不带参数）行为完全不变。
+            bool live = args != null && Array.IndexOf(args, "--live") >= 0;
+            bool liveDiag = args != null && Array.IndexOf(args, "--live-diag") >= 0;
+            live = live || liveDiag;
+
             string root = FindRepoRoot();
             string errorPath = Path.Combine(root, "tools", "UiShot", "uishot_error.txt");
 
@@ -91,10 +99,10 @@ namespace UiShot
                 {
                     DataContext = vm,
                     WindowStartupLocation = WindowStartupLocation.Manual,
-                    ShowActivated = false,
-                    ShowInTaskbar = false,
-                    Left = -20000,
-                    Top = -20000,
+                    ShowActivated = live,
+                    ShowInTaskbar = live,
+                    Left = live ? 40 : -20000,
+                    Top = live ? 40 : -20000,
                     Width = Width,
                     Height = Height,
                     WindowState = WindowState.Normal
@@ -107,6 +115,21 @@ namespace UiShot
                 Pump(win);
 
                 DumpCatalogDiff(vm, host.Settings);
+
+                if (live)
+                {
+                    // 与现场一致用浅色主题；默认停在数据查询页方便拖动列头验证。
+                    ThemeService.Apply(false);
+                    if (liveDiag)
+                        vm.IsDiagnosticsPageSelected = true;
+                    else
+                        vm.IsRecordsPageSelected = true;
+                    Pump(win);
+                    win.Activate();
+                    app.Run(win);          // 阻塞到窗口关闭
+                    host.Dispose();
+                    return 0;
+                }
 
                 // 1~5：深色主题下逐页渲染（日志已并入首屏，不再有独立日志页）
                 vm.IsMainPageSelected = true;

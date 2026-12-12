@@ -417,6 +417,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
 
               <ComboBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150" Height="30"
@@ -443,8 +444,14 @@
                           IsChecked="{Binding ShowHex, Mode=TwoWay}" />
               </StackPanel>
 
-              <Button Grid.Column="5" Content="清空" Style="{StaticResource AppSmallButton}"
-                      Height="30" Margin="18,0,0,0" Command="{Binding ClearCommand}" />
+              <Button Grid.Column="5" Content="导出报文" Style="{StaticResource AppSmallButton}"
+                      Height="30" Margin="18,0,0,0" Padding="12,0"
+                      AutomationProperties.Name="导出报文流"
+                      ToolTip="把抓到的报文流（含时间、方向、十六进制与备注）导出成 .log 文件"
+                      Command="{Binding ExportTraceCommand}" />
+
+              <Button Grid.Column="6" Content="清空" Style="{StaticResource AppSmallButton}"
+                      Height="30" Margin="9,0,0,0" Command="{Binding ClearCommand}" />
             </Grid>
           </Border>
 

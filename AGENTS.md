@@ -224,6 +224,10 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 工位映射表表头与行内容错位，「读点 / 上报 / 启用」比表头偏左几像素 | 表头在 `ScrollViewer` 外占满整宽，行内容在滚动区内宽度要减掉垂直滚动条占位；星号列（工位名称）吸收差值后，右边固定列整体左移。滚动条可见 12px 但 ScrollViewer 模板给的占位不止 12px，写死补偿仍留残差 | 表头 Grid 的 `Width` 绑 `ScrollViewer` 的 `ViewportWidth`（不含滚动条的真实视口宽）+ `HorizontalAlignment=Left`，与行逐像素同宽；**不要**写死滚动条宽度做 `Margin` 补偿 |
 | 表头文字与行内容文字差半格（内容稳定偏右 7 逻辑像素，输入框里的文字像往里缩了一大截） | 自定义 TextBox 模板把 `Padding` 同时写进 `PART_ContentHost` 的 `Margin`，而 WPF 的 `TextBoxView` 已按 `Padding` 缩进一次 → 文字缩进两次；表头是 `TextBlock` 只缩进一次，于是永远差一个 `Padding + 边框` | `PART_ContentHost` **不要**设 `Margin="{TemplateBinding Padding}"`，要调内距只改 `Padding`。表头左对齐列再按字号差微调：13 号表头对 15 号内容用 `Margin=17`（单元格排版基准是 14） |
 | 「今日读取」连续跑过夜后还是昨天的数字 / 重启后归零被当成丢数据 | 计数原来只在 `RecordProduced` 时 `+1`：无历史加载、无日切重置，实际是「本次运行累计」；读取记录也没按天落盘，重启后确实没有历史 | 日切在 1 秒 Tick 里比较日期，过零点清零「今日计数 + 今日明细 + 各工位计数」并把「HH:mm 起算」改为 00:00；重启归零是当前能力边界，读取明细弹窗底栏必须写明「明细来自本机内存，程序重启后重新计数」，不要假装有历史 |
+| 换了 `DataGridColumnHeader` 模板后，列宽拖不动 | 默认模板里的 `PART_Left/RightHeaderGripper` 被整套替换掉，`CanUserResizeColumns` 没有命中区，鼠标放上去也不出现 `SizeWE` 光标 | 自定义列头模板必须显式补 `<Thumb x:Name="PART_RightHeaderGripper" Width="9" Cursor="SizeWE">`（透明模板即可）；列宽拖动是现场高频操作，改完必须真机拖一下 |
+| 数据查询页「结果」列一直是个「…」，点了没反应，被当成截断 bug | 那不是文本截断，而是 `RecordRowViewModel.ResultText` 给「等 MES 回包」状态返回的省略号；`ChipPresenter` 只是展示控件，本来就没有点击行为 | 待确认状态一律写明确中文（`待确认` / `重发中` / `未上报` / `失败`），摘要写进 `ResultTooltip`；**不要用省略号表达业务状态**，现场会当成 UI 故障 |
+| 载体号 24 字节（以 `000000000000000000000752` 开头、后接 Impinj TID），怀疑 EPC 偏移错位 | 标签应答 PC = `0x6400`，高 5 位 = 12 字 = 24 字节，解析器按 PC 取 24 字节是自洽的；后 12 字节 `E280...` 是 Impinj TID，属于标签/读写器输出内容，不是解析器把 PC/RSSI 拼进 EPC | 先用 `(PC >> 11) * 2` 复算长度，再核对抓包里的 PC 两字节；确属"只想要 12 字节 EPC"时改用 `CarrierLastN` 或正则提取，不要按固定 12 字节改 `TagReplyParser` |
+| 报文流只能截图，研发要原始字节时无法复现 | 抓包缓冲只在内存/界面，没有落盘出口 | 「导出报文」导 `_all` 全量缓冲（不是筛选视图），UTF-8 带 BOM，文件头带统计与筛选；新增导出类功能一律复用 `DialogService.ShowSaveFile`，不要在 VM 里 new 系统对话框 |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -384,6 +388,11 @@ python tools\make_icon.py
 # 重新生成 README 截图（离屏渲染，不抢焦点、不进任务栏）
 dotnet build tools\UiShot\UiShot.csproj
 tools\UiShot\bin\Debug\net472\UiShot.exe
+
+# 交互演示（浅色 + 演示数据，窗口停在屏幕上，退出时关闭窗口即可）
+# 用于验证"静态截图看不出来"的交互，如 DataGrid 列宽拖动、报文流导出
+tools\UiShot\bin\Debug\net472\UiShot.exe --live          # 停在数据查询页
+tools\UiShot\bin\Debug\net472\UiShot.exe --live-diag     # 停在调试助手页
 ```
 
 ## 待办与已知限制（诚实记录）

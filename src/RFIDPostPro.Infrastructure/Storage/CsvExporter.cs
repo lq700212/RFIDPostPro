@@ -88,7 +88,16 @@ namespace RFIDPostPro.Infrastructure.Storage
             }
         }
 
-        /// <summary>结果文本（REC / ERR / 待确认 / 失败）。</summary>
+        /// <summary>
+        /// 结果文本（REC / ERR / 待确认 / 重发中 / 未上报 / 失败）。
+        ///
+        /// <para>
+        /// 【口径必须与界面一致】数据查询页的 <c>RecordRowViewModel.ResultText</c> 与此处
+        /// 是同一套业务含义：早期界面用「…」表示"等 MES 回包"，现场当成截断 bug；
+        /// 现在两边都写明确中文，且重发中/未上报不再折叠成"待确认"，
+        /// 否则导出的 CSV 和界面对不上，排查时又要互相解释。
+        /// </para>
+        /// </summary>
         private static string ResultText(ReadRecord r)
         {
             switch (r.MesResult)
@@ -96,7 +105,9 @@ namespace RFIDPostPro.Infrastructure.Storage
                 case MesResult.Rec: return "REC";
                 case MesResult.Err: return "ERR";
                 default:
-                    return r.Status == ReadStatus.Failed ? "失败" : "待确认";
+                    if (r.Status == ReadStatus.Failed) return "失败";
+                    if (r.Status == ReadStatus.Skipped) return "未上报";
+                    return r.ResendCount > 0 ? "重发中" : "待确认";
             }
         }
 
