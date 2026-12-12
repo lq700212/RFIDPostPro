@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，`d56fb50`；库 WinForms 线 **V1.10.2** / WPF 线 **V2.7.3**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，`ffbcc9b`；库 WinForms 线 **V1.11.2** / WPF 线 **V2.7.4**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -230,6 +230,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 报文流只能截图，研发要原始字节时无法复现 | 抓包缓冲只在内存/界面，没有落盘出口 | 「导出报文」导 `_all` 全量缓冲（不是筛选视图），UTF-8 带 BOM，文件头带统计与筛选；新增导出类功能一律复用 `DialogService.ShowSaveFile`，不要在 VM 里 new 系统对话框 |
 | 自动化点击下拉箭头后 Popup 闪一下就关，人工点却正常（登录框历史账号下拉即此现象） | UIA `InvokePattern` 不移动真实焦点，且会触发按钮的 Click 同时产生一次"外部点击"判定，`StaysOpen="False"` 的 Popup 打开后立刻被自己收掉；另外 ToggleButton 与 `Popup.IsOpen` 双向绑定时多一层状态，行为更难预测 | Popup 开关一律 code-behind 直接控 `IsOpen`（与主窗账号/设置菜单同一做法），按钮用普通 `Button` 不绑状态；**验证 Popup 类交互必须用真实鼠标事件**（agent-desktop 的 UIA click 或 `mouse_event` 真点），UIA 点开只能证明"Popup 能打开"，不能证明"能停留" |
 | 登录每次要手敲账号，输错还容易锁 | 登录框只有输入框，没有历史 | 新增 `LoginHistoryStore`（`data/login-history.json`，只存账号名与上次账号，不存密码）；登录框默认回填上次账号 + 右侧 ▾ 下拉可选历史；**只有登录成功才写历史**，输错的账号不污染列表；独立文件存放，不塞进 `appsettings.json`（配置整份重写会冲掉历史） |
+| 升级通讯库后顶栏图标突然变大/变小 | 库 V1.11.2 把 `KxIconButton.IconSize` 默认值从 14 调到 20，未显式设 `IconSize` 的实例（以及继承它的刷新/配对按钮）全部跟随；主题开关按钮用的是库内独立常量，不跟随 | 已目检定稿的按钮显式锁 `IconSize`（顶栏账号=16）；升级 submodule 后必须真机截顶栏与升级前做像素对比，不要只看代码里"没改" |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -260,8 +261,10 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `<ui:KxRefreshButton>` | 刷新当前页（图标转一圈，不扫光弧） | `Command` + 配色五件套 |
 | `<ui:KxPairPhoneButton>` | 手机扫码配对（图标摇摆） | `Command` + 配色五件套 |
 
-- 尺寸（26×26）、图标路径、动效时序、`ToolTip`、无障碍名全部在控件构造函数里，
+- 控件自带的尺寸（26×26）、图标路径、动效时序、`ToolTip`、无障碍名全部在控件构造函数里，
   宿主只声明业务绑定。想改图标/动效才去库里改，不要在 XAML 里覆盖。
+  **唯一例外是 `IconSize`**：顶栏账号按钮显式锁 `IconSize="16"`（与主题 14 / 齿轮 15 目检对齐），
+  库 V1.11.2 默认值已调到 20，删掉这个显式值图标就会变大。
 - **配色五件套**：`Foreground` / `HoverForeground` / `GlowBrush` / `RingBrush` / `RippleBrush`。
   库默认走 `Brush.Shell.*` 键板；本项目用自己的方案 E 键板（未合并库键板），所以每个按钮都要显式覆盖，
   否则 `DynamicResource` 找不到键会退成默认黑色。
@@ -289,7 +292,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.26**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.27**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
