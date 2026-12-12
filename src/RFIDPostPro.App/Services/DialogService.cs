@@ -226,14 +226,20 @@ namespace RFIDPostPro.App.Services
         /// 登录成功还要把"登录的是谁"带回 MainViewModel（顶栏要显示账号名与角色），
         /// 所以结果通过 out 参数带出；取消/关闭时 user 为 null。
         /// </para>
+        /// <para>
+        /// <paramref name="history"/> 由主程序装配（data/login-history.json），
+        /// 登录框用它回填上次账号、展示历史账号下拉；传 null 时退化为纯手输，
+        /// 不阻塞登录（工具/测试场景不必造历史文件）。
+        /// </para>
         /// </summary>
         public static bool? ShowLogin(Infrastructure.Security.UserAccountStore store,
+                                      Infrastructure.Security.LoginHistoryStore history,
                                       out Domain.Entities.UserAccount user)
         {
             user = null;
             if (store == null) return false;
 
-            LoginViewModel vm = new LoginViewModel(store);
+            LoginViewModel vm = new LoginViewModel(store, history);
             LoginDialog dialog = new LoginDialog();
             dialog.DataContext = vm;
 

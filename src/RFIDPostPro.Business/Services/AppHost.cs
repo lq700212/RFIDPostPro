@@ -68,6 +68,7 @@ namespace RFIDPostPro.Business
         private ResendScheduler _resend;
         private FeedbackService _feedback;
         private UserAccountStore _accounts;
+        private LoginHistoryStore _loginHistory;
         private Timer _sweepTimer;
 
         private readonly List<IReaderClient> _readerClients = new List<IReaderClient>();
@@ -116,6 +117,15 @@ namespace RFIDPostPro.Business
         /// </para>
         /// </summary>
         public UserAccountStore Accounts { get { return _accounts; } }
+
+        /// <summary>
+        /// 登录历史仓储（记住登录过的账号与上次登录账号）。
+        /// <para>
+        /// 与账号仓储同理：属于运行数据，启动时装配一次；热更配置不重建，
+        /// 界面层只拿只读引用，不自己 new。
+        /// </para>
+        /// </summary>
+        public LoginHistoryStore LoginHistory { get { return _loginHistory; } }
 
         /// <summary>是否已启动采集。</summary>
         public bool IsRunning { get { return _running; } }
@@ -241,6 +251,15 @@ namespace RFIDPostPro.Business
                 _accounts.EnsureSeeded();
                 _logger.Info("账号仓储已就绪：" + usersPath
                     + "（账号 " + _accounts.LoadAll().Count + " 个）");
+
+                // 登录历史：data\login-history.json（只记账号名，不记密码；缺失时按空历史）
+                string loginHistoryPath = System.IO.Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory, "data", "login-history.json");
+                _loginHistory = new LoginHistoryStore(loginHistoryPath);
+                _logger.Info("登录历史已就绪：" + loginHistoryPath
+                    + "（已记住 " + _loginHistory.UserNames.Count + " 个账号"
+                    + (_loginHistory.LastUserName.Length > 0
+                        ? "，上次登录 " + _loginHistory.LastUserName : "") + "）");
 
                 // 配置里写错的地方（命令模板非法、正则无效等）在启动时一次性报出来
                 string configError = _settings.Validate();

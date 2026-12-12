@@ -52,7 +52,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.24";
+        private string _footVersionText = "v0.0.25";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -347,7 +347,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             UserAccount user;
-            bool? ok = DialogService.ShowLogin(_host.Accounts, out user);
+            bool? ok = DialogService.ShowLogin(_host.Accounts, _host.LoginHistory, out user);
             if (ok != true || user == null) return;
 
             string previous = AccountNameText;
@@ -433,7 +433,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.24";
+                    return "v0.0.25";
                 }
             }
         }
@@ -628,7 +628,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.24";
+                FootVersionText = "v0.0.25";
             }
         }
 

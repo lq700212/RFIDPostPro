@@ -16,6 +16,38 @@
         FontFamily="{DynamicResource Fn.UiFont}"
         FontSize="{DynamicResource Fn.FontSize}">
 
+  <ui:ChromeDialogWindow.Resources>
+    <!--
+      账号框右侧的历史账号展开钮（▾）。
+      透明底 + hover 才出面，视觉上像输入框的一部分；模板由自己画，
+      避免系统按钮在深色主题下冒出白底。
+    -->
+    <Style x:Key="LoginHistoryToggle" TargetType="Button">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Root" Background="Transparent" CornerRadius="7">
+              <TextBlock x:Name="Glyph" Text="▾" FontSize="11"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedBrush}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource RowHoverBrush}" />
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </ui:ChromeDialogWindow.Resources>
+
   <Grid Background="{DynamicResource PanelBrush}">
     <Grid.RowDefinitions>
       <RowDefinition Height="*" />
@@ -24,13 +56,86 @@
 
     <StackPanel Grid.Row="0" Margin="24,22,24,16">
 
-      <!-- 账号 -->
+      <!-- 账号：可手输，也可点右侧 ▾ 选登录过的账号 -->
       <TextBlock Text="账号" FontSize="13" FontWeight="SemiBold"
                  Foreground="{DynamicResource FgBrush}" Margin="0,0,0,6" />
-      <TextBox x:Name="UserNameBox" Style="{StaticResource AppTextBox}"
-               Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
-               AutomationProperties.Name="账号"
-               ToolTip="出厂账号：admin（管理员）、dev（最高权限）" />
+      <Grid>
+        <!-- 右侧留 38px 给展开钮，文字不会钻到箭头底下 -->
+        <TextBox x:Name="UserNameBox" Style="{StaticResource AppTextBox}"
+                 Padding="13,0,38,0"
+                 Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="账号"
+                 ToolTip="出厂账号：admin（管理员）、dev（最高权限）"
+                 PreviewKeyDown="OnUserNameKeyDown" />
+
+        <Button x:Name="HistoryButton" Style="{StaticResource LoginHistoryToggle}"
+                HorizontalAlignment="Right" VerticalAlignment="Center"
+                Margin="0,0,7,0"
+                Click="OnHistoryClick"
+                ToolTip="选择登录过的账号"
+                AutomationProperties.Name="选择登录过的账号" />
+
+        <!--
+          历史账号下拉：StaysOpen=False 点外部自动收起；
+          点某一项后由 code-behind 回填账号并把焦点交给密码框。
+        -->
+        <Popup x:Name="HistoryPopup"
+               PlacementTarget="{Binding ElementName=UserNameBox}" Placement="Bottom"
+               VerticalOffset="4"
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+          <Border Padding="6"
+                  Background="{DynamicResource PanelBrush}"
+                  BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                  CornerRadius="13"
+                  MinWidth="{Binding ActualWidth, ElementName=UserNameBox}"
+                  Effect="{DynamicResource Fx.DialogShadow}">
+            <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <ItemsControl ItemsSource="{Binding KnownUserNames}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Style="{StaticResource SetMenuItem}" Padding="10,7"
+                              AutomationProperties.Name="{Binding}"
+                              Click="OnHistoryUserClick">
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="&#xE81C;"
+                                     FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding}" FontSize="13.5"
+                                     Margin="9,0,0,0" TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource FgBrush}"
+                                     VerticalAlignment="Center" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- 首次使用（还没有历史）时的说明，避免点开是空白 -->
+                <TextBlock Text="登录成功后会自动记住账号，下次可直接选择。"
+                           FontSize="12.5" TextWrapping="Wrap" MaxWidth="280"
+                           Margin="10,8" Foreground="{DynamicResource MutedBrush}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasKnownUsers}" Value="False">
+                          <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Popup>
+      </Grid>
 
       <!-- 密码 -->
       <TextBlock Text="密码" FontSize="13" FontWeight="SemiBold"
