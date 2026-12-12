@@ -70,12 +70,27 @@ namespace RFIDPostPro.Business
         /// <summary>每台设备的连续失败次数（决定退避档位）。</summary>
         private readonly Dictionary<string, int> _failCount = new Dictionary<string, int>();
 
-        /// <summary>
-        /// 每台设备本次连接的建立时刻（Environment.TickCount）。
+        /// <summary>每台设备本次连接的建立时刻（Environment.TickCount）。</summary>
+        /// <remarks>
         /// 断开时用它算"活了多久"：连上 200ms 就断和连上 30 秒被心跳判死，
         /// 是完全不同的两类故障，日志里必须能区分。
-        /// </summary>
+        /// </remarks>
         private readonly Dictionary<string, long> _connectedAt = new Dictionary<string, long>();
+
+        /// <summary>
+        /// 正在后台连接中的设备 Id。
+        /// <para>
+        /// 【为什么必须有】连接超时 3 秒比心跳周期 2 秒长。没有这个占位集合时，
+        /// 心跳会在同一个连接尝试还没结束时再派一个，同一台设备出现多条并发连接：
+        /// 退避时间被后完成的尝试反复覆盖（第 5 次失败比正常早来 25 秒），
+        /// 未接线的设备每 2 秒多占一个 socket；真设备还可能因"多客户端互踢"而断线。
+        /// 派发前 Add、连接结束（成功/失败/异常）Remove，保证同一设备同时只有一个尝试。
+        /// </para>
+        /// </summary>
+        private readonly HashSet<string> _connecting = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>MES 是否正在后台连接中（同上，防止慢连接时心跳重复派发）。</summary>
+        private bool _mesConnecting;
 
         private long _mesNextAttempt;
         private int _mesFailCount;
@@ -192,9 +207,13 @@ namespace RFIDPostPro.Business
                 lock (_lock)
                 {
                     if (!_nextAttempt.TryGetValue(id, out due)) due = 0;
-                }
+                    // 已有连接任务在跑（3 秒超时期间会跨过至少一个 2 秒心跳）：
+                    // 不能再派一个，否则并发重连、退避失效。
+                    if (_connecting.Contains(id)) continue;
+                    if (unchecked(now - due) < 0) continue;   // 还没到重试时刻
 
-                if (unchecked(now - due) < 0) continue;   // 还没到重试时刻
+                    _connecting.Add(id);                      // 先占位再派发
+                }
 
                 // 关键：连接动作丢到后台任务，心跳周期绝不被阻塞（防活锁）
                 IReaderClient target = r;
@@ -205,10 +224,14 @@ namespace RFIDPostPro.Business
             IMesClient mes = _mes;
             if (mes != null && mes.NeedsReconnect && !mes.IsConnected)
             {
-                long due;
-                lock (_lock) { due = _mesNextAttempt; }
+                bool dispatch;
+                lock (_lock)
+                {
+                    dispatch = !_mesConnecting && unchecked(now - _mesNextAttempt) >= 0;
+                    if (dispatch) _mesConnecting = true;
+                }
 
-                if (unchecked(now - due) >= 0)
+                if (dispatch)
                 {
                     IMesClient target = mes;
                     System.Threading.Tasks.Task.Run(() => TryConnectMes(target));
@@ -218,9 +241,14 @@ namespace RFIDPostPro.Business
 
         private void TryConnectReader(IReaderClient reader)
         {
-            if (_disposed) return;
-
             string id = reader.Config.Id;
+
+            if (_disposed)
+            {
+                lock (_lock) { _connecting.Remove(id); }
+                return;
+            }
+
             bool ok = false;
             string error = null;
 
@@ -236,6 +264,7 @@ namespace RFIDPostPro.Business
 
             lock (_lock)
             {
+                _connecting.Remove(id);       // 本次尝试结束，允许下一轮心跳派发
                 if (_disposed) return;
 
                 if (ok)
@@ -245,7 +274,7 @@ namespace RFIDPostPro.Business
                     _failCount[id] = 0;
                     _nextAttempt[id] = 0;
                     // 只在"之前失败过"时提示恢复（边沿，不刷屏）
-                    if (prev > 0) RaiseNotice("设备[" + reader.Config.Name + "] 重连成功！");
+                    if (prev > 0) RaiseNotice("设备[" + reader.Config.Name + "]（" + reader.Config.AddressText + "）重连成功！");
                 }
                 else
                 {
@@ -257,10 +286,11 @@ namespace RFIDPostPro.Business
                     int backoff = ComputeBackoff(fails, BackoffMaxMs);
                     _nextAttempt[id] = unchecked(Environment.TickCount + backoff);
 
-                    // 首次失败与每 5 次失败各记一条（防刷屏，但保证工程师能看到）
+                    // 首次失败与每 5 次失败各记一条（防刷屏，但保证工程师能看到）。
+                    // 带地址：现场"设备三"到底是哪台、是不是 IP 配错/没接线，看这一行就能判断。
                     if (fails == 1 || fails % 5 == 0)
                     {
-                        RaiseNotice("设备[" + reader.Config.Name + "] 重连失败（第 " + fails + " 次，"
+                        RaiseNotice("设备[" + reader.Config.Name + "]（" + reader.Config.AddressText + "）重连失败（第 " + fails + " 次，"
                             + (backoff / 1000) + " 秒后重试）：" + (error ?? "未知原因"));
                     }
                 }
@@ -269,7 +299,11 @@ namespace RFIDPostPro.Business
 
         private void TryConnectMes(IMesClient mes)
         {
-            if (_disposed) return;
+            if (_disposed)
+            {
+                lock (_lock) { _mesConnecting = false; }
+                return;
+            }
 
             bool ok = false;
             string error = null;
@@ -286,6 +320,7 @@ namespace RFIDPostPro.Business
 
             lock (_lock)
             {
+                _mesConnecting = false;       // 本次尝试结束，允许下一轮心跳派发
                 if (_disposed) return;
 
                 if (ok)

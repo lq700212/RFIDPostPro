@@ -320,6 +320,10 @@ namespace RFIDPostPro.Business
             }
 
             // ② 盘存（一问多答：标签帧多条 + 结束帧一条）
+            // 发送侧也要进报文流：只记"设天线"会让导出抓包看起来没发盘存命令，
+            // 现场排查时误以为程序漏发了（v0.0.26 修）。
+            RaiseAttempt(true, _inventoryFrame, "盘存（天线 " + antenna + "）", false);
+
             List<ReaderFrame> frames = _client.TransactMulti(_inventoryFrame, (byte)_inventoryCommand,
                 _inventoryTimeoutMs, IsEndFrame);
 
@@ -376,6 +380,8 @@ namespace RFIDPostPro.Business
         /// <summary>快速轮询：一条命令让读写器轮转全部启用的天线。</summary>
         private void FastInventory()
         {
+            RaiseAttempt(true, _fastInventoryFrame, "快速盘存", false);
+
             List<ReaderFrame> frames = _client.TransactMulti(_fastInventoryFrame, (byte)_fastInventoryCommand,
                 _inventoryTimeoutMs, IsEndFrame);
 

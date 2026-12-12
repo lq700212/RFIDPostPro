@@ -314,7 +314,9 @@ namespace RFIDPostPro.Business
 
             // —— MES 客户端（传输方式决定实现：TCP 客户端/服务端、串口、HTTP、不上报） ——
             _mesClient = MesClientFactory.Create(_settings.Mes);
-            _mesClient.ConnectionChanged += (s, connected) => RaiseMesState(connected);
+            // 连接状态只走 ConnectionMonitor 一条路（SetMesClient 已订阅 ConnectionChanged）。
+            // 这里不要再直接订阅：两处都转 RaiseMesState 会让每次状态变化执行两遍，
+            // 日志里同一毫秒出现两行"MES 服务器 已连接"（v0.0.25 现场日志实测）。
             _mesClient.ReplyReceived += OnMesReply;
 
             // —— 读写器客户端 + 轮询器 ——
