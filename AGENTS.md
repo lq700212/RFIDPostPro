@@ -334,6 +334,20 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 - **代码注释**：关键方法写清"做什么 + 为什么 + 怎么改"，中文 UTF-8，写完自查编码。
 - **`Docs/00_项目总纲.md`**：业务口径变了要同步更新（帧结构、字段、策略）。
 
+## 文档（xlsx）生成坑位
+
+> 改 `Docs/天线逐口确认表.xlsx` 这类交给客户的表格，**能用 Excel COM 就不要用 openpyxl 重建**。下面每条都是实测踩过的。
+
+| 症状 | 根因 | 正确做法 |
+| --- | --- | --- |
+| Excel 能开，WPS 报"文件已损坏" | 原文件由 WPS 创建，`docProps/custom.xml` 带私有 `ICV` 校验值；openpyxl 改了内容却原样保留旧 ICV | 删 `docProps/custom.xml`，**同时**删 `[Content_Types].xml` 里的 Override 与 `_rels/.rels` 里的 Relationship；只删文件不删引用反而更坏 |
+| 长说明被截断，断在 `《天线逐口确认表》` 这类书名号处 | openpyxl 往返（load→save）写 sharedStrings 时截断 | 长文本一律用 Excel COM 写：`Range.Value = text` + `WrapText=True` + 显式 `RowHeight`，写完用 COM 读回比对 `len` |
+| 重建 sheet 后原文件批注全丢 | openpyxl 删除 sheet 不会搬 `comments*.xml` / `vmlDrawing*.vml` | 逐个 `cell.comment = Comment(...)` 补回，或干脆整表走 Excel COM，不要 remove+create |
+| 双击 .xlsx 报"损坏"，但 Excel 实测能打开 | `.xlsx` 关联被别的程序抢了（本机实测指向 `D:\Program Files\ZCode\ZCode.exe`） | `assoc .xlsx` 查关联，必要时改回 `Excel.Sheet.12`；别急着判定文件损坏 |
+| 保存后行高 / 列宽与设定值差 0.05 | pt→px→pt 往返取整 | 正常，不用修 |
+
+**改完必跑的校验链**：`zipfile.testzip()` 无错 → openpyxl 读回关键单元格并核对长度 → Excel COM 打开读 `.Value` 比对 → 导出 PDF 渲染 PNG 目检 → 确认未改动的 sheet 一字未变。
+
 ## 解决方案文件（不要删）
 
 根目录 `RFIDPostPro.sln` 是**唯一入口**，`dotnet build` / VS 都从这里进。
