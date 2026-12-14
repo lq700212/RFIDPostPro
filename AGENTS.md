@@ -179,6 +179,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 断线横幅压住 KPI 卡片上沿 | 横幅和 KPI 都在 `Grid.Row=0` 且用了负 Margin | 横幅占独立一行，KPI 顺移 |
 | 库的子类控件设了 `Foreground` 不生效、图标发黑 | 子类没重设 `DefaultStyleKeyProperty`，继承了父类的样式键，`Generic.xaml` 里给子类写的默认样式永远不应用 | 每个下沉子类静态构造里都要 `DefaultStyleKeyProperty.OverrideMetadata(typeof(子类), new FrameworkPropertyMetadata(typeof(子类)))` |
 | 点主题按钮"闪一下又变回去" | 宿主给按钮同时绑了 `Click`/`Command` 切主题，与控件内部在动画中途翻转 `IsDarkTheme` 互相覆盖 | `KxThemeSwitchButton` 只做 `IsDarkTheme="{Binding IsDarkTheme, Mode=TwoWay}"`，不要再绑任何切主题的命令 |
+| 齿轮图标与主题按钮的"太阳"分不清（深色主题下尤其） | 线性齿轮（描边）无论"外圈 + 短齿"还是"盘面连体齿"，小尺寸下都只剩圆环轮廓，与太阳同构；手工矢量在 15~20px 也做不出字体字形的齿形细节 | 设置按钮用**字体齿轮字形**（WPF `Content` 放 `TextBlock`、WinForms `KxIconButton.GlyphText`）：`Segoe MDL2 Assets` 的 **U+E713**（Windows 系统设置同款：粗环 + 8 枚宽方齿 + 中心点）、16px、壳 32px。早期试过 U+2699（⚙，Segoe UI Symbol）——齿细环薄，32px 下仍像太阳，已废弃；**不要再用几何复刻字形**。改字形后必须与 `KxThemeSwitchButton` 并排截图对照。点击转圈从当前角续转、落点 = 齿位 + 360°（结束按鼠标悬停态归位）；另注意 8 齿的 45° 是**对称等价角**（悬停预转终态与 0° 视觉一致，有意为之不歪），不能靠静态截图验证悬停动效 |
 | 流水/列表最后一行多一条横线，底部显得厚重 | 每行都画了下边框，设计稿 `.fl:last-child` 是 `border-bottom: none` | 行 `BorderThickness` 必须写进 Style 的 Setter（本地值优先级高于 Style），再用 `DataTrigger` 绑 `IsLast` 覆盖为 `0` |
 | 设计稿某页内容一多，页脚整条消失 | `.app-main` 是纵向 flex 的子项，默认 `min-height:auto` 会被内容撑高，超出 `.app` 的 `overflow:hidden` | `.app-main` 必须写 `min-height:0`（设计稿 `ui_design_mockups_v2.html`） |
 | 设计稿导航图标/文字丢失、页面渲染出 `"devic` 之类残字 | 用整段正则替换 HTML 结构时把 `<a>` 标签与文本顺序改坏 | 改设计稿的块级结构用「定位起始索引 → 整块替换」，替换后必须刷新目检，不要用跨标签的正则 |
@@ -261,17 +262,18 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 > 收尾用 `--strict`（高置信命中退出码 1）；豁免理由写在仓库根 `.kx-ui-audit.json`。
 > `--list-controls` 可现查库内全部控件类与资源键（自动读源码，不依赖文档抄写）。
 
-升级 submodule 后，以下三个顶栏语义按钮**不要自己手写**，直接用库的子类：
+升级 submodule 后，以下四个顶栏语义按钮**不要自己手写**，直接用库的子类：
 
 | 控件 | 用途 | 宿主需要给的东西 |
 | --- | --- | --- |
 | `<ui:KxThemeSwitchButton>` | 深/浅主题开关（月亮↔太阳形变，0.44s） | `IsDarkTheme` 双向绑定 + 配色五件套 |
 | `<ui:KxRefreshButton>` | 刷新当前页（图标转一圈，不扫光弧） | `Command` + 配色五件套 |
 | `<ui:KxPairPhoneButton>` | 手机扫码配对（图标摇摆） | `Command` + 配色五件套 |
+| `<ui:KxSettingsButton>` | 设置菜单（字体齿轮字形 MDL2 E713：点击 Spin 从当前角转一圈 + 悬停预转一个齿距 45°） | `Click` + 配色五件套 |
 
 - 控件自带的尺寸（26×26）、图标路径、动效时序、`ToolTip`、无障碍名全部在控件构造函数里，
   宿主只声明业务绑定。想改图标/动效才去库里改，不要在 XAML 里覆盖。
-  **唯一例外是 `IconSize`**：顶栏账号按钮显式锁 `IconSize="16"`（与主题 14 / 齿轮 15 目检对齐），
+  **唯一例外是 `IconSize`**：顶栏账号按钮显式锁 `IconSize="16"`（与主题按钮的 14 目检对齐），
   库 V1.11.2 默认值已调到 20，删掉这个显式值图标就会变大。
 - **配色五件套**：`Foreground` / `HoverForeground` / `GlowBrush` / `RingBrush` / `RippleBrush`。
   库默认走 `Brush.Shell.*` 键板；本项目用自己的方案 E 键板（未合并库键板），所以每个按钮都要显式覆盖，
@@ -289,11 +291,12 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `KxShellDefaults.ShadowMargin` | 保持库默认 14（投影留白，`Fx.WinShadow` 落在留白里才完整），**不要改成 0** |
 | `ChromeBorderlessWindow` | 主窗口（无边框 + 最大化工作区修正 + 库自带根框圆角 Clip） |
 | `KxThemeSwitchButton` | 顶栏深/浅主题开关 |
+| `KxSettingsButton` | 顶栏设置按钮（V0.0.30 起，V0.0.31 改字体齿轮字形）：32px 圆壳 + 字体齿轮字形（`Segoe MDL2 Assets` U+E713、16px）+ 点击 Spin（从当前角续转一圈）+ 悬停预转一齿距（45°）。宿主给配色五件套 + `Click`；菜单展开高亮用 `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger 只改 `Foreground`。字形与动效由库 V2.10.1 定稿，不要在宿主覆盖图标 |
 | `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
 | `CapsuleRadiusConverter` | `StatusChip` 样式、`AppSwitch` 轨道等无法换标签的模板内部 |
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
-| `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
+| `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` / `KxSettingsButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
 | `KxDateTimePicker` | 数据查询页两个日期筛选（V0.0.28 起，V0.0.29 表盘重做为真实双针时钟）。点整框弹「日历 + 时钟表盘」下拉卡片，日期与时分即时写回；表盘只有一组 1~12 + 长短双针，上午/下午靠转圈或点大字旁标签表达。**底部只有「今天 / 现在」两键，没有「完成」键**（选择即生效，收起靠点外部/Esc），两键是自绘圆角按钮（`BottomButtonCornerRadius` = 8）。**输入框自带默认尺寸 190×40，宿主不要再写 `Width`**（写了会覆盖默认值）；配色全走库内依赖属性（`AccentBrush` / `ForeBrush` / `MutedBrush` / `InputBackgroundBrush` / `InputBorderBrush` / `PanelBrush` / `CardBorderBrush` / `ButtonSecondaryBackgroundBrush` / `DialFaceBrush` / `DialFaceEdgeBrush` / `DialTrackBrush`），宿主用 `DynamicResource` 逐项传入 |
 | `KxNavButton` | 未用：顶栏是文字 tab + 底边指示条，不是胶囊导航 |
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
@@ -301,7 +304,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.29**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.31**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：

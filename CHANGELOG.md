@@ -6,6 +6,87 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.31] — 2026-12-14 设置齿轮定稿为 Windows 设置同款字形（MDL2 E713）+ 动效连续化
+
+> 背景：0.0.30 把库齿轮改成了"闭式轮廓"描边风格，但圆壳里图标小、描边轮廓仍与主题
+> 按钮的太阳/月亮同属线框族，深色主题下不好认。用户先指出"换成库控件之前那版字体 ⚙
+> 的样式比较好看"；换成 U+2699 后又给了一张 **Windows 系统设置齿轮**的样式图，
+> 要求"用这个样式"——齿粗、齿宽、环厚、带中心点。
+> 落实方式仍是改库（不在宿主覆盖图标）：设置按钮字形定稿为 **Segoe MDL2 Assets 的
+> U+E713**，32px 壳 + 16px 字；库给图标族补一条字体字形绘制通道，字形/字体/字号收进
+> `KxIconButtonCore` 两栈单源。
+
+### 变更（Kaleidoscope 库 V1.14.1，WPF 2.10.1 / WinForms 1.13.1）
+
+- **设置按钮改字体字形**（双栈 `KxSettingsButton`）：图标 = `Segoe MDL2 Assets` 的
+  U+E713（Windows 系统设置同款：粗环 + 8 枚宽方齿 + 中心点），字号 16，壳 32px（原 34）。
+  WPF 走 `Content`（`TextBlock`，在模板 `PART_Glyph` 层内，点击/悬停旋转天然生效），
+  WinForms 走新增的 `KxIconButton.GlyphText` 绘制通道；字体显式指定——E713 在私有区，
+  不能靠回退（回退不到就是方框）。
+- **字形常量两栈单源**（`KxIconButtonCore`）：`SettingsGlyphChar` /
+  `SettingsGlyphFontFamily` / `SettingsGlyphFontSize` 三个常量，两栈都从这里取，
+  避免各写一份慢慢走形。
+- **字体字形绘制通道**（WinForms `KxIconButton`）：新增 `GlyphText` /
+  `GlyphFontFamily` / `GlyphFontSize` 三个属性；字形用 `GraphicsPath.AddString`
+  转轮廓再 `FillPath`（`DrawString` 在非恒等旋转变换下不绘制），与矢量路径共用
+  同一个 `_iconAngle` 旋转与 `_iconOffsetY` 位移通道。
+- **动效连续性**（双栈）：点击 Spin 改为"从当前实时角起转、终点 = 齿位 + 360°"，
+  结束时按鼠标悬停态落到 45°/0°；点击转圈期间悬停预转不插队。
+  这样悬停停在 45° 时点击不会先跳回 0°，点完也不会再跳一下。
+- **悬停预转**（双栈）：`KxIconButton` 新增 `HoverSpinDegrees`（默认 0，既有实例
+  零变化）。`KxSettingsButton` 设为 45°（8 齿字形 45° 对称，转一格视觉等价），
+  时长 `KxIconButtonCore.HoverSpinDurationMs=220`。
+- **已撤除的中间方案**：先按字形比例矢量复刻"实心齿轮"（`SolidGear*` /
+  `BuildSolidGearPath` / WPF `IconFilled` / WinForms `GlyphFilled` / `GearSolid`），
+  后试 U+2699（Segoe UI Symbol，齿细环薄、32px 下仍像太阳）——两版都被用户否决；
+  相关代码与 `Generic.xaml` 双 Path 分支已全部删除，`KxIconGeometry` 恢复为只有描边齿轮。
+
+### 验证
+
+- 库双栈四目标构建 0 error；宿主构建 0 error；
+- 真机截图目检（浅色）：静态态为 E713 齿轮（与主题按钮的月亮形态明显区分），
+  悬停点亮并预转，点击中途处于旋转中、结束回到齿位，设置菜单正常弹出；
+  页脚版本仍显示 v0.0.31；
+- WinForms 侧属性回读断言（U+E713 / `Segoe MDL2 Assets` / 16px / 32×32）与离屏截图目检。
+
+## [0.0.30] — 2026-12-14 顶栏设置按钮换成库预设 KxSettingsButton（齿轮重制 + 悬停预转）
+
+> 背景：顶栏设置按钮一直是文字"⚙"字号凑出来的（旧 `AppIconButton` 样式），
+> 与旁边三个库语义按钮（主题/刷新/配对）不是一套，点击也只有一个涟漪。
+> 库 V1.14.0 沉淀了 `KxSettingsButton`（34px 圆壳 + 矢量齿轮 + 点击 Spin）。
+> 换上后用户反馈两点：① 库里的齿轮是"外圈 + 8 枚放射短齿"，深色主题下
+> 与主题按钮的太阳形态几乎同构，认不出哪个是设置；② 旧文字齿轮虽粗糙但
+> "会转"，新钮只有点击才转。结论：直接改库——齿轮恢复经典闭式轮廓
+> （齿从盘面连体长出），并给设置按钮加"悬停预转一个齿距"动效。
+
+### 变更
+
+- **顶栏设置按钮换库预设**（`MainWindow.xaml`）：`Button Content="⚙"` →
+  `ui:KxSettingsButton`（库 WPF 线 V2.10.x）。保留 `x:Name="SettingsButton"`
+  （设置 Popup 的 `PlacementTarget` 依赖）与 `Click="OnSettingsClick"`；
+  配色走宿主方案 E 键板五件套（`Foreground` / `HoverForeground` / `GlowBrush` /
+  `RingBrush` / `RippleBrush`）；菜单展开高亮沿用旧口径，用
+  `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger
+  只覆盖 `Foreground`。
+- **库齿轮图标重制**（Kaleidoscope V1.14.1，双栈）：`Shared/KxIconGeometry.cs`
+  的齿轮参数从"外圈 + 放射短齿"改为经典闭式轮廓——齿根弧（盘面外沿）→
+  齿侧线升 → 齿顶弧 → 齿侧线落，绕一圈首尾自然闭合，中心轴孔保留；
+  8 齿 × 45° 整圈闭合误差 < 1e-14，一枚齿正对正上方（相位 −90°）。
+  WinForms `KxIconGlyph.Gear` 与 WPF `BuildGearPath()` 读同一份常量，形状同源。
+- **悬停预转动效**（Kaleidoscope V1.14.1，双栈）：`KxIconButton` 新增
+  `HoverSpinDegrees`（默认 0，既有实例零变化）。`KxSettingsButton` 构造里设为
+  `360°/齿数 = 45°`——鼠标进入齿轮"咔"转一个齿距（220ms），离开转回 0°；
+  点击 Spin 转一整圈保留，悬停中点击由后启动的动画自然覆盖。
+- **文档**：`AGENTS.md` 复用矩阵补 `KxSettingsButton`，坑位表补"齿轮与太阳
+  同构"与"8 齿 45° 是对称等价角"两条经验。
+
+### 验证
+
+- 库几何自检：每齿 = 齿根弧 25° + 齿顶弧 14° + 齿侧线 6° = 45°，8 齿整圈闭合；
+- 库 `Kaleidoscope.UI` 与 `Kaleidoscope.UI.WinForms` 双栈四目标构建 0 error；
+- 宿主构建 0 error；真机截图目检顶栏（浅色）：齿轮为盘面连体宽齿 + 中心轴孔，
+  与左侧月牙区分明显，悬停姿态正常，设置菜单点击链路完好。
+
 ## [0.0.29] — 2026-12-14 日期时间选择器表盘重做为真实双针时钟（上午/下午靠转圈）
 
 > 背景：0.0.28 引入的选择器表盘是"内外双环 24 数字 + 单针 + 圆泡数字"，

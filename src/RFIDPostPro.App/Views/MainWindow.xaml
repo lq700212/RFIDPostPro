@@ -330,22 +330,34 @@
                 RippleBrush="{DynamicResource PrimaryBrush}"
                 sh:WindowChrome.IsHitTestVisibleInChrome="True" />
 
-            <!-- 齿轮：打开设置菜单（设计稿 .setmenu / .setbtn.on） -->
-            <Button x:Name="SettingsButton" Content="⚙"
+            <!-- 齿轮：打开设置菜单（设计稿 .setmenu / .setbtn.on）
+                 库 V2.10.1 预设按钮 KxSettingsButton：32px 圆壳 + 字体齿轮字形
+                 （Segoe MDL2 Assets 的 U+E713——Windows 系统设置同款：粗环 + 宽方齿 +
+                 中心点，16px）、点击顺时针转一圈（Spin）、悬停预转一个齿距（45°，220ms），
+                 尺寸/字形/动效/无障碍名都由控件构造固定，
+                 宿主只声明配色五件套与 Click（与顶栏 KxThemeSwitchButton 同一口径）。
+                 菜单展开期间的高亮沿用旧口径：Foreground 落主色（DataTrigger 基于
+                 库隐式样式扩展，只加菜单开合分支，不覆盖库的默认配色）。 -->
+            <ui:KxSettingsButton x:Name="SettingsButton"
                     ToolTip="设置与工具"
                     Click="OnSettingsClick"
+                    Foreground="{DynamicResource MutedBrush}"
+                    HoverForeground="{DynamicResource PrimaryBrush}"
+                    GlowBrush="{DynamicResource PrimaryDimBrush}"
+                    RingBrush="{DynamicResource BorderBrush}"
+                    RippleBrush="{DynamicResource PrimaryBrush}"
                     sh:WindowChrome.IsHitTestVisibleInChrome="True">
-              <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource AppIconButton}">
+              <ui:KxSettingsButton.Style>
+                <Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"
+                       TargetType="ui:KxSettingsButton">
                   <Style.Triggers>
                     <DataTrigger Binding="{Binding IsOpen, ElementName=SettingsPopup}" Value="True">
-                      <Setter Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
                       <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
                     </DataTrigger>
                   </Style.Triggers>
                 </Style>
-              </Button.Style>
-            </Button>
+              </ui:KxSettingsButton.Style>
+            </ui:KxSettingsButton>
 
             <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
                    Placement="Bottom" HorizontalOffset="-343" VerticalOffset="6"
@@ -437,7 +449,10 @@
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
                       <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
-                        <TextBlock Text="⚙" Style="{StaticResource SetMenuIconText}" />
+                        <!-- 与顶栏设置按钮同一字形：MDL2 E713（微软雅黑没有私有区字形，
+                             必须显式指定字体，否则回退不到就画方框）。 -->
+                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                   Style="{StaticResource SetMenuIconText}" />
                       </Border>
                       <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="通用配置" FontSize="14.5" FontWeight="SemiBold"
