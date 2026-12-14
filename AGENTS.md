@@ -253,6 +253,13 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 复用通讯库的控件（V2.6.1 起）
 
+> **UI 开工第 0 步：先查索引（禁止凭印象自绘）**
+> `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --find "<中文需求>"`
+> —— 返回控件名 + 匹配分 + 卡片路径。命中就读
+> `ThirdParty\Kaleidoscope\Kaleidoscope.UI\agent-index\cards\<wpf|winforms>\<名字>.md`
+> 拿最小示例；返回「无命中」才是库里真的没有，才允许自绘，并在
+> `agent-index\overrides.json` 补一条（否则下次同样需求还得重新找）。
+>
 > **UI 开工前置**：先读 `ThirdParty/Kaleidoscope/Kaleidoscope.UI/WPF/AGENT_UI_GUIDE.md`
 > （30 秒决策树 + 最小代码 + 禁止清单）。本项目走**方案 E 自有键板**，只复用
 > **行为/结构类**控件与转换器，不合并库的 Kx/Fresh 样式族（原因见下方复用矩阵）。
@@ -341,10 +348,26 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 文档同步（每次任务完成必做）
 
+> **不要等用户提醒**：每次收尾按下面清单逐条过一遍，改到哪条就同步哪条；
+> 改完在回复里说明"已同步哪些说明文件"，漏了的当场补。
+
 - **`CHANGELOG.md`**：顶部更新当前版本小节（版本号按上节规则取 `0.0.x`）。
 - **约定沉淀**：新踩的坑写进本文件"已知 UI 坑位"表或对应小节。
 - **代码注释**：关键方法写清"做什么 + 为什么 + 怎么改"，中文 UTF-8，写完自查编码。
 - **`Docs/00_项目总纲.md`**：业务口径变了要同步更新（帧结构、字段、策略）。
+- **库控件语义索引（改 UI / 改库控件时必做）**：新增或改名了 `Kaleidoscope.UI` 的控件/样式键，
+  或改了可复用行为 → 补 `ThirdParty\Kaleidoscope\Kaleidoscope.UI\agent-index\overrides.json`
+  一条（别名 / 一句话 / 不要用于）→ 跑
+  `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --build` 和 `--check`
+  （必须 0 FAIL）。**新增控件不补别名 = 下次需求还是找不到它**。
+- **库侧说明文件**：动了库要在库仓库同步 `CHANGELOG.md`、`Kaleidoscope.UI/README.md`
+  （agent-index 小节）、`WPF/AGENT_UI_GUIDE.md`（入口）；宿主侧的复用矩阵/坑位表同步更新。
+- **控件画廊（外观/控件有变化时必做）**：库的 `docs/gallery/*.png` 是 `GALLERY.md` 的图源，
+  由 `Kaleidoscope.UI/tools/KxGallery`（WPF）与 `tools/KxGalleryWin`（WinForms）生成。
+  改了控件外观/新增控件 → 重跑两个工具覆盖图片，否则画廊页展示的是旧样子。
+- **`README.md` / 用例**：新增可见功能、目录结构、部署文件、命令时同步；纯内部重构可跳过，
+  但要在心里过一遍这个判断。
+- **提交前自检**：`git status` + `git diff` 确认范围与文档同步；用户不要求 commit 时只留工作区改动。
 
 ## 文档（xlsx）生成坑位
 
@@ -434,6 +457,11 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 # 用于验证"静态截图看不出来"的交互，如 DataGrid 列宽拖动、报文流导出
 tools\UiShot\bin\Debug\net472\UiShot.exe --live          # 停在数据查询页
 tools\UiShot\bin\Debug\net472\UiShot.exe --live-diag     # 停在调试助手页
+
+# 查库里有没有现成控件（中文需求 → 控件名 + 卡片路径；改库控件后重建索引并校验）
+python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --find "状态灯"
+python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --build
+python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 ```
 
 ## 待办与已知限制（诚实记录）

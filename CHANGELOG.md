@@ -6,6 +6,72 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.33] — 2026-12-14 控件画廊上线（库 README 图文并茂，控件样式有了二级展示页）
+
+> 背景：库已沉淀 62 个控件、9 个宿主在用，但**一张图都没有**——"胶囊状态标签"和"药丸状态标签"
+> 差在哪，只能靠读表格描述想象。README 里最该被看的东西（长什么样）恰好是唯一缺的东西。
+
+### 变更（Kaleidoscope 库，纯文档 + 工具链，二进制无变化）
+
+- **新增 `Kaleidoscope.UI/GALLERY.md`**：17 张实拍图按场景分组的画廊页（弹窗骨架 / 按钮族 /
+  状态与徽标 / 输入族 / 卡片与指标 / 表格 / 标签体系 / 页签 / 图标按钮 / 导航 / 环形图 /
+  日期时间 / 取像舞台 / 胶囊容器 + WinForms 三张），每张图配"件 / 一句话 / 何时用"三列表，
+  末尾单列「没上图的件及原因」。
+- **新增 `tools/KxGallery`（WPF）**：12 组离屏渲染（Measure/Arrange + `RenderTargetBitmap`，
+  不开窗不抢焦点）；弹窗组真 Show 一次（标题条在 Window 模板里），用 `VisualBrush` 先铺画布色，
+  避免分层透明窗的阴影留白在 GitHub 深色主题下变黑框。
+- **新增 `tools/KxGalleryWin`（WinForms）**：真窗体 + `PrintWindow`。**不用 `DrawToBitmap`**
+  ——它按 `Controls` 索引顺序画，`KxGroupCard` 跨在卡片边框上的标题胶囊会被卡片盖住（实测三次）；
+  窗体也不能移出屏幕（-20000 时 `PrintWindow` 返回纯黑）。
+- **`Kaleidoscope.UI/README.md` 重写为总入口**：定位 + 三个数字 + "我要做什么→去哪"导航 + 两张预览图 +
+  30 秒接入（WPF/WinForms）+ 画廊生成命令 + 改库后要做什么清单。
+- **`WPF/README.md` 重排**：场景索引提到第一节；原"一张表塞几百字"的内容清单拆成"短表 + 逐件细节"；
+  补 `KxDateTimePicker` / `KxCapsuleBorder` / `KxFrameSurface` 等后加件的条目。
+
+### 变更（宿主）
+
+- `AGENTS.md`「文档同步」新增"控件画廊（外观/控件有变化时必做）：重跑两个工具覆盖 `docs/gallery/`"，
+  防图与代码不一致。
+
+### 说明
+
+- 版本号推进到 **0.0.33**（子模块指针更新：指向库的 V1.14.3 / V2.10.3 文档与工具链）。
+- 两个工具工程在 `Kaleidoscope.UI/tools/`，**不在任何工程的源码 glob 内**，不参与宿主编译；
+  `bin/obj` 已被 `.gitignore` 忽略。
+
+## [0.0.32] — 2026-12-14 控件语义索引落地（agent-index：中文需求 → 控件名）
+
+> 背景：库已沉淀 62 个控件类 + 75 个可复用样式键，本仓库与其余 8 个宿主都在复用。
+> 但库内标识符是英文（`KxStatusDot` / `BrandGridHeader`），需求是中文（"状态灯""表格列头"），
+> 中间缺一张别名表——Agent 只能通读 532 行 `AGENT_UI_GUIDE.md` 或多轮 grep 英文名，
+> 还分不清"库里有"与"库里没有"（把 `KxChip` 当任意标签、把 `KxLangButton` 当"控件"）。
+> 本版把这一步成本前移成一次建卡：之后每次找控件只花一条命令 + 读一张卡。
+
+### 变更（Kaleidoscope 库工具链，二进制无变化）
+
+- **新增 `Kaleidoscope.UI/WPF/tools/kx_ui_index.py`**：`--build` 生成索引、
+  `--find "<中文需求>"` 返回控件名 + 匹配分 + 卡片路径、`--check` 防腐烂门禁
+  （别名覆盖率 / overrides 悬空条目 / 源码路径失效 / 注释命名空间过时）。
+  清单解析复用 `kx_ui_audit.collect_library_classes/styles`，不另写一套正则。
+- **新增 `Kaleidoscope.UI/agent-index/`**（入库，Agent 直接读）：`UI_INDEX.md` 单页速查 199 行、
+  `ui-index.json` 机器数据、`cards/wpf|winforms/*.md` 118 张详情卡、
+  `overrides.json` 唯一手工文件（中文别名 + 一句话意图 + 否定项，62 类覆盖 100%）。
+- **`AGENT_UI_GUIDE.md`** 顶部加"先跑 `--find`"入口；`kx_ui_audit.py` 的 `--list-controls`
+  末尾提示改指向语义索引，`collect_library_classes()` 补 `line` 字段（输出不变）。
+- **`KxDonutChart.cs`** 注释 `clr-namespace` 由 `Kaleidoscope.UI.Controls` 更正为
+  `Kaleidoscope.UI.Views`（`--check` 扫出的过时注释，照抄会编译失败）。
+
+### 变更（宿主）
+
+- **`AGENTS.md`「复用通讯库的控件」** 增加"UI 开工第 0 步：先查索引"，禁止凭印象自绘；
+  返回「无命中」才允许自绘，并必须回补 `overrides.json`。
+
+### 说明
+
+- 纯工具链与文档：不改任何控件 API，不改变运行时行为，`App` 侧仅版本号同步。
+- **子模块指针已更新**：其他克隆需 `git submodule update --init --recursive` 才拿到索引；
+  改库后要两边提交（先 kaleidoscope 仓库，再主仓库指针）。
+
 ## [0.0.31] — 2026-12-14 设置齿轮定稿为 Windows 设置同款字形（MDL2 E713）+ 动效连续化
 
 > 背景：0.0.30 把库齿轮改成了"闭式轮廓"描边风格，但圆壳里图标小、描边轮廓仍与主题

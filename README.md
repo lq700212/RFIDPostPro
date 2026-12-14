@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.31-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.33-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置，支持深 / 浅双主题热切换。
@@ -131,7 +131,7 @@ RFIDPostPro/
 │   ├── RFIDPostPro.Infrastructure/   # TCP / 存储 / 日志
 │   ├── RFIDPostPro.Business/         # 业务编排（零 UI 依赖）
 │   └── RFIDPostPro.App/              # WPF 宿主（Views / ViewModels / Themes）
-├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule）
+├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
 ├── Docs/                             # 调研与设计文档（业务口径的事实来源）
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
 ├── tools/                            # 图标生成、README 截图、MES 模拟器
@@ -159,6 +159,8 @@ RFIDPostPro/
 | --- | --- |
 | [00_项目总纲](Docs/00_项目总纲.md) | 项目文档（唯一）：业务语义、架构、协议、MES 位置注册、现场配置、联调、状态与待确认 |
 | [ui_design_mockups_v2.html](Docs/ui_design_mockups_v2.html) | 可交互的界面设计稿 |
+| [控件语义索引](ThirdParty/Kaleidoscope/Kaleidoscope.UI/agent-index/UI_INDEX.md) | 库内 62 个控件 + 可检索样式键的中文别名速查（`kx_ui_index.py --find` 检索，`overrides.json` 手工维护） |
+| [控件画廊](ThirdParty/Kaleidoscope/Kaleidoscope.UI/GALLERY.md) | 17 张库控件实拍图（弹窗/按钮/状态/输入/卡片/表格/导航/环形图…），按场景分组，看效果先翻这里 |
 
 ## 已知限制
 
