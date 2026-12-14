@@ -231,6 +231,9 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 自动化点击下拉箭头后 Popup 闪一下就关，人工点却正常（登录框历史账号下拉即此现象） | UIA `InvokePattern` 不移动真实焦点，且会触发按钮的 Click 同时产生一次"外部点击"判定，`StaysOpen="False"` 的 Popup 打开后立刻被自己收掉；另外 ToggleButton 与 `Popup.IsOpen` 双向绑定时多一层状态，行为更难预测 | Popup 开关一律 code-behind 直接控 `IsOpen`（与主窗账号/设置菜单同一做法），按钮用普通 `Button` 不绑状态；**验证 Popup 类交互必须用真实鼠标事件**（agent-desktop 的 UIA click 或 `mouse_event` 真点），UIA 点开只能证明"Popup 能打开"，不能证明"能停留" |
 | 登录每次要手敲账号，输错还容易锁 | 登录框只有输入框，没有历史 | 新增 `LoginHistoryStore`（`data/login-history.json`，只存账号名与上次账号，不存密码）；登录框默认回填上次账号 + 右侧 ▾ 下拉可选历史；**只有登录成功才写历史**，输错的账号不污染列表；独立文件存放，不塞进 `appsettings.json`（配置整份重写会冲掉历史） |
 | 升级通讯库后顶栏图标突然变大/变小 | 库 V1.11.2 把 `KxIconButton.IconSize` 默认值从 14 调到 20，未显式设 `IconSize` 的实例（以及继承它的刷新/配对按钮）全部跟随；主题开关按钮用的是库内独立常量，不跟随 | 已目检定稿的按钮显式锁 `IconSize`（顶栏账号=16）；升级 submodule 后必须真机截顶栏与升级前做像素对比，不要只看代码里"没改" |
+| 库里的 WPF 自绘控件在无障碍树里搜不到，自动化工具报"控件不存在" | `FrameworkElement` 自绘控件默认没有 AutomationPeer，UIA 只能看到一个无名画布 | 自绘控件重写 `OnCreateAutomationPeer` 返回一个带 `IInvokeProvider` / 名字的 Peer（`KxDateTimePicker` 已实现），并显式设置 `AutomationProperties.Name`；验证时用 UIA 按名查 role |
+| WPF 下拉卡片的左缘随输入框宽度漂移 8~17px，怎么调 Margin 都对不齐 | `PlacementMode.Bottom` 的水平语义是"按 screen 对齐"，输入框宽度一变定位点就跟着变 | 用 `PlacementMode.Custom` + `CustomPopupPlacementCallback` 显式给 `Point(dx, dy)`，dx 固定为 `-CardPad` 保证卡片左缘与输入框左缘齐平；Popup 的阴影留白靠子元素 `Margin=CardPad`，定位点同时减 CardPad 抵消 |
+| 库控件的卡片本体比设计尺寸小一圈（440×309 变 412×281） | 把 `CardPad` 同时写进 `Width/Height` 与 `Margin`，`Margin`（阴影画布）把本体尺寸吃掉了 | 卡片尺寸一律 `Width = CardWidth + 2*CardPad`、`Height = CardHeight + 2*CardPad`、`Padding = CardPad`，`Margin` 只由 Popup 子元素承担；两栈尺寸常量统一放 `Shared/KxDateTimePickerLayout.cs`，不要在平台层各写一份 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -286,13 +289,14 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
 | `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
+| `KxDateTimePicker` | 数据查询页两个日期筛选（V0.0.28 起）。点整框弹「日历 + 时钟表盘」下拉卡片，日期与时分即时写回；配色全走库内依赖属性（`AccentBrush` / `ForeBrush` / `MutedBrush` / `DialFaceBrush` / `DialFaceEdgeBrush` / `DialTrackBrush` / `OnAccentBrush` 等），宿主用 `DynamicResource` 逐项传入；`Width` 至少 190 才能完整显示 `yyyy/MM/dd HH:mm` |
 | `KxNavButton` | 未用：顶栏是文字 tab + 底边指示条，不是胶囊导航 |
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
 | `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `KxRoundedClip` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.27**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.28**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：

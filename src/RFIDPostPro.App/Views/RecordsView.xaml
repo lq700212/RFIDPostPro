@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
@@ -204,10 +205,40 @@
 
           <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="9,0,0,0"
                       VerticalAlignment="Center">
-            <DatePicker Width="126" SelectedDate="{Binding DateFrom, Mode=TwoWay}" />
+            <!-- 日期 + 时间选择：库控件 KxDateTimePicker（WinForms / WPF 双栈同款），
+                 宽度按 "yyyy/MM/dd HH:mm" 全文本留足；点击整框弹出日历 + 时钟表盘 -->
+            <ui:KxDateTimePicker Width="190"
+                                 Value="{Binding DateFrom, Mode=TwoWay}"
+                                 AccentBrush="{DynamicResource PrimaryBrush}"
+                                 ForeBrush="{DynamicResource FgBrush}"
+                                 MutedBrush="{DynamicResource MutedBrush}"
+                                 InputBackgroundBrush="{DynamicResource InputBrush}"
+                                 InputBorderBrush="{DynamicResource BorderBrush}"
+                                 PanelBrush="{DynamicResource PanelBrush}"
+                                 CardBorderBrush="{DynamicResource BorderBrush}"
+                                 ButtonSecondaryBackgroundBrush="{DynamicResource RowHoverBrush}"
+                                 DialFaceBrush="{DynamicResource PanelBrush}"
+                                 DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
+                                 DialTrackBrush="{DynamicResource CardLineBrush}"
+                                 OnAccentBrush="{DynamicResource OnColorBrush}"
+                                 AutomationProperties.Name="起始时间" />
             <TextBlock Text="~" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                        VerticalAlignment="Center" Margin="6,0,6,0" />
-            <DatePicker Width="126" SelectedDate="{Binding DateTo, Mode=TwoWay}" />
+            <ui:KxDateTimePicker Width="190"
+                                 Value="{Binding DateTo, Mode=TwoWay}"
+                                 AccentBrush="{DynamicResource PrimaryBrush}"
+                                 ForeBrush="{DynamicResource FgBrush}"
+                                 MutedBrush="{DynamicResource MutedBrush}"
+                                 InputBackgroundBrush="{DynamicResource InputBrush}"
+                                 InputBorderBrush="{DynamicResource BorderBrush}"
+                                 PanelBrush="{DynamicResource PanelBrush}"
+                                 CardBorderBrush="{DynamicResource BorderBrush}"
+                                 ButtonSecondaryBackgroundBrush="{DynamicResource RowHoverBrush}"
+                                 DialFaceBrush="{DynamicResource PanelBrush}"
+                                 DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
+                                 DialTrackBrush="{DynamicResource CardLineBrush}"
+                                 OnAccentBrush="{DynamicResource OnColorBrush}"
+                                 AutomationProperties.Name="结束时间" />
           </StackPanel>
 
           <ComboBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="110"

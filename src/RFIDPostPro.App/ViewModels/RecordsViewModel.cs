@@ -55,8 +55,9 @@ namespace RFIDPostPro.App.ViewModels
         private string _carrierFilter = "";
         private string _stationFilter = "全部工位";
         private string _resultFilter = "全部结果";
+        // 默认查「今天全天」：起点 00:00，终点 23:59（匹配时按含该整分钟处理）
         private DateTime _dateFrom = DateTime.Today;
-        private DateTime _dateTo = DateTime.Today;
+        private DateTime _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
 
         private int _pageIndex;
         private int _totalPages = 1;
@@ -115,12 +116,14 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _resultFilter, value); }
         }
 
+        /// <summary>时间范围起点（日期 + 时分，秒恒为 0）。</summary>
         public DateTime DateFrom
         {
             get { return _dateFrom; }
             set { Set(ref _dateFrom, value); }
         }
 
+        /// <summary>时间范围终点（日期 + 时分，秒恒为 0；匹配时含该整分钟）。</summary>
         public DateTime DateTo
         {
             get { return _dateTo; }
@@ -263,8 +266,10 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>某条记录是否满足当前筛选条件。</summary>
         private bool Matches(ReadRecord r)
         {
-            // 时间范围
-            if (r.ReadAt.Date < _dateFrom.Date || r.ReadAt.Date > _dateTo.Date) return false;
+            // 时间范围：选择器只到分钟，终点按「含该整分钟」比较
+            // （选 10:30 ~ 10:30 能查到 10:30:00~10:30:59 的记录）。
+            if (r.ReadAt < _dateFrom) return false;
+            if (r.ReadAt > _dateTo.AddMinutes(1).AddTicks(-1)) return false;
 
             // 载体（支持部分匹配，用户可以只输后 4 位）
             if (!string.IsNullOrWhiteSpace(_carrierFilter))
@@ -322,7 +327,7 @@ namespace RFIDPostPro.App.ViewModels
             _stationFilter = "全部工位";
             _resultFilter = "全部结果";
             _dateFrom = DateTime.Today;
-            _dateTo = DateTime.Today;
+            _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
 
             RaiseAll(nameof(CarrierFilter), nameof(StationFilter), nameof(ResultFilter),
                      nameof(DateFrom), nameof(DateTo));
