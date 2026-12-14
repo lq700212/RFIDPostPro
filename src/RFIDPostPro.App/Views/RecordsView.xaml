@@ -206,9 +206,9 @@
           <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="9,0,0,0"
                       VerticalAlignment="Center">
             <!-- 日期 + 时间选择：库控件 KxDateTimePicker（WinForms / WPF 双栈同款），
-                 宽度按 "yyyy/MM/dd HH:mm" 全文本留足；点击整框弹出日历 + 时钟表盘 -->
-            <ui:KxDateTimePicker Width="190"
-                                 Value="{Binding DateFrom, Mode=TwoWay}"
+                 宽度由控件预置默认值（190，够显示 "yyyy/MM/dd HH:mm"）；
+                 点击整框弹出日历 + 时钟表盘 -->
+            <ui:KxDateTimePicker Value="{Binding DateFrom, Mode=TwoWay}"
                                  AccentBrush="{DynamicResource PrimaryBrush}"
                                  ForeBrush="{DynamicResource FgBrush}"
                                  MutedBrush="{DynamicResource MutedBrush}"
@@ -220,12 +220,10 @@
                                  DialFaceBrush="{DynamicResource PanelBrush}"
                                  DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
                                  DialTrackBrush="{DynamicResource CardLineBrush}"
-                                 OnAccentBrush="{DynamicResource OnColorBrush}"
                                  AutomationProperties.Name="起始时间" />
             <TextBlock Text="~" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                        VerticalAlignment="Center" Margin="6,0,6,0" />
-            <ui:KxDateTimePicker Width="190"
-                                 Value="{Binding DateTo, Mode=TwoWay}"
+            <ui:KxDateTimePicker Value="{Binding DateTo, Mode=TwoWay}"
                                  AccentBrush="{DynamicResource PrimaryBrush}"
                                  ForeBrush="{DynamicResource FgBrush}"
                                  MutedBrush="{DynamicResource MutedBrush}"
@@ -237,7 +235,6 @@
                                  DialFaceBrush="{DynamicResource PanelBrush}"
                                  DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
                                  DialTrackBrush="{DynamicResource CardLineBrush}"
-                                 OnAccentBrush="{DynamicResource OnColorBrush}"
                                  AutomationProperties.Name="结束时间" />
           </StackPanel>
 

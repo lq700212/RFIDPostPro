@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule，`ffbcc9b`；库 WinForms 线 **V1.11.2** / WPF 线 **V2.7.4**） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.12.0** / WPF 线 **V2.9.0**，指针随主仓库提交更新） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -234,6 +234,11 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 库里的 WPF 自绘控件在无障碍树里搜不到，自动化工具报"控件不存在" | `FrameworkElement` 自绘控件默认没有 AutomationPeer，UIA 只能看到一个无名画布 | 自绘控件重写 `OnCreateAutomationPeer` 返回一个带 `IInvokeProvider` / 名字的 Peer（`KxDateTimePicker` 已实现），并显式设置 `AutomationProperties.Name`；验证时用 UIA 按名查 role |
 | WPF 下拉卡片的左缘随输入框宽度漂移 8~17px，怎么调 Margin 都对不齐 | `PlacementMode.Bottom` 的水平语义是"按 screen 对齐"，输入框宽度一变定位点就跟着变 | 用 `PlacementMode.Custom` + `CustomPopupPlacementCallback` 显式给 `Point(dx, dy)`，dx 固定为 `-CardPad` 保证卡片左缘与输入框左缘齐平；Popup 的阴影留白靠子元素 `Margin=CardPad`，定位点同时减 CardPad 抵消 |
 | 库控件的卡片本体比设计尺寸小一圈（440×309 变 412×281） | 把 `CardPad` 同时写进 `Width/Height` 与 `Margin`，`Margin`（阴影画布）把本体尺寸吃掉了 | 卡片尺寸一律 `Width = CardWidth + 2*CardPad`、`Height = CardHeight + 2*CardPad`、`Padding = CardPad`，`Margin` 只由 Popup 子元素承担；两栈尺寸常量统一放 `Shared/KxDateTimePickerLayout.cs`，不要在平台层各写一份 |
+| 拖表盘时针转一圈，日期不是 +1 天而是每移动一次就 +1 天 | 拖动中每帧都归一化 `Hour`，下一帧用同一累计角度又算出越界值（24、25…），`FloorDiv` 反复把日期加上去 | 拖动中 `Hour` **必须保持连续越界值、不许归一化**；归一化只在松手（`HandDragCompleted` → `OnDragFinished`）时做 |
+| 松手后日期反而退回一天、时针跳回前一天 | 松手时先归一化 `Hour` 再归零偏移，归一化那一下带着旧偏移触发跨日换算（26 → 2 时 `FloorDiv(2,24) − 1 = −1`） | 松手顺序：**先归零"已加偏移"，再归一化 `Hour`**；两栈 `OnDragFinished` 同一口径，顺序不能反 |
+| 拖动时针时宿主值被反复重置、拖动状态丢失 | `PushToHost` 用越界 `Hour`（24+）合成 `DateTime`，`DateTime` 自动进位到次日，与界面日期不一致被当成"宿主夹紧了值" | 合成 `DateTime` 与一致性比较都用 `Mod(Hour,24)`；判定夹紧前不要拿越界值与归一化后的值比 |
+| 表盘上想拖时针却拖成了分针 | 两针在 12 点附近重合，只看角度差无法区分 | `PickHand` 先用角度差（明显更小者优先），重合/接近时按半径：内圈（< 0.55R）时针、外圈分针；按下本身不改值 |
+| 日期卡片「上午/下午」标签、底部预览文字比同行按钮/大字高几像素（不居中） | 这两个是**显式设了 `Height` 的 `TextBlock`**：文字从内容区顶部排，`VerticalAlignment=Center` 只决定元素在父容器里怎么摆，管不到文字在自身高度内居中 | 套一层同尺寸 `Grid`（`Background=Transparent` 才有整格命中热区），`TextBlock` 不设 `Height`、靠 `VerticalAlignment=Center` 真正居中（库内 `KxDateTimePicker.PlaceCenteredText`）；WinForms 用 `Label`+`MiddleCenter` 无此坑 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -289,14 +294,14 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
 | `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
-| `KxDateTimePicker` | 数据查询页两个日期筛选（V0.0.28 起）。点整框弹「日历 + 时钟表盘」下拉卡片，日期与时分即时写回；配色全走库内依赖属性（`AccentBrush` / `ForeBrush` / `MutedBrush` / `DialFaceBrush` / `DialFaceEdgeBrush` / `DialTrackBrush` / `OnAccentBrush` 等），宿主用 `DynamicResource` 逐项传入；`Width` 至少 190 才能完整显示 `yyyy/MM/dd HH:mm` |
+| `KxDateTimePicker` | 数据查询页两个日期筛选（V0.0.28 起，V0.0.29 表盘重做为真实双针时钟）。点整框弹「日历 + 时钟表盘」下拉卡片，日期与时分即时写回；表盘只有一组 1~12 + 长短双针，上午/下午靠转圈或点大字旁标签表达。**底部只有「今天 / 现在」两键，没有「完成」键**（选择即生效，收起靠点外部/Esc），两键是自绘圆角按钮（`BottomButtonCornerRadius` = 8）。**输入框自带默认尺寸 190×40，宿主不要再写 `Width`**（写了会覆盖默认值）；配色全走库内依赖属性（`AccentBrush` / `ForeBrush` / `MutedBrush` / `InputBackgroundBrush` / `InputBorderBrush` / `PanelBrush` / `CardBorderBrush` / `ButtonSecondaryBackgroundBrush` / `DialFaceBrush` / `DialFaceEdgeBrush` / `DialTrackBrush`），宿主用 `DynamicResource` 逐项传入 |
 | `KxNavButton` | 未用：顶栏是文字 tab + 底边指示条，不是胶囊导航 |
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
 | `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `KxRoundedClip` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.28**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.29**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
