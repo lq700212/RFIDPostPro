@@ -6,6 +6,38 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.36] — 2026-12-15 圆角阴影 Popup 卡片沉淀为库控件 KxShadowCard
+
+> 背景：0.0.35 为修复「设置与工具」菜单圆角，在宿主里手写了
+> `Grid Margin=36` 留白 + 独立投影层 + 内容卡的三层结构。Popup 是独立 HWND，
+> 裸挂 `DropShadowEffect` 会被窗口矩形硬裁、且内容被位图化发虚，这是所有 WPF 宿主
+> 共有的坑，不能每次都靠宿主抄一遍。本次把三层结构收进 Kaleidoscope 库。
+
+### 变更（库 V2.10.6，子模块工作区）
+
+- **新增 `Kaleidoscope.UI/WPF/Views/KxShadowCard.cs`** + `Generic.xaml` 默认样式：
+  - 圆角 + 独立投影层 + 自动阴影留白；`ShadowMargin` 默认按 `Shadow` 的
+    `BlurRadius` / `ShadowDepth` 自动计算（`ceil(max(Blur, Depth + 2))`），显式赋值可锁定像素；
+  - `CornerRadius` / `Shadow` / `CardWidth` / `CardHeight` / `Padding` 可配；默认色走库
+    `Brush.Shell.*` + `Fx.WinShadow`，方案 E 宿主显式注入四件即可；
+  - 库 `agent-index/overrides.json` 补别名并重建索引（`--build` / `--check` 0 FAIL），
+    同步库 `CHANGELOG.md`、`README.md`、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、
+    `GALLERY.md` 并重跑 `KxGallery` 更新 `04-cards.png`。
+
+### 变更（宿主）
+
+- **`MainWindow.xaml` 的 `SettingsPopup`**：改用 `<ui:KxShadowCard>`（`CardWidth="372"`、
+  `ShadowMargin="36"` 锁定原留白、`CornerRadius="13"`、`Padding="6"`），删除手写的三层
+  结构；Popup 偏移仍为 `-343 / 6`，菜单相对齿轮的位置不变。
+- **`AGENTS.md`**：坑位表与复用矩阵同步为 `KxShadowCard` 口径；版本号改 `v0.0.36`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；
+- 真机打开「设置与工具」菜单（浅色 / 深色）截图并放大四角目检：四角圆润、阴影
+  无直角灰边、文字清晰；
+- 库画廊 `04-cards.png` 中 `KxShadowCard` 投影完整未裁切。
+
 ## [0.0.35] — 2026-12-15 关于软件弹窗改为商业软件口径文案
 
 > 背景：关于弹窗原先写着"内部生产辅助工具"、.NET / WPF / Kaleidoscope 技术栈，

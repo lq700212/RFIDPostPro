@@ -240,7 +240,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 拖动时针时宿主值被反复重置、拖动状态丢失 | `PushToHost` 用越界 `Hour`（24+）合成 `DateTime`，`DateTime` 自动进位到次日，与界面日期不一致被当成"宿主夹紧了值" | 合成 `DateTime` 与一致性比较都用 `Mod(Hour,24)`；判定夹紧前不要拿越界值与归一化后的值比 |
 | 表盘上想拖时针却拖成了分针 | 两针在 12 点附近重合，只看角度差无法区分 | `PickHand` 先用角度差（明显更小者优先），重合/接近时按半径：内圈（< 0.55R）时针、外圈分针；按下本身不改值 |
 | 日期卡片「上午/下午」标签、底部预览文字比同行按钮/大字高几像素（不居中） | 这两个是**显式设了 `Height` 的 `TextBlock`**：文字从内容区顶部排，`VerticalAlignment=Center` 只决定元素在父容器里怎么摆，管不到文字在自身高度内居中 | 套一层同尺寸 `Grid`（`Background=Transparent` 才有整格命中热区），`TextBlock` 不设 `Height`、靠 `VerticalAlignment=Center` 真正居中（库内 `KxDateTimePicker.PlaceCenteredText`）；WinForms 用 `Label`+`MiddleCenter` 无此坑 |
-| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | Popup 子元素先包一层 `<Grid Margin="36">` 作阴影留白，投影单独放一层同圆角空 `Border`（`IsHitTestVisible="False"`、挂 Effect），内容卡片本体不挂 Effect；`HorizontalOffset` / `VerticalOffset` 保持原值不要改（留白不需要补偿，实测减 36 会让菜单左移上移 36px）。见 `MainWindow.xaml` 的 `SettingsPopup` |
+| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给。`HorizontalOffset` / `VerticalOffset` 保持原值不要改（留白不需要补偿，实测减 36 会让菜单左移上移 36px）。见 `MainWindow.xaml` 的 `SettingsPopup` |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -301,6 +301,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `KxThemeSwitchButton` | 顶栏深/浅主题开关 |
 | `KxSettingsButton` | 顶栏设置按钮（V0.0.30 起，V0.0.31 改字体齿轮字形）：32px 圆壳 + 字体齿轮字形（`Segoe MDL2 Assets` U+E713、16px）+ 点击 Spin（从当前角续转一圈）+ 悬停预转一齿距（45°）。宿主给配色五件套 + `Click`；菜单展开高亮用 `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger 只改 `Foreground`。字形与动效由库 V2.10.1 定稿，不要在宿主覆盖图标 |
 | `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
+| `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽，Popup 偏移不要补偿。`SettingsPopup` 已接入，后续新 Popup/浮层一律用它 |
 | `CapsuleRadiusConverter` | `StatusChip` 样式、`AppSwitch` 轨道等无法换标签的模板内部 |
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
@@ -323,7 +324,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.35**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.36**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
