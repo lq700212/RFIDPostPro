@@ -381,11 +381,20 @@
             <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
                    Placement="Bottom" HorizontalOffset="-343" VerticalOffset="6"
                    StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-              <Border Width="372" Padding="6"
-                      Background="{DynamicResource PanelBrush}"
-                      BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-                      CornerRadius="13"
-                      Effect="{DynamicResource Fx.DialogShadow}">
+              <!--
+                阴影留白 36px：Fx.DialogShadow 的 Blur/Depth 超出卡片本体，
+                没有留白会被弹出窗口矩形硬裁（圆角外侧出现直角灰边，看起来像圆角没处理好）。
+                投影单独放一层，卡片本体不挂 Effect，避免文字被位图化发虚。
+                弹窗位置沿用原偏移（-343 / 6），不要动，否则菜单会相对齿轮跑位。
+              -->
+              <Grid Margin="36">
+                <Border CornerRadius="13" Background="{DynamicResource PanelBrush}"
+                        IsHitTestVisible="False"
+                        Effect="{DynamicResource Fx.DialogShadow}" />
+                <Border Width="372" Padding="6"
+                        Background="{DynamicResource PanelBrush}"
+                        BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
+                        CornerRadius="13">
                 <StackPanel>
                   <TextBlock Text="设置与工具" FontSize="11.5" FontWeight="Bold"
                              Foreground="{DynamicResource MutedBrush}" Margin="13,8,0,5" />
@@ -622,7 +631,8 @@
                     </Grid>
                   </Button>
                 </StackPanel>
-              </Border>
+                </Border>
+              </Grid>
             </Popup>
 
             <!-- 分组竖线：业务按钮（主题/设置）与窗口按钮（最小化/最大化/关闭）视觉分离 -->

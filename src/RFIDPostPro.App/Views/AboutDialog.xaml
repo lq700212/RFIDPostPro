@@ -8,9 +8,9 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
         Title="关于软件"
-        Subtitle="RFID 产线数据采集"
+        Subtitle="RFID 产线数据采集系统"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="560" Height="420"
+        Width="560" Height="456"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
@@ -33,12 +33,11 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
-            <TextBlock Text="{Binding AppTitle}" FontSize="18" FontWeight="Bold"
+            <TextBlock Text="RFID 产线数据采集系统" FontSize="18" FontWeight="Bold"
                        Foreground="{DynamicResource FgBrush}" />
             <TextBlock FontSize="12.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0">
               <Run Text="版本 " />
               <Run Text="{Binding FootVersionText, Mode=OneWay}" />
-              <Run Text=" · .NET Framework 4.7.2" />
             </TextBlock>
           </StackPanel>
         </StackPanel>
@@ -56,25 +55,25 @@
           </Grid.RowDefinitions>
 
           <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,16,10">
-            <TextBlock Text="开发单位" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="研发厂商" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding CompanyName}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,10">
-            <TextBlock Text="适用产线" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="应用产线" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding LineNameText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,16,0">
-            <TextBlock Text="设备规模" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="接入设备" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding DeviceSummaryText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="1" Grid.Column="1">
-            <TextBlock Text="工位数" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="接入工位" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding StationSummaryText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
@@ -83,8 +82,11 @@
         <Border Style="{StaticResource AppSeparator}" Margin="0,16,0,12" />
 
         <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                   TextWrapping="Wrap" LineHeight="21"
-                   Text="本程序为内部生产辅助工具，授权与激活信息见「软件授权」。技术栈：WPF + MVVM，通讯库 Kaleidoscope V2.5.3。" />
+                   TextWrapping="Wrap" LineHeight="21">
+          <Run Text="本软件为商业授权软件，著作权归" /><Run Text="{Binding CompanyName, Mode=OneWay}" /><Run Text="所有。未经权利人书面许可，不得复制、传播、修改、反向工程或用于授权范围以外的用途。" />
+          <LineBreak />
+          <Run Text="授权与激活信息请在「软件授权」中查看。" />
+        </TextBlock>
       </StackPanel>
     </ScrollViewer>
 
@@ -96,6 +98,7 @@
                    VerticalAlignment="Center">
           <Run Text="© 2026 " />
           <Run Text="{Binding CompanyName, Mode=OneWay}" />
+          <Run Text=" 保留所有权利" />
         </TextBlock>
         <Button Content="关闭" Style="{StaticResource AppGhostButton}"
                 HorizontalAlignment="Right" IsCancel="True" IsDefault="True"
