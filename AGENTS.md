@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.12.0** / WPF 线 **V2.9.0**，指针随主仓库提交更新） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.5**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -305,15 +305,28 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
 | `KxIconButton` / `KxRefreshButton` / `KxPairPhoneButton` / `KxSettingsButton` | 顶栏按钮组按要求保持原样；页面内无其他圆形图标按钮场景 |
 | `KxDateTimePicker` | 数据查询页两个日期筛选（V0.0.28 起，V0.0.29 表盘重做为真实双针时钟）。点整框弹「日历 + 时钟表盘」下拉卡片，日期与时分即时写回；表盘只有一组 1~12 + 长短双针，上午/下午靠转圈或点大字旁标签表达。**底部只有「今天 / 现在」两键，没有「完成」键**（选择即生效，收起靠点外部/Esc），两键是自绘圆角按钮（`BottomButtonCornerRadius` = 8）。**输入框自带默认尺寸 190×40，宿主不要再写 `Width`**（写了会覆盖默认值）；配色全走库内依赖属性（`AccentBrush` / `ForeBrush` / `MutedBrush` / `InputBackgroundBrush` / `InputBorderBrush` / `PanelBrush` / `CardBorderBrush` / `ButtonSecondaryBackgroundBrush` / `DialFaceBrush` / `DialFaceEdgeBrush` / `DialTrackBrush`），宿主用 `DynamicResource` 逐项传入 |
-| `KxNavButton` | 未用：顶栏是文字 tab + 底边指示条，不是胶囊导航 |
+| `KxLiquidGlassBar` | 顶栏 tab 切换动效（V0.0.34 起）：**只画选中胶囊，不画玻璃块**。玻璃填充 / 亮边 / 外圈 / 柔影全部不设（库纪律「空刷子＝不画对应层」），只设 `ActiveFill`（`PrimaryDimBrush`）、`PillCornerRadius`（`10`＝原 `BtnCornerRadius`）。三个 `RadioButton`（`TopNavItem`）直接做子项，`IsChecked` 与 `ui:KxLiquidGlassBar.IsActive` 绑同一份数据。**三条纪律**：① `TopNavItem` 的选中背景必须 `Transparent`，否则盖住胶囊；② 子项 `Margin` 归零、间距走 `ItemSpacing`（胶囊矩形含 Margin，留着会多出一截）；③ `ActiveFill` 与圆角必须与旧选中底色一致——这个控件只接管"底色滑动"，不接管文字/字重/悬停 |
+| `KxNavButton` | 未用（V0.0.34 试过整条玻璃导航，已回退：整条玻璃会改变按钮静态外观，需求只要切换动效）。库 V2.10.4 修复了「自定义内容（StackPanel/Grid）不跟随选中/悬停配色」，以后真要用时内容里的 TextBlock 不要显式设 `Foreground` |
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
 | `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `KxRoundedClip` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
 
+### tab / 页签切换动效（硬性，不要等用户提醒）
+
+- 以后新增或改造任何 tab / 页签 / 分段单选（顶栏导航、页面内页签、状态分段），
+  切换动效**一律液态玻璃**：复用 `KxLiquidGlassBar`，玻璃填充 / 亮边 / 外圈 / 柔影全空，
+  只画选中胶囊；胶囊填充与圆角必须与旧选中底色一致（`PillCornerRadius` 传原按钮圆角）。
+- **不要**把整条 tab 做成玻璃块——那会改变按钮的静态外观；也**不要**用瞬间切换的
+  选中底色或自己写滑动动画。库的弹簧（液滴拖拽 / 按压缩放）是唯一实现。
+- 结构：原 `RadioButton` / 按钮做 `KxLiquidGlassBar` 子项，
+  `ui:KxLiquidGlassBar.IsActive` 与选中状态同源；子项 `Margin` 归零、间距走 `ItemSpacing`。
+
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.31**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.34**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
+- **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
+  宿主照常升自己的 patch；不要因为"这次改得大"就给任意一端跳 minor。
 - 每次功能或修复收尾，以下位置的值必须**同时改、且完全一致**：
   1. `src/RFIDPostPro.App/RFIDPostPro.App.csproj` 的 `<Version>`；
   2. `CHANGELOG.md` 顶部新增 `## [0.0.x] — YYYY-MM-DD` 小节；
@@ -412,6 +425,12 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 - **分支名必须是 `main`**。GitHub 仓库默认分支就是 `main`；若本地用 `master`
   推上去，远端会变成「main 空着、代码在 master」，新克隆的人拿到的是空仓库。
+- **改库之前先更新库版本（硬性，不要等用户提醒）**：
+  只要本轮要改 `ThirdParty/Kaleidoscope` 里的代码，第一步先
+  `git submodule update --remote ThirdParty/Kaleidoscope`，确认基于最新库改动；
+  然后**先升库的版本**（WPF 线 patch，`CHANGELOG.md` 顶部记条目），再动代码。
+  基于旧子模块指针改库 = 改动会丢（上游早已改过同一段）或推不上去。
+  只"使用"库控件时也先更新，保证读到的纪律/坑位说明是最新的。
 - **改子模块后要两边推**：先在 `ThirdParty/Kaleidoscope` 里提交并 `git push`，
   再回主仓库提交指针。否则主仓库记录的 commit 在 kaleidoscope 仓库里不存在，
   别人 `git submodule update --init` 会报「找不到对象」。

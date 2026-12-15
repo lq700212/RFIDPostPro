@@ -6,6 +6,44 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.34] — 2026-12-15 顶栏 tab 切换换成液态玻璃滑动胶囊（按钮静态样式不动）
+
+> 背景：顶栏导航的选中底色原来是瞬间切换。需求是"tab 切换动效要液态玻璃，但按钮外观
+> 不能变"——所以不做整条玻璃导航，只复用 `KxLiquidGlassBar` 的选中胶囊：玻璃填充 /
+> 亮边 / 外圈 / 柔影全部留空（库纪律「空刷子＝不画对应层」），只留胶囊滑动。
+> 胶囊填充 = `PrimaryDimBrush`、圆角 = `BtnCornerRadius(10)`，静态与旧选中底色完全一致。
+
+### 变更（库 V2.10.5，子模块工作区）
+
+- **`KxLiquidGlassBar` 新增 `PillCornerRadius`**（double，默认 `NaN`＝按高度自动半圆）。
+  只画胶囊时，40px 高的导航项默认会变半圆胶囊（原按钮是 10px 圆角矩形）——静态形状
+  就被改了。宿主传 10 即可保住原圆角；抬升缩放时圆角同步 × scale，不会放大变方。
+  默认值保持既有宿主行为零变化。
+- 保留 V2.10.4 的 `KxNavButton` 自定义内容配色修复（通用缺陷修复；本轮最终未使用该控件）。
+- **子模块指针 → `0eaea84`**：库仓库已提交并推送（V1.14.5 之上含 V2.10.4 / V2.10.5），
+  别人 `git submodule update --init --recursive` 即可拿到修复，不再依赖本地工作区。
+
+### 变更（宿主）
+
+- **`MainWindow.xaml` 导航**：`StackPanel` → `ui:KxLiquidGlassBar`
+  （`ContentInset="0"`、`ItemSpacing="8"`、`PillCornerRadius="10"`、
+  `ActiveFill="{DynamicResource PrimaryDimBrush}"`；不设任何玻璃刷子）。
+  三个 `RadioButton` 原样保留：`Style="{StaticResource TopNavItem}"`、`IsChecked` 双向绑定，
+  另加 `ui:KxLiquidGlassBar.IsActive` 同源绑定、`Margin="0"` 让出胶囊矩形。
+- **`TopNavItem`**：只改一处——选中背景 `PrimaryDimBrush` → `Transparent`（让出胶囊）；
+  文字色、字重（Bold）、悬停底色、圆角全部不动。外层右 `Margin` 补 8 抵消原最后一项
+  的右边距，导航总宽不变。
+- **`AGENTS.md`**：新增硬性规则「tab / 页签切换动效一律液态玻璃」；复用矩阵补
+  `KxLiquidGlassBar` 条目（只画胶囊的三条纪律），`KxNavButton` 回到未用。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；
+- 浅 / 深截图与改前逐像素比对：选中底色采样点（300,33 / 280,20 / 340,45）完全一致，
+  胶囊位置随选中项正确移动；
+- 动效实测（反射读弹簧位置）：切换后 20ms 胶囊在 105px（目标 124px），随后回弹吸附
+  ——是弹簧滑动，不是瞬移。
+
 ## [0.0.33] — 2026-12-14 控件画廊上线（库 README 图文并茂，控件样式有了二级展示页）
 
 > 背景：库已沉淀 62 个控件、9 个宿主在用，但**一张图都没有**——"胶囊状态标签"和"药丸状态标签"

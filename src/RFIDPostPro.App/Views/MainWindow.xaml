@@ -61,22 +61,41 @@
                        VerticalAlignment="Center" Margin="8,1,0,0" />
           </StackPanel>
 
-          <!-- 主导航：三页常驻（工位映射 / 调试助手（仅 dev） / 帮助收进齿轮菜单） -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
-                      Margin="18,0,0,0">
+          <!--
+            主导航：三页常驻（工位映射 / 调试助手（仅 dev） / 帮助收进齿轮菜单）。
+
+            【tab 切换动效 = 液态玻璃，按钮样式不动】TopNavItem 的外观一个字不改：文字 tab、
+            悬停淡底、选中紫字 + Bold。唯一变化是选中底色改由库 KxLiquidGlassBar 的胶囊绘制：
+            · 玻璃填充 / 亮边 / 外圈 / 柔影全部不设——库纪律「空刷子＝不画对应层」，
+              于是这条导航没有玻璃块，只有一颗选中胶囊；
+            · 胶囊填充 = PrimaryDimBrush、圆角 = BtnCornerRadius(10)，
+              静态形状与旧选中底色完全一致；切换时才有弹簧滑动（宽度不同的 tab 会像液滴
+              一样被拖长再回弹）与按压缩放抬升；
+            · 因此 TopNavItem 的选中背景必须改 Transparent（否则盖住胶囊）；
+            · RadioButton 的 Margin 归零、间距交给 ItemSpacing=8：胶囊矩形取的是子项
+              Arrange 矩形（含 Margin），留着 8 会多出一截。
+            · 外层右 Margin 补 8，抵消原样式中最后一项的右边距，导航总宽不变。
+          -->
+          <ui:KxLiquidGlassBar Grid.Column="2" Margin="18,0,8,0" VerticalAlignment="Center"
+                               ContentInset="0" ItemSpacing="8"
+                               PillCornerRadius="10"
+                               ActiveFill="{DynamicResource PrimaryDimBrush}">
             <RadioButton Style="{StaticResource TopNavItem}" Tag="◉" Content="运行总览"
-                         GroupName="TopNav"
+                         Margin="0" GroupName="TopNav"
                          IsChecked="{Binding IsMainPageSelected, Mode=TwoWay}"
+                         ui:KxLiquidGlassBar.IsActive="{Binding IsMainPageSelected}"
                          sh:WindowChrome.IsHitTestVisibleInChrome="True" />
             <RadioButton Style="{StaticResource TopNavItem}" Tag="▤" Content="设备与通讯"
-                         GroupName="TopNav"
+                         Margin="0" GroupName="TopNav"
                          IsChecked="{Binding IsDevicesPageSelected, Mode=TwoWay}"
+                         ui:KxLiquidGlassBar.IsActive="{Binding IsDevicesPageSelected}"
                          sh:WindowChrome.IsHitTestVisibleInChrome="True" />
             <RadioButton Style="{StaticResource TopNavItem}" Tag="▦" Content="数据查询"
-                         GroupName="TopNav"
+                         Margin="0" GroupName="TopNav"
                          IsChecked="{Binding IsRecordsPageSelected, Mode=TwoWay}"
+                         ui:KxLiquidGlassBar.IsActive="{Binding IsRecordsPageSelected}"
                          sh:WindowChrome.IsHitTestVisibleInChrome="True" />
-          </StackPanel>
+          </ui:KxLiquidGlassBar>
 
           <!-- 采集状态（可点暂停/继续）+ 异常设备提示 -->
           <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
