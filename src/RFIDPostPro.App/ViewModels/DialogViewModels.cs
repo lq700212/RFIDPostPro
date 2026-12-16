@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -37,9 +38,13 @@ namespace RFIDPostPro.App.ViewModels
         private string _serialPort;
         private string _baudRateText;
         private string _addressText;
+        private string _antennaCountText;
 
-        /// <summary>8 个天线的启用状态。</summary>
+        /// <summary>当前口数下每个天线的启用状态（按 <see cref="ReaderConfig.EffectiveAntennaCount"/> 生成）。</summary>
         public ObservableCollection<AntennaToggleViewModel> Antennas { get; private set; }
+
+        /// <summary>改口数时暂存各口勾选状态，缩回再放大不丢用户的选择。</summary>
+        private readonly Dictionary<int, bool> _toggleStates = new Dictionary<int, bool>();
 
         /// <summary>连接方式下拉（TCP 客户端 / TCP 服务端 / 串口）。</summary>
         public ObservableCollection<SettingOption> TransportOptions { get; private set; }
@@ -87,11 +92,13 @@ namespace RFIDPostPro.App.ViewModels
                 : "";
 
             Antennas = new ObservableCollection<AntennaToggleViewModel>();
-            for (int i = 0; i < 8; i++)
-            {
-                bool on = (config.AntennaMask & (1 << i)) != 0;
-                Antennas.Add(new AntennaToggleViewModel(i, on));
-            }
+            _antennaCountText = config.EffectiveAntennaCount.ToString();
+
+            // 只把"当前口数范围内"的启用状态读进暂存表。
+            // 不要填满 32 位：掩码高位天然是 0，填满会让"扩口数时新增口默认启用"失效（新口显示成灰的点不动）。
+            for (int i = 0; i < config.EffectiveAntennaCount; i++)
+                _toggleStates[i] = (config.AntennaMask & (1u << i)) != 0;
+            RebuildAntennas(config.EffectiveAntennaCount);
 
             TestConnectionCommand = new RelayCommand(TestConnection);
             SaveCommand = new RelayCommand(Save);
@@ -192,6 +199,36 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _addressText, value); }
         }
 
+        /// <summary>物理天线口数（1~32）。改动时即时重建下方勾选方块。</summary>
+        public string AntennaCountText
+        {
+            get { return _antennaCountText; }
+            set
+            {
+                if (!Set(ref _antennaCountText, value)) return;
+
+                int count;
+                if (int.TryParse((value ?? "").Trim(), out count) && count >= 1 && count <= 32)
+                    RebuildAntennas(count);
+            }
+        }
+
+        /// <summary>按口数重建天线方块：已勾选状态从暂存表恢复，新增口默认启用（与出厂全开一致）。</summary>
+        private void RebuildAntennas(int count)
+        {
+            for (int i = 0; i < Antennas.Count; i++)
+                _toggleStates[i] = Antennas[i].IsOn;
+
+            Antennas.Clear();
+
+            for (int i = 0; i < count; i++)
+            {
+                bool on;
+                if (!_toggleStates.TryGetValue(i, out on)) on = true;
+                Antennas.Add(new AntennaToggleViewModel(i, on));
+            }
+        }
+
         public string TestResult
         {
             get { return _testResult; }
@@ -238,16 +275,25 @@ namespace RFIDPostPro.App.ViewModels
                 ? address
                 : -1;
 
-            byte mask = 0;
+            int antennaCount;
+            if (!int.TryParse((_antennaCountText ?? "").Trim(), out antennaCount)
+                || antennaCount < 1 || antennaCount > 32)
+            {
+                DialogService.ShowMessage("无法保存", "天线口数必须是 1~32 的整数，按设备实际物理口数填。");
+                return;
+            }
+            cfg.AntennaCount = antennaCount;
+
+            uint mask = 0;
             for (int i = 0; i < Antennas.Count; i++)
             {
-                if (Antennas[i].IsOn) mask |= (byte)(1 << i);
+                if (Antennas[i].IsOn) mask |= (1u << i);
             }
             cfg.AntennaMask = mask;
 
             // 补齐天线映射（新增设备时全部未映射，等工程师去工位映射页配）
-            if (cfg.Antennas == null) cfg.Antennas = new System.Collections.Generic.List<AntennaMapping>();
-            for (int i = 0; i < 8; i++)
+            cfg.EnsureAntennaChannels();
+            for (int i = 0; i < Antennas.Count; i++)
             {
                 AntennaMapping m = cfg.FindAntenna(i);
                 if (m == null)
@@ -497,7 +543,8 @@ namespace RFIDPostPro.App.ViewModels
 
             Antennas = new ObservableCollection<AntennaRowViewModel>();
 
-            for (int i = 0; i < 8; i++)
+            config.EnsureAntennaChannels();
+            for (int i = 0; i < config.EffectiveAntennaCount; i++)
             {
                 AntennaMapping m = config.FindAntenna(i);
                 if (m == null)
@@ -653,6 +700,310 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (!Set(ref _enabled, value)) return;
                 _mapping.Enabled = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 批量建线的参数（弹窗确认后交给映射页执行）。
+    /// 只描述"怎么排"，不碰配置对象——真正的写入在 <c>StationsViewModel</c> 里，
+    /// 保证批量生成与手工编辑走同一套保存路径。
+    /// </summary>
+    public class BatchBuildOptions
+    {
+        public int DeviceCount;
+        public int AntennasPerDevice;
+        public int PointsPerStation;
+        public long StartStationNumber;
+        public int StationIdWidth;
+        public int StationStep;
+        public string StationNameTemplate;
+        public string PointNameTemplate;
+
+        /// <summary>第几个读点负责上报（1 基）。缓存位只读不报，由它过账。</summary>
+        public int ReportPointIndex;
+
+        /// <summary>是否清空现有工位表与映射（否则只覆盖前 N 台设备的口）。</summary>
+        public bool ReplaceExisting;
+    }
+
+    /// <summary>
+    /// 批量建线弹窗 VM（换项目/换线时一次性生成工位与映射）。
+    ///
+    /// <para>
+    /// 【为什么要有它】48 个天线口逐个填工位号要开几十次输入、核对半天；
+    /// 换一个客户就是重来一遍。按"设备数 × 每台口数 ÷ 每站读点数"生成，
+    /// 常见结构（每站缓存 + 人工两个读点）一次成型，再手工微调例外口。
+    /// </para>
+    ///
+    /// <para>
+    /// 【只支持数字工位号】批量递增只对纯数字成立；工位号带字母（如 ST01）
+    /// 的现场请手工配，或先按数字生成再逐个改。
+    /// </para>
+    /// </summary>
+    public class BatchBuildViewModel : ViewModelBase
+    {
+        private readonly AppHost _host;
+
+        private string _deviceCountText;
+        private string _antennasPerDeviceText;
+        private string _pointsPerStationText;
+        private string _startStationIdText;
+        private string _stationStepText;
+        private string _stationNameTemplate;
+        private string _pointNameTemplate;
+        private string _reportPointText;
+        private bool _replaceExisting;
+        private string _previewText;
+        private string _errorText;
+
+        public ICommand GenerateCommand { get; private set; }
+        public ICommand CancelCommand { get; private set; }
+
+        public bool? DialogResult { get; set; }
+        public event EventHandler CloseRequested;
+
+        /// <summary>校验通过后的参数（点「生成」时填充）。</summary>
+        public BatchBuildOptions Options { get; private set; }
+
+        public BatchBuildViewModel(AppHost host)
+        {
+            _host = host;
+
+            int devices = 1;
+            int perDevice = 8;
+
+            if (host != null && host.Settings != null && host.Settings.Reader != null
+                && host.Settings.Reader.Devices != null && host.Settings.Reader.Devices.Count > 0)
+            {
+                devices = host.Settings.Reader.Devices.Count;
+                perDevice = host.Settings.Reader.Devices[0].EffectiveAntennaCount;
+            }
+
+            _deviceCountText = devices.ToString();
+            _antennasPerDeviceText = perDevice.ToString();
+            _pointsPerStationText = "2";
+            _startStationIdText = "0001";
+            _stationStepText = "1";
+            _stationNameTemplate = "{n}号站";
+            _pointNameTemplate = "读点{p}";
+            _reportPointText = "2";
+            _replaceExisting = true;
+
+            GenerateCommand = new RelayCommand(Generate);
+            CancelCommand = new RelayCommand(() => { DialogResult = false; RaiseClose(); });
+
+            RefreshPreview();
+        }
+
+        public string DeviceCountText
+        {
+            get { return _deviceCountText; }
+            set { if (Set(ref _deviceCountText, value)) RefreshPreview(); }
+        }
+
+        public string AntennasPerDeviceText
+        {
+            get { return _antennasPerDeviceText; }
+            set { if (Set(ref _antennasPerDeviceText, value)) RefreshPreview(); }
+        }
+
+        public string PointsPerStationText
+        {
+            get { return _pointsPerStationText; }
+            set { if (Set(ref _pointsPerStationText, value)) RefreshPreview(); }
+        }
+
+        public string StartStationIdText
+        {
+            get { return _startStationIdText; }
+            set { if (Set(ref _startStationIdText, value)) RefreshPreview(); }
+        }
+
+        public string StationStepText
+        {
+            get { return _stationStepText; }
+            set { if (Set(ref _stationStepText, value)) RefreshPreview(); }
+        }
+
+        public string StationNameTemplate
+        {
+            get { return _stationNameTemplate; }
+            set { if (Set(ref _stationNameTemplate, value)) RefreshPreview(); }
+        }
+
+        public string PointNameTemplate
+        {
+            get { return _pointNameTemplate; }
+            set { if (Set(ref _pointNameTemplate, value)) RefreshPreview(); }
+        }
+
+        public string ReportPointText
+        {
+            get { return _reportPointText; }
+            set { if (Set(ref _reportPointText, value)) RefreshPreview(); }
+        }
+
+        public bool ReplaceExisting
+        {
+            get { return _replaceExisting; }
+            set { Set(ref _replaceExisting, value); }
+        }
+
+        /// <summary>预览：会生成多少工位、多少读点、工位号范围。</summary>
+        public string PreviewText
+        {
+            get { return _previewText; }
+            private set { Set(ref _previewText, value); }
+        }
+
+        public string ErrorText
+        {
+            get { return _errorText; }
+            private set
+            {
+                if (Set(ref _errorText, value)) Raise(nameof(HasError));
+            }
+        }
+
+        public bool HasError
+        {
+            get { return !string.IsNullOrEmpty(_errorText); }
+        }
+
+        private void RefreshPreview()
+        {
+            int devices, perDevice, points, step, reportPoint;
+            long start;
+
+            if (!TryParseAll(out devices, out perDevice, out points, out step, out start, out reportPoint,
+                    out _previewText))
+            {
+                ErrorText = _previewText;
+                PreviewText = "";
+                return;
+            }
+
+            ErrorText = null;
+
+            int total = devices * perDevice;
+            int stations = total / points;
+            int used = stations * points;
+            int left = total - used;
+            long last = start + (long)(stations - 1) * step;
+
+            int idWidth = (StartStationIdText ?? "").Trim().Length;
+
+            string text = "共 " + total + " 个天线口 → " + stations + " 个工位 × " + points + " 个读点";
+            if (left > 0) text += "；余下 " + left + " 个口不映射（界面标黄，可稍后手工补）";
+            text += "\n工位号：" + PadId(start, idWidth) + " ~ " + PadId(last, idWidth)
+                  + "，每个工位第 " + reportPoint + " 个读点负责上报（其余只读不报）";
+
+            PreviewText = text;
+        }
+
+        private bool TryParseAll(out int devices, out int perDevice, out int points, out int step,
+            out long start, out int reportPoint, out string error)
+        {
+            devices = perDevice = points = step = reportPoint = 0;
+            start = 0;
+            error = null;
+
+            string startText = (_startStationIdText ?? "").Trim();
+
+            if (!int.TryParse((_deviceCountText ?? "").Trim(), out devices) || devices < 1 || devices > 64)
+            {
+                error = "设备数必须是 1~64 的整数";
+                return false;
+            }
+
+            if (!int.TryParse((_antennasPerDeviceText ?? "").Trim(), out perDevice) || perDevice < 1 || perDevice > 32)
+            {
+                error = "每台天线口数必须是 1~32 的整数（4 口 / 8 口 / 16 口 / 32 口）";
+                return false;
+            }
+
+            if (!int.TryParse((_pointsPerStationText ?? "").Trim(), out points) || points < 1 || points > 8)
+            {
+                error = "每站读点数必须是 1~8 的整数";
+                return false;
+            }
+
+            if (!int.TryParse((_stationStepText ?? "").Trim(), out step) || step < 1 || step > 1000)
+            {
+                error = "工位号步长必须是 1~1000 的整数";
+                return false;
+            }
+
+            if (!int.TryParse((_reportPointText ?? "").Trim(), out reportPoint) || reportPoint < 1 || reportPoint > points)
+            {
+                error = "上报读点必须是第 1~" + points + " 个读点";
+                return false;
+            }
+
+            if (startText.Length == 0 || startText.Length > 8)
+            {
+                error = "起始工位号必须是 1~8 位数字，例如 0001";
+                return false;
+            }
+
+            for (int i = 0; i < startText.Length; i++)
+            {
+                if (startText[i] < '0' || startText[i] > '9')
+                {
+                    error = "批量生成只支持纯数字工位号；带字母的工位号请手工配置";
+                    return false;
+                }
+            }
+
+            start = long.Parse(startText);
+            return true;
+        }
+
+        private static string PadId(long value, int width)
+        {
+            if (width < 1) width = 4;
+            string s = value.ToString();
+            return s.Length >= width ? s : new string('0', width - s.Length) + s;
+        }
+
+        private void Generate()
+        {
+            int devices, perDevice, points, step, reportPoint;
+            long start;
+            string error;
+
+            if (!TryParseAll(out devices, out perDevice, out points, out step, out start, out reportPoint, out error))
+            {
+                ErrorText = error;
+                return;
+            }
+
+            Options = new BatchBuildOptions
+            {
+                DeviceCount = devices,
+                AntennasPerDevice = perDevice,
+                PointsPerStation = points,
+                StartStationNumber = start,
+                StationIdWidth = (StartStationIdText ?? "").Trim().Length,
+                StationStep = step,
+                StationNameTemplate = _stationNameTemplate ?? "",
+                PointNameTemplate = _pointNameTemplate ?? "",
+                ReportPointIndex = reportPoint,
+                ReplaceExisting = _replaceExisting
+            };
+
+            DialogResult = true;
+            RaiseClose();
+        }
+
+        private void RaiseClose()
+        {
+            EventHandler handler = CloseRequested;
+            if (handler != null)
+            {
+                try { handler(this, EventArgs.Empty); }
+                catch { }
             }
         }
     }

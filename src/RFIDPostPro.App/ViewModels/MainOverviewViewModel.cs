@@ -315,14 +315,20 @@ namespace RFIDPostPro.App.ViewModels
                     for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
                     {
                         ReaderConfig cfg = _host.Settings.Reader.Devices[i];
-                        if (cfg == null || cfg.Antennas == null) continue;
+                        if (cfg == null) continue;
+
+                        // 分母按"设备实际物理口数"算：配置里只存了部分口、
+                        // 或换设备改了口数时，都不能把没生成映射的口漏掉。
+                        int count = cfg.EffectiveAntennaCount;
+                        antennas += count;
+
+                        if (cfg.Antennas == null) continue;
 
                         for (int a = 0; a < cfg.Antennas.Count; a++)
                         {
                             AntennaMapping m = cfg.Antennas[a];
-                            if (m == null) continue;
+                            if (m == null || m.Index >= count) continue;
 
-                            antennas++;
                             if (m.IsMapped) mapped++;
                             if (m.Enabled && m.IsMapped) enabled++;
                         }

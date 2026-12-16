@@ -161,16 +161,6 @@ namespace UiShot
                 Pump(win);
                 Shot(win, outDir, "06_protocol.png");
 
-                // 帧格式分组：开关 / 下拉 / 十六进制输入同屏
-                foreach (GroupViewModel g in vm.Protocol.Groups)
-                {
-                    if (g.Def.Key != "frame") continue;
-                    g.IsSelected = true;
-                    break;
-                }
-                Pump(win);
-                Shot(win, outDir, "06c_protocol_frame.png");
-
                 // 同一页的"试算工具"分组（左侧导航最后一项）
                 foreach (GroupViewModel g in vm.Protocol.Groups)
                 {

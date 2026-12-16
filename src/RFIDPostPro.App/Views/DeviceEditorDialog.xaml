@@ -9,7 +9,8 @@
         d:DataContext="{d:DesignInstance Type=vm:DeviceEditorViewModel}"
         Title="{Binding TitleText}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="580" Height="600"
+        Width="580" MinHeight="540" MaxHeight="720"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
@@ -144,10 +145,22 @@
                      Margin="0,8,8,0" />
 
           <StackPanel Grid.Column="1">
+            <!-- 口数先填：决定下面出现几个勾选方块。4/8/16/32 口设备都靠它适配。 -->
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+              <TextBox Style="{StaticResource AppTextBox}" Width="56" Height="32"
+                       VerticalContentAlignment="Center"
+                       Text="{Binding AntennaCountText, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="物理天线口数"
+                       ToolTip="设备实际物理天线口数，1~32。改动后下方方块数量即时变化。" />
+              <TextBlock Text="口（1~32，按设备实际物理口数填）" FontSize="12"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="8,0,0,0" />
+            </StackPanel>
+
             <ItemsControl ItemsSource="{Binding Antennas}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <UniformGrid Rows="1" />
+                  <WrapPanel Orientation="Horizontal" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -177,7 +190,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="点选要启用的天线口，默认 8 个全开"
+            <TextBlock Text="点选要通电的天线口；新建设备默认全开"
                        FontSize="12" Foreground="{DynamicResource MutedBrush}"
                        Margin="0,6,0,0" />
           </StackPanel>

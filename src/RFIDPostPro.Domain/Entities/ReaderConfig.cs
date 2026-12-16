@@ -155,13 +155,19 @@ namespace RFIDPostPro.Domain.Entities
         public bool Enabled { get; set; }
 
         /// <summary>
-        /// 天线启用掩码（8 位，<c>255</c> = 8 个全开）。
+        /// 物理天线口数（1~32）。4 口、8 口、16 口、32 口读写器都靠它适配，
+        /// 不要再在代码里写死 8——换一台口数不同的设备就得改代码，那就不是通用产品。
+        /// </summary>
+        public int AntennaCount { get; set; }
+
+        /// <summary>
+        /// 天线启用掩码（按位对应物理口，第 <c>i</c> 位 = 第 <c>i</c> 口通电）。
         /// 与 <see cref="Antennas"/> 的 Enabled 是**两个层面**：
         /// 掩码是"物理口通电"，Enabled 是"参与业务"。两者都为真才轮询。
         /// </summary>
-        public byte AntennaMask { get; set; }
+        public uint AntennaMask { get; set; }
 
-        /// <summary>天线映射明细（每台默认 8 个口）。</summary>
+        /// <summary>天线映射明细（按 <see cref="AntennaCount"/> 每口一条）。</summary>
         public List<AntennaMapping> Antennas { get; set; }
 
         public ReaderConfig()
@@ -172,8 +178,43 @@ namespace RFIDPostPro.Domain.Entities
             BaudRate = 115200;
             Address = -1;
             Enabled = true;
-            AntennaMask = 255;
+            AntennaCount = 8;
+            AntennaMask = 0xFF;
             Antennas = new List<AntennaMapping>();
+        }
+
+        /// <summary>
+        /// 生效的天线口数：夹紧到 1~32，配置缺失/写错时回落 8。
+        /// 所有"遍历天线口"的代码一律用它，不要用常量。
+        /// </summary>
+        public int EffectiveAntennaCount
+        {
+            get
+            {
+                if (AntennaCount >= 1 && AntennaCount <= 32) return AntennaCount;
+
+                // 旧配置可能没写这个字段（反序列化后为 0）：按已有映射条数推断，再回落 8
+                int byList = Antennas == null ? 0 : Antennas.Count;
+                if (byList >= 1 && byList <= 32) return byList;
+                return 8;
+            }
+        }
+
+        /// <summary>
+        /// 按 <see cref="EffectiveAntennaCount"/> 补齐缺失的天线映射行。
+        /// 配置里可能只存了部分口、或 index 不连续（旧配置迁移过来时会出现），
+        /// 逐口补齐后界面才不会漏行。补齐的行默认"未映射、未启用"。
+        /// </summary>
+        public void EnsureAntennaChannels()
+        {
+            if (Antennas == null) Antennas = new List<AntennaMapping>();
+
+            int count = EffectiveAntennaCount;
+            for (int i = 0; i < count; i++)
+            {
+                if (FindAntenna(i) == null)
+                    Antennas.Add(new AntennaMapping(Id, i, "", false));
+            }
         }
 
         /// <summary>生效的连接方式（配置写错时回落 TCP 客户端）。</summary>
@@ -221,8 +262,8 @@ namespace RFIDPostPro.Domain.Entities
         /// </summary>
         public bool ShouldPollAntenna(int index)
         {
-            if (index < 0 || index > 7) return false;
-            if ((AntennaMask & (1 << index)) == 0) return false;
+            if (index < 0 || index >= EffectiveAntennaCount) return false;
+            if ((AntennaMask & (1u << index)) == 0) return false;
 
             if (Antennas == null) return false;
             for (int i = 0; i < Antennas.Count; i++)

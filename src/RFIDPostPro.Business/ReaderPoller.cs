@@ -123,7 +123,7 @@ namespace RFIDPostPro.Business
             _inventoryCommand = _commands.GetCommandCode(_commands.Inventory);
             _fastInventoryCommand = _commands.GetCommandCode(_commands.FastInventory);
 
-            for (int a = 0; a < 8; a++)
+            for (int a = 0; a < _cfg.EffectiveAntennaCount; a++)
             {
                 if (_cfg.ShouldPollAntenna(a)) _activeAntennas.Add(a);
             }
@@ -143,7 +143,7 @@ namespace RFIDPostPro.Business
             string error = _commands.Validate();
             if (error != null) return error;
 
-            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas);
+            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas, _cfg.EffectiveAntennaCount);
 
             switch (Mode)
             {
@@ -289,7 +289,7 @@ namespace RFIDPostPro.Business
             // ① 设天线（命令模板留空 = 跳过，单口读写器或快速轮询都用不着）
             if (_setAntennaCommand >= 0)
             {
-                Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas);
+                Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas, _cfg.EffectiveAntennaCount);
                 vars["ant"] = antenna;
 
                 string error;

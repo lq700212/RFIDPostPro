@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
+using RFIDPostPro.Infrastructure.Storage;
 
 namespace RFIDPostPro.App.ViewModels
 {
@@ -55,6 +57,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand ValidateCommand { get; private set; }
         public ICommand SaveCommand { get; private set; }
         public ICommand RevertCommand { get; private set; }
+        public ICommand BatchBuildCommand { get; private set; }
 
         public StationsViewModel(AppHost host, MainViewModel main)
         {
@@ -66,6 +69,7 @@ namespace RFIDPostPro.App.ViewModels
             ValidateCommand = new RelayCommand(Validate);
             SaveCommand = new RelayCommand(Save);
             RevertCommand = new RelayCommand(Revert);
+            BatchBuildCommand = new RelayCommand(BatchBuild);
 
             Reload();
         }
@@ -121,6 +125,17 @@ namespace RFIDPostPro.App.ViewModels
         public bool CanEdit
         {
             get { return _main != null && _main.IsDeveloper; }
+        }
+
+        /// <summary>业务规则（工位号格式等）。行 VM 校验工位号时要它，别自己写死规则。</summary>
+        internal BusinessSettings Business
+        {
+            get
+            {
+                return _host != null && _host.Settings != null && _host.Settings.Business != null
+                    ? _host.Settings.Business
+                    : new BusinessSettings();
+            }
         }
 
         /// <summary>是否有未保存的修改（工位号 / 名称 / 启用开关任一变化）。</summary>
@@ -317,6 +332,169 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
+        /// 批量建线：按「设备数 × 每台口数 ÷ 每站读点数」生成工位与映射。
+        ///
+        /// <para>
+        /// 【为什么直接落盘而不是只改草稿】这是"建线"操作，不是逐行编辑：
+        /// 生成结果整表重建，用户看到的就是生成结果，再点一次「保存修改」反而
+        /// 多一步且容易漏。生成前有二次确认，之后仍可在表格里微调。
+        /// </para>
+        /// </summary>
+        private void BatchBuild()
+        {
+            if (!CanEdit) return;
+
+            if (HasUnsavedChanges)
+            {
+                SetStatus("请先保存或还原当前映射修改，再批量建线", "Warn");
+                return;
+            }
+
+            BatchBuildViewModel vm = new BatchBuildViewModel(_host);
+            if (DialogService.ShowBatchBuild(vm) != true || vm.Options == null) return;
+
+            BatchBuildOptions o = vm.Options;
+
+            int total = o.DeviceCount * o.AntennasPerDevice;
+            int stationCount = total / o.PointsPerStation;
+            int readPointCount = stationCount * o.PointsPerStation;
+
+            string message =
+                "将按 " + o.DeviceCount + " 台 × " + o.AntennasPerDevice + " 口生成 "
+                + stationCount + " 个工位、" + readPointCount + " 个读点"
+                + (o.ReplaceExisting ? "，并清空现有工位表与映射" : "（只覆盖前 " + o.DeviceCount + " 台设备）")
+                + "。\n\n生成后仍可在表格里微调。继续吗？";
+
+            if (DialogService.ShowConfirmClear("批量建线", message) != true) return;
+
+            ApplyBatchBuild(o, stationCount, readPointCount, total);
+        }
+
+        /// <summary>把批量参数写进配置并落盘（调用前已二次确认）。</summary>
+        private void ApplyBatchBuild(BatchBuildOptions o, int stationCount, int readPointCount, int total)
+        {
+            if (_host == null || _host.Settings == null) return;
+
+            if (_host.Settings.Reader == null) _host.Settings.Reader = new ReaderSettings();
+            if (_host.Settings.Reader.Devices == null) _host.Settings.Reader.Devices = new List<ReaderConfig>();
+            if (_host.Settings.Stations == null) _host.Settings.Stations = new List<Station>();
+
+            List<ReaderConfig> readers = _host.Settings.Reader.Devices;
+
+            // 设备不够就补建（IP 明显是占位，提醒工程师必须改成现场实际地址）
+            while (readers.Count < o.DeviceCount)
+            {
+                int n = readers.Count + 1;
+                ReaderConfig created = new ReaderConfig();
+                created.Id = "R" + n;
+                created.Name = "设备" + DefaultSettingsFactory.ChineseNumber(n);
+                created.Location = "";
+                created.Ip = "192.168.0." + (200 + n);
+                created.Port = 4001;
+                created.Enabled = true;
+                readers.Add(created);
+            }
+
+            if (o.ReplaceExisting) _host.Settings.Stations.Clear();
+
+            // 工位表：先按参数生成，已有同号工位不重复加
+            for (int s = 0; s < stationCount; s++)
+            {
+                string id = FormatStationId(o.StartStationNumber + (long)s * o.StationStep, o.StationIdWidth);
+                if (FindStation(id) != null) continue;
+
+                string name = RenderTemplate(o.StationNameTemplate, s + 1, id, 0, 0, 0);
+                _host.Settings.Stations.Add(new Station(id, name, NextStationSortOrder()));
+            }
+
+            uint mask = o.AntennasPerDevice >= 32
+                ? 0xFFFFFFFFu
+                : (1u << o.AntennasPerDevice) - 1u;
+
+            // 前 N 台设备按参数重建映射；其余设备保持原样
+            for (int d = 0; d < o.DeviceCount; d++)
+            {
+                ReaderConfig r = readers[d];
+                r.AntennaCount = o.AntennasPerDevice;
+                r.AntennaMask = mask;
+                r.Antennas = new List<AntennaMapping>();
+
+                for (int a = 0; a < o.AntennasPerDevice; a++)
+                {
+                    int flat = d * o.AntennasPerDevice + a;
+                    int stationIdx = flat / o.PointsPerStation;
+                    int pointIdx = flat % o.PointsPerStation;
+
+                    AntennaMapping m = new AntennaMapping(r.Id, a, "", false);
+
+                    if (stationIdx < stationCount)
+                    {
+                        string id = FormatStationId(
+                            o.StartStationNumber + (long)stationIdx * o.StationStep, o.StationIdWidth);
+
+                        m.StationId = id;
+                        m.StationName = RenderTemplate(o.StationNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
+                        m.PointName = RenderTemplate(o.PointNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
+                        m.Enabled = true;
+                        m.ReportEnabled = (pointIdx + 1) == o.ReportPointIndex;
+                    }
+
+                    r.Antennas.Add(m);
+                }
+            }
+
+            // 未被重建的设备若引用了工位表里没有的工位号，补一条站级记录，
+            // 否则总览轨道与查询下拉里看不到这些工位。
+            for (int d = 0; d < readers.Count; d++)
+            {
+                ReaderConfig r = readers[d];
+                if (r.Antennas == null) continue;
+
+                for (int i = 0; i < r.Antennas.Count; i++)
+                {
+                    AntennaMapping m = r.Antennas[i];
+                    if (m != null && m.IsMapped && FindStation(m.StationId) == null)
+                        _host.Settings.Stations.Add(
+                            new Station(m.StationId, DefaultStationName(m.StationId), NextStationSortOrder()));
+                }
+            }
+
+            _host.SaveConfigOnly();
+            Reload();
+
+            if (_main != null && _main.Overview != null)
+                _main.Overview.ReloadStations();
+
+            if (_main != null && _main.Logs != null)
+                _main.Logs.AppendNotice("批量建线：生成 " + stationCount + " 个工位 / " + readPointCount + " 个读点");
+
+            SetStatus("已生成并保存：" + stationCount + " 个工位、" + readPointCount + " 个读点、"
+                    + total + " 个天线口", "Ok");
+        }
+
+        /// <summary>工位号按起始号的位数补零（<c>0001</c> + 1 → <c>0002</c>）。</summary>
+        private static string FormatStationId(long value, int width)
+        {
+            if (width < 1) width = 4;
+
+            string s = value.ToString();
+            return s.Length >= width ? s : s.PadLeft(width, '0');
+        }
+
+        /// <summary>渲染批量建线的名称模板（<c>{n}</c> <c>{id}</c> <c>{p}</c> <c>{d}</c> <c>{a}</c>）。</summary>
+        private static string RenderTemplate(string template, int n, string id, int p, int d, int a)
+        {
+            if (string.IsNullOrWhiteSpace(template)) return "";
+
+            return template.Trim()
+                .Replace("{n}", n.ToString())
+                .Replace("{id}", id ?? "")
+                .Replace("{p}", p.ToString())
+                .Replace("{d}", d.ToString())
+                .Replace("{a}", a.ToString());
+        }
+
+        /// <summary>
         /// 校验（草稿态）：未映射 + 工位号格式 + 同设备重复映射。
         /// 保存前先看一遍，避免配错工位号直接生效。
         /// </summary>
@@ -344,11 +522,12 @@ namespace RFIDPostPro.App.ViewModels
                         continue;
                     }
 
-                    if (stationId.Length != 4 || !IsAllDigits(stationId))
+                    if (!_host.Settings.Business.IsValidStationId(stationId))
                     {
                         invalid++;
                         detail += "\n· " + group.DeviceName + " 天线 " + row.AntennaIndex
-                                + " 工位号「" + stationId + "」不是 4 位数字";
+                                + " 工位号「" + stationId + "」不符合格式规则（"
+                                + _host.Settings.Business.StationIdPattern + "）";
                         continue;
                     }
 
@@ -433,15 +612,6 @@ namespace RFIDPostPro.App.ViewModels
             return max + 1;
         }
 
-        private static bool IsAllDigits(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] < '0' || text[i] > '9') return false;
-            }
-            return true;
-        }
     }
 
     /// <summary>按设备分组的映射表。</summary>
@@ -458,20 +628,17 @@ namespace RFIDPostPro.App.ViewModels
             if (config.Antennas == null)
                 config.Antennas = new List<AntennaMapping>();
 
-            // 确保 0~7 每个物理口都有一行。配置里可能只存了部分口，
+            // 确保每个物理口都有一行。配置里可能只存了部分口，
             // 或 index 不连续（旧配置迁移过来时会出现），按口号补齐才不会漏行。
-            for (int a = 0; a < 8; a++)
-            {
-                if (config.FindAntenna(a) == null)
-                    config.Antennas.Add(new AntennaMapping(config.Id, a, "", false));
-            }
+            config.EnsureAntennaChannels();
+            int antennaCount = config.EffectiveAntennaCount;
 
-            for (int a = 0; a < 8; a++)
+            for (int a = 0; a < antennaCount; a++)
             {
                 AntennaMapping m = config.FindAntenna(a);
                 if (m == null) continue;
 
-                Rows.Add(new MappingRowViewModel(m, config.Name, owner));
+                Rows.Add(new MappingRowViewModel(m, config.Name, owner, owner.Business));
             }
 
             RefreshCount();
@@ -527,6 +694,7 @@ namespace RFIDPostPro.App.ViewModels
         private readonly AntennaMapping _mapping;
         private readonly StationsViewModel _owner;
         private readonly string _deviceName;
+        private readonly BusinessSettings _business;
 
         private string _stationIdInput;
         private string _stationNameInput;
@@ -535,11 +703,13 @@ namespace RFIDPostPro.App.ViewModels
         private bool _enabled;
         private bool _reportEnabled;
 
-        public MappingRowViewModel(AntennaMapping mapping, string deviceName, StationsViewModel owner)
+        public MappingRowViewModel(AntennaMapping mapping, string deviceName, StationsViewModel owner,
+            BusinessSettings business)
         {
             _mapping = mapping;
             _deviceName = deviceName ?? "";
             _owner = owner;
+            _business = business ?? new BusinessSettings();
 
             _stationIdInput = mapping.StationId ?? "";
             // 工位名称逐口存（客户确认表原文，如 1_1号站），不从工位表共享。
@@ -727,9 +897,9 @@ namespace RFIDPostPro.App.ViewModels
             string raw = StationIdDraft;
             if (raw.Length == 0) return null;
 
-            if (raw.Length != 4 || !IsAllDigits(raw))
+            if (!_business.IsValidStationId(raw))
             {
-                StationIdError = "工位号必须是 4 位数字，例如 0012";
+                StationIdError = "工位号格式不符合当前规则（" + _business.StationIdPattern + "）";
                 return "天线 " + _mapping.Index + "：" + StationIdError;
             }
 
@@ -782,19 +952,10 @@ namespace RFIDPostPro.App.ViewModels
             if (_owner != null) _owner.OnRowEdited();
         }
 
-        private static bool IsValidStationId(string text)
+        private bool IsValidStationId(string text)
         {
-            return !string.IsNullOrEmpty(text) && text.Length == 4 && IsAllDigits(text);
+            return _business.IsValidStationId(text);
         }
 
-        private static bool IsAllDigits(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] < '0' || text[i] > '9') return false;
-            }
-            return true;
-        }
     }
 }

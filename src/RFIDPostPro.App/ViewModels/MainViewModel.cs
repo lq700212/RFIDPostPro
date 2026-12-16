@@ -1,10 +1,13 @@
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Windows.Input;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
+using RFIDPostPro.Infrastructure.Storage;
 
 namespace RFIDPostPro.App.ViewModels
 {
@@ -52,7 +55,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.36";
+        private string _footVersionText = "v0.0.38";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -77,6 +80,8 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
         public ICommand OpenAboutCommand { get; private set; }
+        public ICommand ExportProjectCommand { get; private set; }
+        public ICommand ImportProjectCommand { get; private set; }
         public ICommand LoginCommand { get; private set; }
         public ICommand ChangePasswordCommand { get; private set; }
         public ICommand OpenUserManagerCommand { get; private set; }
@@ -121,6 +126,8 @@ namespace RFIDPostPro.App.ViewModels
                 DialogService.ShowLogsData(Settings);
             });
             OpenAboutCommand = new RelayCommand(() => DialogService.ShowAbout(this));
+            ExportProjectCommand = new RelayCommand(ExportProject);
+            ImportProjectCommand = new RelayCommand(ImportProject);
             LoginCommand = new RelayCommand(Login);
             ChangePasswordCommand = new RelayCommand(OpenChangePassword);
             OpenUserManagerCommand = new RelayCommand(OpenUserManager);
@@ -433,7 +440,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.36";
+                    return "v0.0.38";
                 }
             }
         }
@@ -628,7 +635,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.36";
+                FootVersionText = "v0.0.38";
             }
         }
 
@@ -687,6 +694,153 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(CompanyName), nameof(LineNameText),
                      nameof(DeviceSummaryText), nameof(StationSummaryText));
+        }
+
+        /// <summary>
+        /// 导出项目配置：把当前整套配置打包成 <c>.rfidproj</c> 档案，换客户/换线时整份搬走。
+        /// <para>只导出、不改运行状态，所以不打断采集。</para>
+        /// </summary>
+        private void ExportProject()
+        {
+            if (!IsDeveloper)
+            {
+                DialogService.ShowMessage("需要开发者权限", "导出/导入项目配置属于建线操作，请用开发者账号登录。",
+                    System.Windows.MessageBoxImage.Warning);
+                return;
+            }
+
+            string line = _host.Settings != null && _host.Settings.Ui != null
+                ? (_host.Settings.Ui.LineName ?? "").Trim()
+                : "";
+            if (line.Length == 0) line = "项目";
+
+            string defaultName = SanitizeFileName(line) + "-项目配置" + ProjectArchive.FileExtension;
+
+            string path = DialogService.ShowSaveFile(
+                "导出项目配置",
+                "RFID 项目档案 (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
+                    + "|JSON 文件 (*.json)|*.json",
+                defaultName);
+            if (string.IsNullOrEmpty(path)) return;
+
+            try
+            {
+                string version = typeof(MainViewModel).Assembly.GetName().Version == null
+                    ? ""
+                    : typeof(MainViewModel).Assembly.GetName().Version.ToString(3);
+
+                ProjectArchive.Save(_host.Settings, path, version);
+
+                Logs.AppendNotice("项目配置已导出：" + path);
+                DialogService.ShowMessage("导出成功",
+                    "已导出到：\n" + path + "\n\n" + ProjectArchive.Describe(_host.Settings));
+            }
+            catch (Exception ex)
+            {
+                Logs.AppendNotice("项目配置导出失败：" + ex.Message);
+                DialogService.ShowMessage("导出失败", ex.Message, System.Windows.MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>
+        /// 导入项目配置：整份替换当前配置并热更生效。
+        /// <para>
+        /// 【为什么先 TryLoad 再确认】档案可能来自别的线、别的版本，甚至根本不是本软件的
+        /// 文件。解析、规范化、校验全部通过之后才问用户"要不要替换"，坏档案一步都进不来。
+        /// </para>
+        /// </summary>
+        private void ImportProject()
+        {
+            if (!IsDeveloper)
+            {
+                DialogService.ShowMessage("需要开发者权限", "导出/导入项目配置属于建线操作，请用开发者账号登录。",
+                    System.Windows.MessageBoxImage.Warning);
+                return;
+            }
+
+            if (Stations != null && Stations.HasUnsavedChanges)
+            {
+                DialogService.ShowMessage("请先保存工位映射",
+                    "映射页还有未保存的修改。导入会整份替换配置，先保存或还原后再导入。",
+                    System.Windows.MessageBoxImage.Warning);
+                return;
+            }
+
+            string path = DialogService.ShowOpenFile(
+                "导入项目配置",
+                "RFID 项目档案 (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
+                    + "|所有文件 (*.*)|*.*");
+            if (string.IsNullOrEmpty(path)) return;
+
+            AppSettings imported;
+            string summary;
+            string error;
+
+            if (!ProjectArchive.TryLoad(path, out imported, out summary, out error))
+            {
+                DialogService.ShowMessage("导入失败", error, System.Windows.MessageBoxImage.Error);
+                return;
+            }
+
+            string message =
+                "将用这份档案替换当前全部配置（设备 / 工位映射 / 协议 / MES / 业务规则 / 界面信息）：\n\n"
+                + summary
+                + "\n\n导入后设备与 MES 会按新配置重新连接。继续吗？";
+
+            if (DialogService.ShowConfirmClear("导入项目配置", message) != true) return;
+
+            // 热更：校验 → 停采集 → 重建组件 → 恢复运行状态；失败时旧配置继续跑
+            string applyError = _host.TryApplySettings(imported, true);
+
+            if (applyError != null)
+            {
+                Logs.AppendNotice("项目配置导入未生效：" + applyError);
+                DialogService.ShowMessage("导入未生效", applyError, System.Windows.MessageBoxImage.Error);
+                return;
+            }
+
+            // 整份换过配置对象，各页手里的旧引用全部作废，必须按新配置重建
+            try { Devices.Reload(); } catch { }
+            try { Stations.Reload(); } catch { }
+            try { Overview.ReloadStations(); } catch { }
+            try { Settings.RefreshFromHost(); } catch { }
+            try { Protocol.Refresh(); } catch { }
+
+            RefreshBranding();
+
+            // 主题跟随档案（只有明确 light 才浅色，与 ThemeService/出厂口径一致）
+            bool dark = _host.Settings.Ui == null
+                || !string.Equals(_host.Settings.Ui.Theme, "light", StringComparison.OrdinalIgnoreCase);
+            if (dark != ThemeService.IsDark) ApplyTheme(dark);
+
+            Logs.AppendNotice("项目配置已导入：" + path);
+            DialogService.ShowMessage("导入成功",
+                "已按档案替换配置并重新连接设备。\n\n" + ProjectArchive.Describe(_host.Settings));
+        }
+
+        /// <summary>把产线名等用户文本变成合法文件名（去掉 \ / : * ? " &lt; &gt; | 等）。</summary>
+        private static string SanitizeFileName(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "项目";
+
+            char[] invalid = Path.GetInvalidFileNameChars();
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                bool bad = false;
+
+                for (int j = 0; j < invalid.Length; j++)
+                {
+                    if (invalid[j] == c) { bad = true; break; }
+                }
+
+                sb.Append(bad ? '_' : c);
+            }
+
+            string result = sb.ToString().Trim();
+            return result.Length == 0 ? "项目" : result;
         }
 
         /// <summary>

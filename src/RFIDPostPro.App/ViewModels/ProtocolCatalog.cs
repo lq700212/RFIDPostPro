@@ -329,6 +329,12 @@ namespace RFIDPostPro.App.ViewModels
                     Choice<EpcDecodeMode>("business.epcDecode", "解码方式",
                         "提取载体号之前的第一步。标签里直接写了可读编码（如 30 32 34 34 = 0244）选「十六进制转 ASCII」。",
                         s => s.Business.EpcDecode, (s, v) => s.Business.EpcDecode = v),
+                    Num("business.carrierDecimalBytes", "十进制取前 N 字节",
+                        "解码方式选「十六进制转十进制」时，只把前 N 个字节当整数（12 字节 = 前 24 个十六进制字符）。"
+                        + "0 = 整串。本线填 12：前 12 字节是盘子序列号，后 12 字节是芯片 TID。", "字节",
+                        s => s.Business.CarrierDecimalBytes, (s, v) => s.Business.CarrierDecimalBytes = v)
+                        .When(s => s.Business.DecodeMode == RFIDPostPro.Domain.Configuration.EpcDecodeMode.HexToDecimal
+                                || s.Business.DecodeMode == RFIDPostPro.Domain.Configuration.EpcDecodeMode.ReverseHexToDecimal),
                     Choice<EpcExtractMode>("business.epcExtract", "提取方式",
                         "从解码后的文本里怎么得到载体号。规则复杂时用正则。",
                         s => s.Business.EpcExtract, (s, v) => s.Business.EpcExtract = v),
@@ -397,6 +403,12 @@ namespace RFIDPostPro.App.ViewModels
                         "路线不对的记录是只告警，还是不发给 MES。",
                         s => s.Business.RouteAction, (s, v) => s.Business.RouteAction = v)
                         .When(s => s.Business.RouteCheckEnabled)),
+
+                new GroupDef("station", "工位编号", "工位号格式 · 映射页与批量建线的校验口径",
+                    Memo("business.stationIdPattern", "工位号格式（正则）",
+                        "「工位映射」与「批量建线」都按这个正则校验工位号。默认 ^\\d{4}$ = 4 位数字（如 0001）。"
+                        + "换项目时改成实际格式，比如 ^[A-Z]\\d{3}$。写坏的正则会自动退回默认规则并在保存时提示，不会让映射页失效。",
+                        s => s.Business.StationIdPattern, (s, v) => s.Business.StationIdPattern = v).AsMono()),
 
                 new GroupDef("resend", "重发与队列", "上报失败怎么办 · 断线时缓存多少",
                     Toggle("business.enableResend", "启用重发",

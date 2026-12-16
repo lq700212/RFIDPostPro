@@ -32,8 +32,8 @@ namespace RFIDPostPro.App.Views
             TextBox box = sender as TextBox;
             if (box == null || box.Name != "StationIdBox") return;
 
-            // 工位号只有 4 位：点一下全选，直接输入覆盖。
-            // 否则光标落在末尾时再输入会被 MaxLength 挡住，看起来像"点不动"。
+            // 点一下全选，直接输入覆盖（工位号格式由配置决定，长度不再写死）。
+            // 否则光标落在末尾时再输入会追加，看起来像"改不动"。
             if (!box.IsKeyboardFocusWithin)
             {
                 e.Handled = true;

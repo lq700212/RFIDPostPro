@@ -9,10 +9,12 @@
         d:DataContext="{d:DesignInstance Type=vm:ConfirmDialogViewModel}"
         Title="{Binding Title}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="480" Height="240"
+        Width="480" MinHeight="200" MaxHeight="620"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
+        Resizeable="False"
         FontFamily="{DynamicResource Fn.UiFont}"
         FontSize="{DynamicResource Fn.FontSize}">
 

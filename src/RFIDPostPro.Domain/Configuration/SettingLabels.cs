@@ -192,7 +192,7 @@ namespace RFIDPostPro.Domain.Configuration
             switch (v)
             {
                 case EpcDecodeMode.HexToAscii: return "标签里直接写了可读编码时用，如 30 32 34 34 → 0244。";
-                case EpcDecodeMode.HexToDecimal: return "整串十六进制当一个大整数，转成十进制文本。";
+                case EpcDecodeMode.HexToDecimal: return "十六进制当整数转十进制文本；「十进制取前 N 字节」大于 0 时只取前段（本线取前 12 字节：0x751 → 1873）。";
                 case EpcDecodeMode.ReverseHexToDecimal: return "字节顺序颠倒后当整数转十进制（小端编码的数字标签）。";
                 default: return "直接拿十六进制文本去做下一步提取。";
             }

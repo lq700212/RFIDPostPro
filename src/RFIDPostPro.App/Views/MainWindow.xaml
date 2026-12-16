@@ -379,14 +379,16 @@
             </ui:KxSettingsButton>
 
             <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
-                   Placement="Bottom" HorizontalOffset="-343" VerticalOffset="6"
+                   Placement="Bottom" HorizontalOffset="-379" VerticalOffset="-30"
                    StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
               <!--
                 库控件 KxShadowCard（V2.10.6）：内部自动处理阴影留白（Grid Margin）+ 独立投影层，
                 不再手写三层结构；正文层不挂 Effect，四角不会被弹出窗口硬裁。
-                CardWidth=372 是卡片本体宽（不含留白），总宽 = 372 + 36×2，与改前像素一致；
-                ShadowMargin 显式锁 36 是为保持原位置/原留白。Popup 偏移沿用原值（-343 / 6），
-                不要动，否则菜单会相对齿轮跑位。
+                CardWidth=372 是卡片本体宽（不含留白），ShadowMargin 显式锁 36。
+                Popup 定位原点在含留白的外框左上角：要恢复 0.0.33 无留白时卡片紧贴按钮的位置
+                （卡片本体偏移 -343 / 6），两个偏移必须各扣掉 36px 留白：
+                HorizontalOffset = -343 - 36 = -379，VerticalOffset = 6 - 36 = -30。
+                若沿用 -343 / 6，可见卡片会向右、向下各偏 36px，看起来离按钮太远。
               -->
               <ui:KxShadowCard CardWidth="372" ShadowMargin="36"
                                CornerRadius="13" Padding="6"
@@ -497,6 +499,56 @@
                                           ChipPadding="7,0"
                                           ChipFontSize="11"
                                           ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
+                  <TextBlock Text="项目档案" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="13,7,0,3"
+                             Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}" />
+
+                  <!-- 换客户/换线：整份配置打包搬走，不用逐项抄 -->
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="导出项目配置"
+                          Command="{Binding ExportProjectCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="&#xE898;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                   Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="导出项目配置" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="设备 · 映射 · 协议 · MES 打包" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="导入项目配置"
+                          Command="{Binding ImportProjectCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                   Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="导入项目配置" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="整份替换并重新连接" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
                     </Grid>
                   </Button>
 

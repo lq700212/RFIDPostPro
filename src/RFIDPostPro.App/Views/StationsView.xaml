@@ -162,9 +162,15 @@
                            Margin="9,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
 
-              <Button Content="校验" Style="{StaticResource AppSmallButton}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"
-                      Command="{Binding ValidateCommand}" />
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="批量建线" Style="{StaticResource AppSmallButton}"
+                        Margin="0,0,8,0"
+                        Command="{Binding BatchBuildCommand}"
+                        IsEnabled="{Binding CanEdit}"
+                        AutomationProperties.Name="批量建线" />
+                <Button Content="校验" Style="{StaticResource AppSmallButton}"
+                        Command="{Binding ValidateCommand}" />
+              </StackPanel>
             </Grid>
           </Border>
 
@@ -286,13 +292,12 @@
                                          Foreground="{DynamicResource MutedBrush}"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                              <!-- 工位号：4 位数字，点一下全选，直接输入覆盖 -->
+                              <!-- 工位号：格式由 business.stationIdPattern 决定（默认 4 位数字），点一下全选 -->
                               <Grid Grid.Column="1" Margin="7,0">
                                 <TextBox x:Name="StationIdBox"
                                          Style="{StaticResource MappingStationIdBox}"
                                          Text="{Binding StationIdInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          AutomationProperties.Name="{Binding StationIdAutomationName}"
-                                         MaxLength="4"
                                          PreviewMouseLeftButtonDown="MappingCell_PreviewMouseLeftButtonDown"
                                          GotKeyboardFocus="MappingCell_GotKeyboardFocus"
                                          PreviewKeyDown="MappingCell_PreviewKeyDown" />

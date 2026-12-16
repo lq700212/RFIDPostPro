@@ -17,6 +17,8 @@ namespace RFIDPostPro.Domain.Protocols
     ///   解码 = 十六进制转 ASCII，提取 = 整串</item>
     /// <item>EPC 末尾 4 位十六进制数字就是载体号：解码 = 不解码，提取 = 末 4 位</item>
     /// <item>EPC 是一个大整数、载体号是它的十进制值：解码 = 转十进制，提取 = 整串</item>
+    /// <item>EPC 前段是序列号、后段是芯片 TID（本线）：解码 = 转十进制且只取前 12 字节，
+    ///   提取 = 整串，<c>0x751</c> → <c>1873</c></item>
     /// <item>规则复杂：解码后用正则，取 <c>carrier</c> 命名组</item>
     /// </list>
     /// </para>
@@ -44,6 +46,7 @@ namespace RFIDPostPro.Domain.Protocols
         private readonly int _start;
         private readonly int _length;
         private readonly int _padWidth;
+        private readonly int _decimalBytes;
 
         public CarrierParser(BusinessSettings settings)
         {
@@ -55,6 +58,7 @@ namespace RFIDPostPro.Domain.Protocols
             _start = Math.Max(0, settings.CarrierStart);
             _length = Math.Max(1, settings.CarrierLength);
             _padWidth = Math.Max(0, settings.CarrierPadWidth);
+            _decimalBytes = Math.Max(0, settings.CarrierDecimalBytes);
 
             string pattern = string.IsNullOrWhiteSpace(settings.EpcParseRegex)
                 ? DefaultPattern
@@ -161,7 +165,12 @@ namespace RFIDPostPro.Domain.Protocols
                     {
                         if (!IsHex(hex) || (hex.Length & 1) != 0) return false;
 
-                        byte[] bytes = new byte[hex.Length / 2];
+                        // 只取前 N 字节：本线 24 字节 EPC 的前 12 字节才是盘子序列号，
+                        // 后 12 字节是芯片 TID；整串转十进制会得到一个 33 位大数。
+                        int byteCount = hex.Length / 2;
+                        if (_decimalBytes > 0 && byteCount > _decimalBytes) byteCount = _decimalBytes;
+
+                        byte[] bytes = new byte[byteCount];
                         for (int i = 0; i < bytes.Length; i++)
                             bytes[i] = byte.Parse(hex.Substring(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 

@@ -76,6 +76,20 @@ namespace RFIDPostPro.App.Services
             return dialog.ShowDialog();
         }
 
+        /// <summary>批量建线弹窗（返回 true = 用户点了生成）。</summary>
+        public static bool? ShowBatchBuild(BatchBuildViewModel vm)
+        {
+            if (vm == null) return false;
+
+            BatchBuildDialog dialog = new BatchBuildDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
         /// <summary>设备详情弹窗。</summary>
         public static bool? ShowDeviceDetail(DeviceDetailViewModel vm)
         {
@@ -146,6 +160,23 @@ namespace RFIDPostPro.App.Services
             dialog.FileName = defaultFileName;
             dialog.AddExtension = true;
             dialog.OverwritePrompt = true;
+
+            if (!string.IsNullOrEmpty(initialDirectory))
+                dialog.InitialDirectory = initialDirectory;
+
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
+        /// <summary>
+        /// 选择打开路径（导入项目档案等"读文件"的场景）。返回 null = 用户取消。
+        /// </summary>
+        public static string ShowOpenFile(string title, string filter, string initialDirectory = null)
+        {
+            Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog();
+            dialog.Title = title;
+            dialog.Filter = filter;
+            dialog.CheckFileExists = true;
+            dialog.Multiselect = false;
 
             if (!string.IsNullOrEmpty(initialDirectory))
                 dialog.InitialDirectory = initialDirectory;

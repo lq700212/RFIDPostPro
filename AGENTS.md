@@ -127,6 +127,38 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 固件版本解析前必须校验命令字，否则会把无关报文的数据字节拼成假版本号。
 生产连接通道由 `ReaderClient.Transact` 的 `TryTakeReply` 过滤，不需要在体检里重复处理。
 
+### 8. 通用化配置项（换一条线只改配置，不改代码）
+
+> 目标是"一份程序适配任意类似 RFID 项目"。以下结构参数**已在配置/界面里**，
+> 新增功能不许再按本线「6 台×8 口 / 24 站 / 4 位工位号」写死。
+
+| 参数 | 配置位置 | 默认 / 说明 |
+| --- | --- | --- |
+| 设备台数 / IP / 端口 / 串口 | 「设备与通讯」页或 `appsettings.json → Reader.Devices` | 出厂 6 台 TCP（旧线实测值，换线必改） |
+| 每台天线口数 | 设备编辑弹窗「天线口数」→ `ReaderConfig.AntennaCount` | 1~32，出厂 8；`AntennaMask`（uint）决定哪些口物理通电 |
+| 工位号格式 | 「通用配置」→「工位编号」→ `StationIdPattern` | 正则，默认 `^\d{4}$`；坏正则自动回落出厂规则 |
+| 天线→工位映射 | 「工位映射」页逐口表，或「批量建线」一次生成 | 批量建线支持设备数×口数×每站读点数×模板一次成型，生成即落盘 |
+| 协议帧格式 / 命令 / 应答解析 | 「通用配置」页（`FrameFormatSettings` / `ReaderCommandSet` / `TagReplyFormat`） | 默认 QBG985N 手册 V4.2.0 口径 |
+| 载体号解码 / 提取 | 「通用配置 → 载体号与过滤」（`EpcDecode` / `CarrierDecimalBytes` / `EpcExtract` / `EpcParseRegex`） | 本线已确认：`HexToDecimal` + 取前 12 字节（`0x751` → `1873`）；`CarrierDecimalBytes=0` 为整串 |
+| MES 地址 / 报文模板 / 上报策略 | 「通用配置 → MES 对接」 | 出厂为旧线实测值，换线必改 |
+| 整套配置搬家 | 设置菜单「项目档案」导出/导入 `.rfidproj` | JSON + `Format/Version` 校验，导入先解析校验再确认替换，最后热更 |
+
+**双开关语义（不要合并）**：`AntennaMask` = 物理通电（读写器硬件层面开哪几口），
+`AntennaMapping.Enabled` = 参与业务（是否轮询/映射工位）。两者可以不一致：
+空口停用（不参与业务）但仍通电、或物理不通电的口保留映射待接线。
+
+### 9. 载体号 = EPC 前 12 字节大端十进制（本线已确认，2026-12-16 现场计算器核对）
+
+- 现场核对：`HEX 751 = DEC 1873` = 盘子 `X1873`；`0x752` = `1874`（另一盘）。
+- 24 字节 EPC = **12 字节序列号 + 12 字节 Impinj TID**（`E280...` 不参与），
+  所以解码必须只取前 12 字节：`EpcDecode=HexToDecimal` + `CarrierDecimalBytes=12`，
+  提取仍用 `Regex` 整串 → `1873`；上报 `@X1873&0004:OK`。
+- 模板里的 `X` 是固定字符、`CarrierId` 不带 X；数据页显示的 `X` 是
+  `Carrier.DisplayId` / `RecordsViewModel.CarrierText` 拼的，别误认为 EPC 内容。
+- **不要退回整串透传 / `None`**：那样会把 48 位 hex 整串当载体号发出，MES 必回 ERR。
+- 换线只改配置：`CarrierDecimalBytes=0` 为整串转十进制；ASCII 编码标签改 `HexToAscii`；
+  小端编码改 `ReverseHexToDecimal`（截取发生在反转之前）。
+
 ## 铁律（违反即返工）
 
 1. **文件编码必须 UTF-8**。写文件用 write/edit 工具。
@@ -240,7 +272,10 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 拖动时针时宿主值被反复重置、拖动状态丢失 | `PushToHost` 用越界 `Hour`（24+）合成 `DateTime`，`DateTime` 自动进位到次日，与界面日期不一致被当成"宿主夹紧了值" | 合成 `DateTime` 与一致性比较都用 `Mod(Hour,24)`；判定夹紧前不要拿越界值与归一化后的值比 |
 | 表盘上想拖时针却拖成了分针 | 两针在 12 点附近重合，只看角度差无法区分 | `PickHand` 先用角度差（明显更小者优先），重合/接近时按半径：内圈（< 0.55R）时针、外圈分针；按下本身不改值 |
 | 日期卡片「上午/下午」标签、底部预览文字比同行按钮/大字高几像素（不居中） | 这两个是**显式设了 `Height` 的 `TextBlock`**：文字从内容区顶部排，`VerticalAlignment=Center` 只决定元素在父容器里怎么摆，管不到文字在自身高度内居中 | 套一层同尺寸 `Grid`（`Background=Transparent` 才有整格命中热区），`TextBlock` 不设 `Height`、靠 `VerticalAlignment=Center` 真正居中（库内 `KxDateTimePicker.PlaceCenteredText`）；WinForms 用 `Label`+`MiddleCenter` 无此坑 |
-| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给。`HorizontalOffset` / `VerticalOffset` 保持原值不要改（留白不需要补偿，实测减 36 会让菜单左移上移 36px）。见 `MainWindow.xaml` 的 `SettingsPopup` |
+| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给 |
+| 弹窗离按钮太远（设置菜单从贴钮变成下方一大截） | `KxShadowCard` 把阴影留白算进 Popup 外框，`Popup` 的 `HorizontalOffset`/`VerticalOffset` 原点变成外框（含留白）左上角；沿用无留白时代的 -343 / 6 会让可见卡片向右、向下各偏 36px。**留白必须补偿**：以 0.0.33 无留白卡片位置 `-343 / 6` 为准，各减去 `ShadowMargin=36` → `-379 / -30`（见 `MainWindow.xaml` 的 `SettingsPopup`），不可直接抄原偏移 |
+| 设备编辑弹窗把口数从 8 改到 16，新增的 8~15 口显示灰色「未启用」且点不动 | 勾选暂存表被 `AntennaMask` 填满了 32 位（新建设备掩码只有低 8 位是 1，高 24 位是 0），"新增口默认启用"的分支永远走不到 | 只把**当前口数范围内**的掩码位读进暂存表，其余口不在字典里，重建时才会走 `on = true`。改口数逻辑集中在 `DeviceEditorViewModel.RebuildAntennas`，不要在别处另存一份 |
+| 弹窗（设备编辑 / 通用确认）内容多了被裁、底部按钮区浮在内容上或出滚动条 | 窗口写死 `Height`，内容随数据/权限/口数变化就超 | 内容高度会变的弹窗一律 `Width` 固定 + `MinHeight/MaxHeight` + `SizeToContent="Height"`；内容里已有 `ScrollViewer` 时超 `MaxHeight` 自动滚动，不要靠写死高度猜 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -301,7 +336,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | `KxThemeSwitchButton` | 顶栏深/浅主题开关 |
 | `KxSettingsButton` | 顶栏设置按钮（V0.0.30 起，V0.0.31 改字体齿轮字形）：32px 圆壳 + 字体齿轮字形（`Segoe MDL2 Assets` U+E713、16px）+ 点击 Spin（从当前角续转一圈）+ 悬停预转一齿距（45°）。宿主给配色五件套 + `Click`；菜单展开高亮用 `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger 只改 `Foreground`。字形与动效由库 V2.10.1 定稿，不要在宿主覆盖图标 |
 | `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
-| `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽，Popup 偏移不要补偿。`SettingsPopup` 已接入，后续新 Popup/浮层一律用它 |
+| `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽。Popup 定位原点在**含留白的外框**，要恢复无留白时代可见卡片的位置必须把偏移减去留白（`SettingsPopup`: `-343/6` → `-379/-30`，各减 36）；沿用原值会让卡片右下偏 36px、离按钮太远。`SettingsPopup` 已接入，后续新 Popup/浮层一律用它 |
 | `CapsuleRadiusConverter` | `StatusChip` 样式、`AppSwitch` 轨道等无法换标签的模板内部 |
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
@@ -324,7 +359,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.36**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.38**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -497,7 +532,8 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 - [ ] **默认 MES 地址是旧线实测值**（`10.254.0.12:6001`），现场必须改。
 - [ ] 报表/统计功能未做（当前只有查询 + 导出）。
 - [ ] 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、文本分隔符协议、
-      记录归档回放、手动补过账、超过 8 口的天线（扩展思路见 `Docs/00_项目总纲.md` §十）。
+      记录归档回放、手动补过账（扩展思路见 `Docs/00_项目总纲.md` §十）。
+      ~~超过 8 口的天线~~ 已于 v0.0.37 支持（1~32 口，`ReaderConfig.AntennaCount`）。
 - [ ] 未做 24 小时以上稳定性测试。
 - [ ] **设备一（192.168.0.171）设天线后仍轮转全部天线**：2026-12-12 现场报文流里设天线
       1/4/5/6/7/0 时，标签仍出现在天线 2/3，盘存结束帧天线号恒为 `07`；设备二正常回显所设天线。

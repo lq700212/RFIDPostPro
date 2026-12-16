@@ -80,16 +80,20 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>
         /// 命令模板的基础变量表：设备地址、盘存参数、快速轮询参数、
-        /// <c>ant0</c>~<c>ant7</c>（该天线口参与轮询填 0 基天线号，否则填 255 表示"不轮询"）。
+        /// <c>ant0</c>~<c>antN</c>（该天线口参与轮询填 0 基天线号，否则填 <c>255</c> 表示"不轮询"）。
         /// 调用方再往里加 <c>{ant}</c> 等本次命令专属的变量。
         /// </summary>
         /// <param name="address">设备地址</param>
         /// <param name="settings">读写器配置</param>
         /// <param name="activeAntennas">
-        /// 参与轮询的天线口集合（快速轮询用）；传 null 表示 8 口全部参与。
+        /// 参与轮询的天线口集合（快速轮询用）；传 null 表示全部参与。
+        /// </param>
+        /// <param name="antennaCount">
+        /// 设备物理口数（决定生成多少个 <c>antN</c> 变量）。
+        /// 至少生成 8 个，保证默认快速轮询模板在 4 口设备上也能渲染（多余口填 255）。
         /// </param>
         public static Dictionary<string, int> BaseVariables(int address, ReaderSettings settings,
-            ISet<int> activeAntennas = null)
+            ISet<int> activeAntennas = null, int antennaCount = 8)
         {
             Dictionary<string, int> vars = new Dictionary<string, int>(24);
             vars["addr"] = address;
@@ -100,7 +104,8 @@ namespace RFIDPostPro.Domain.Configuration
             vars["stay"] = settings == null ? 1 : settings.FastInventoryStay;
             vars["interval"] = settings == null ? 0 : settings.FastInventoryIntervalMs;
 
-            for (int i = 0; i < 8; i++)
+            int slots = Math.Max(8, antennaCount);
+            for (int i = 0; i < slots; i++)
                 vars["ant" + i] = activeAntennas == null || activeAntennas.Contains(i) ? i : 255;
 
             return vars;
@@ -186,7 +191,7 @@ namespace RFIDPostPro.Domain.Configuration
             vars["repeat"] = 1;
             vars["stay"] = 1;
             vars["interval"] = 0;
-            for (int i = 0; i < 8; i++) vars["ant" + i] = 0;
+            for (int i = 0; i < 32; i++) vars["ant" + i] = 0;
             return vars;
         }
 

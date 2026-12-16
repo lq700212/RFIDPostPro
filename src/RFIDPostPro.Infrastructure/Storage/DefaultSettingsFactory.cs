@@ -238,7 +238,8 @@ namespace RFIDPostPro.Infrastructure.Storage
                 r.Ip = DefaultIps[i];
                 r.Port = 4001;
                 r.Enabled = true;
-                r.AntennaMask = 255;
+                r.AntennaCount = 8;
+                r.AntennaMask = 0xFF;
 
                 AntennaSeed[] seeds = DeviceAntennas[i];
                 for (int a = 0; a < seeds.Length; a++)
@@ -274,9 +275,10 @@ namespace RFIDPostPro.Infrastructure.Storage
             r.Ip = "192.168.0." + (200 + n);    // 明显是占位，提醒工程师必须改
             r.Port = 4001;
             r.Enabled = true;
-            r.AntennaMask = 255;
+            r.AntennaCount = 8;
+            r.AntennaMask = 0xFF;
 
-            for (int a = 0; a < 8; a++)
+            for (int a = 0; a < r.EffectiveAntennaCount; a++)
                 r.Antennas.Add(new AntennaMapping(r.Id, a, "", false));   // 未映射：界面标黄
 
             return r;

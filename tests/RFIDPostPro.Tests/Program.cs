@@ -170,21 +170,45 @@ namespace RFIDPostPro.Tests
             ascii.EpcExtract = EpcExtractMode.Whole.ToString();
             Equal("ASCII 解码", "0244", ParseCarrier(ascii, "30323434"));
 
-            // 取末 4 位（默认规则）
+            // 取末 4 位（十六进制文本，不解码）
             BusinessSettings last4 = new BusinessSettings();
+            last4.EpcDecode = EpcDecodeMode.None.ToString();
             last4.EpcExtract = EpcExtractMode.LastN.ToString();
             last4.CarrierLastN = 4;
             Equal("末 4 位", "3435", ParseCarrier(last4, "E20034120133FE0001533435"));
 
             // 正则 + 补零
             BusinessSettings regex = new BusinessSettings();
+            regex.EpcDecode = EpcDecodeMode.None.ToString();
             regex.EpcParseRegex = @"^(?<carrier>\d+)$";
             regex.CarrierPadWidth = 4;
             Equal("正则 + 补零", "0244", ParseCarrier(regex, "244"));
 
             // 默认规则（整串透传）必须任何标签都解析得出，不能静默丢弃
             BusinessSettings pass = new BusinessSettings();
+            pass.EpcDecode = EpcDecodeMode.None.ToString();
             Equal("默认整串透传", "E20034120133FE0001533435", ParseCarrier(pass, "E20034120133FE0001533435"));
+
+            // 本线口径：24 字节 EPC 的前 12 字节是大端序列号，转十进制即盘子号。
+            // 现场计算器核对：0x751 = 1873（X1873），0x752 = 1874（X1874）。
+            BusinessSettings ptm = new BusinessSettings();
+            Equal("前 12 字节转十进制 1873", "1873", ParseCarrier(ptm, "000000000000000000000751E280117120000062E9FA09B1"));
+            Equal("前 12 字节转十进制 1874", "1874", ParseCarrier(ptm, "000000000000000000000752E280117120000062E9FA09B1"));
+
+            // 0 = 整串（老口径 / 短标签），不能因为新增截断把整串解析弄坏
+            BusinessSettings wholeDecimal = new BusinessSettings();
+            wholeDecimal.CarrierDecimalBytes = 0;
+            Equal("整串转十进制", "69943858114809180173949416501", ParseCarrier(wholeDecimal, "E20034120133FE0001533435"));
+
+            // 端到端：真实 24 字节 EPC → 载体号 1873 → 上报报文 @X1873&0004:OK
+            // （现场计算器核对：HEX 751 = DEC 1873；0x752 = 1874 对应另一盘）
+            string realCarrier = ParseCarrier(new BusinessSettings(), "000000000000000000000751E280117120000062E9FA09B1");
+            Equal("端到端载体号", "1873", realCarrier);
+            ReadRecord realRecord = new ReadRecord();
+            realRecord.CarrierId = realCarrier;
+            realRecord.StationId = "0004";
+            Equal("端到端上报报文", "@X1873&0004:OK",
+                MesMessageCodec.BuildUpText(realRecord, new MesSettings(), 1));
 
             // 过滤：信号门限 / 忽略前缀
             BusinessSettings filterCfg = new BusinessSettings();

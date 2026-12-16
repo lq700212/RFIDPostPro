@@ -6,6 +6,103 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.38] — 2026-12-16 载体号解析：EPC 前 12 字节大端转十进制（本线现场确认口径）
+
+> 背景：现场用计算器核对 `HEX 751 = DEC 1873`，确认盘子号就是 EPC 前 12 字节
+> 按大端转十进制的值（`0x751` → `X1873`，`0x752` → `X1874`，后 12 字节是芯片 TID）。
+> 原配置 `EpcDecode=None + 整串透传` 会把 48 位十六进制整串当载体号上报，
+> MES 查不到必回 ERR；读取本身（24 字节 EPC + TID、PC 长度、去重窗口）没有问题。
+
+### 新增
+
+- **`BusinessSettings.CarrierDecimalBytes`**（`0` = 整串，默认 `12`）：
+  `EpcDecode` 为 `HexToDecimal` / `ReverseHexToDecimal` 时只取前 N 字节转十进制，
+  24 字节 EPC 的前 12 字节 → `0x751` = `1873`；`Validate()` 校验 0~64。
+- **通用配置 → 载体号与过滤** 新增「十进制取前 N 字节」输入框
+  （解码方式选十六进制转十进制 / 字节倒序转十进制时显示）。
+- 单测：真实 24 字节 EPC → `1873` / `1874`、`CarrierDecimalBytes=0` 整串、端到端
+  `@X1873&0004:OK`。
+
+### 修复
+
+- 设置菜单弹窗离齿轮按钮太远：迁移 `KxShadowCard` 后沿用无留白时代的偏移
+  `-343 / 6`，可见卡片被 36px 阴影留白向右下推远；按留白补偿回
+  `-379 / -30`，可见卡片位置恢复 0.0.33 的紧贴距离。
+
+### 变更
+
+- `BusinessSettings` 出厂默认改为 `HexToDecimal` + `CarrierDecimalBytes=12`
+  （换线改配置即可）；`00_ExeBuild/appsettings.json` 同步。
+- `SettingLabels` 的 `HexToDecimal` 提示补「取前 N 字节」说明。
+
+### 文档与截图（含 0.0.37 通用化）
+
+- `README.md`：补载体号默认口径（EPC 前 12 字节大端转十进制，后 12 字节 TID）、
+  文档表补 `MES位置注册与确认事项.xlsx` / `PTM主数据分工确认与信息需求.md` /
+  `上海旧线调研清单.md`，明确代码出厂默认值与运行目录 `appsettings.json` 的区别；
+  8 张界面截图用 `tools/UiShot` 重新生成（页脚 v0.0.38），删除已废弃的 `06c_protocol_frame.png`。
+- `Docs/00_项目总纲.md`：版本基线改 v0.0.38；同步载体号默认配置
+  （`epcDecode=HexToDecimal` + `carrierDecimalBytes=12`）与 §8 默认值纪律、§6.4 交付表与
+  待客户确认状态、78 条断言、v0.0.37/v0.0.38 已实现说明，清理旧「整串透传」表述。
+- `Docs/MES位置注册与确认事项.xlsx`：`待客户确认` 第 4/5 项标注 2026-12-16 已确认
+  （EPC 前 12 字节十进制 / 现场样本），第 6 项保留位数与补前导零待确认，
+  底部出厂默认值说明同步为十进制口径。
+- `Docs/PTM主数据分工确认与信息需求.md`：撤下已确认的载体号规则 / EPC 样本两项，
+  保留其余分工与信息需求。
+- `Docs/上海旧线调研清单.md`：按已确认事实重写为 2026-12-17 现场调研清单
+  （已确认事实、P0/P1 必查项、抓包 / MES 同源 / 位置表维护 / 盘子号绑定 / 设备网络 PLC、访谈与纪要模板）。
+- `AGENTS.md`：§8 通用化配置、§9 载体号十进制口径、复用矩阵与坑位表
+  （`KxShadowCard` 留白偏移补偿）及版本号 v0.0.38 同步。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj` 78 项全 PASS；
+- 离屏截图目检通用配置 → 载体号与过滤：新增「十进制取前 N 字节 = 12」正常显示；
+- 真机整屏截图目检设置菜单：可见卡片恢复紧贴顶栏下方、右缘与齿轮按钮齐平的旧距离。
+
+## [0.0.37] — 2026-12-16 通用化：天线口数 / 工位号格式 / 批量建线 / 项目档案
+
+> 背景：原实现按本线「6 台×8 口 / 24 站」写死，换一条线要改代码或手填几十行映射。
+> 本次把结构参数全部配置化，并补上"整套配置搬家"的出口，目标是一份程序适配任意类似 RFID 项目。
+
+### 新增
+
+- **天线口数参数化**（1~32 口）：
+  - `ReaderConfig.AntennaCount` / `EffectiveAntennaCount` / `EnsureAntennaChannels()`；
+    `AntennaMask` 由 `byte` 扩为 `uint`；新建设备默认 8 口全开（`0xFF`）。
+  - `ReaderPoller`、`ReaderCommandSet.BaseVariables(antennaCount)`、`DefaultSettingsFactory`、
+    `DeviceDetailViewModel`、`StationsViewModel` 全部去掉 `a < 8` 硬编码。
+  - 设备编辑弹窗新增「天线口数」输入框（1~32），勾选区由 `UniformGrid 8 列` 改 `WrapPanel`；
+    改口数时缩回再放大保留原勾选，新增口默认启用。
+- **工位号格式参数化**：`AppSettings.StationIdPattern`（正则，默认 `^\d{4}$`）+
+  `IsValidStationId`（坏正则回落出厂规则）；映射页工位号输入去掉 `MaxLength="4"` 与
+  「必须是 4 位数字」写死文案，校验统一走配置；「通用配置」新增「工位编号」分组，
+  正则可在界面直接改，保存时 `Validate()` 拦非法正则。
+- **批量建线**：`Views/BatchBuildDialog` + `BatchBuildViewModel`（设备数 / 每台口数 / 每站读点数 /
+  起始工位号 / 步长 / 名称模板 / 读点名模板 / 上报读点 / 清空现有 + 实时预览与校验）；
+  生成即落盘（二次确认），之后可回映射表微调。工具栏入口「批量建线」。
+- **项目档案（.rfidproj）导入导出**：`Infrastructure/Storage/ProjectArchive`
+  （JSON + 元信息 + `Format/Version` 校验，先写 tmp 再替换）；设置菜单「项目档案」
+  导出/导入（仅 dev），导入后 6 处页面刷新 + 主题跟随档案。
+
+### 修复
+
+- 设备编辑弹窗把 `AntennaMask` 高 32 位全填进勾选暂存表，扩口数时新口（8~15）显示成灰色
+  「未启用」且点不动 —— 只填当前口数范围。
+- 设备编辑弹窗固定 `Height="600"`，16 口以上内容被裁、底部出现滚动条 —— 改
+  `MinHeight/MaxHeight + SizeToContent="Height"`，随口数自适应。
+- 通用确认框固定 `Height="240"`，长确认文案（如导入档案摘要）被裁 —— 同步改
+  `SizeToContent="Height"` + `MaxHeight="620"`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；
+- 真机目检：添加读写器弹窗口数 8→16 按钮数量与配色即时变化、新增口默认启用、
+  窗口高度自适应无滚动条；批量建线弹窗 600×630 内容完整无滚动条；
+- 项目档案导出 → 读回 `.rfidproj` 校验 `Format/Version/Summary/Settings`（6 台 / 48 口 /
+  24 站 / 48 已映射），导入 → 确认框 → 热更生效。
+
 ## [0.0.36] — 2026-12-15 圆角阴影 Popup 卡片沉淀为库控件 KxShadowCard
 
 > 背景：0.0.35 为修复「设置与工具」菜单圆角，在宿主里手写了

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 
@@ -433,13 +434,17 @@ namespace RFIDPostPro.Domain.Configuration
         public BusinessSettings()
         {
             // —— 标签解析 ——
-            EpcDecode = EpcDecodeMode.None.ToString();
+            // 本线已确认口径（2026-12-16 现场计算器核对）：EPC 前 12 字节是大端序列号，
+            // 转十进制就是盘子号——0x751 = 1873、0x752 = 1874；后 12 字节是芯片 TID，不参与。
+            // 换线只改配置：编码不同就换 EpcDecode，位数不同就改 CarrierDecimalBytes。
+            EpcDecode = EpcDecodeMode.HexToDecimal.ToString();
             EpcExtract = EpcExtractMode.Regex.ToString();
             EpcParseRegex = CarrierParser.DefaultPattern;
             CarrierLastN = 4;
             CarrierStart = 0;
             CarrierLength = 4;
             CarrierPadWidth = 0;
+            CarrierDecimalBytes = 12;
 
             // —— 标签过滤 ——
             RssiMinDbm = 0;
@@ -458,6 +463,9 @@ namespace RFIDPostPro.Domain.Configuration
             RouteCheckEnabled = false;
             RouteStations = "";
             RouteAction = RFIDPostPro.Domain.Configuration.RouteAction.Warn.ToString();
+
+            // —— 工位号格式 ——
+            StationIdPattern = DefaultStationIdPattern;
 
             // —— 重发 ——
             ResendIntervalSeconds = 30;
@@ -486,6 +494,13 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>载体号不足这么多位时左补零（如 4 位补零：<c>244</c> → <c>0244</c>）；0 = 不补。</summary>
         public int CarrierPadWidth { get; set; }
+
+        /// <summary>
+        /// 解码方式为「十六进制转十进制」时，只把前 N 个字节当整数（0 = 整串）。
+        /// 本线为 12：24 字节 EPC 的前 12 字节是盘子序列号，后 12 字节是芯片 TID，
+        /// 整串转十进制会得到 33 位大数，前 12 字节才是盘子号。
+        /// </summary>
+        public int CarrierDecimalBytes { get; set; }
 
         /// <summary>信号门限（dBm，负数，如 -70）：弱于它的标签丢弃；0 = 不过滤。用来压制邻线串读。</summary>
         public int RssiMinDbm { get; set; }
@@ -528,7 +543,6 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>重发间隔秒数。</summary>
         public int ResendIntervalSeconds { get; set; }
-
         /// <summary>重发次数上限。</summary>
         public int ResendMaxTimes { get; set; }
 
@@ -578,16 +592,67 @@ namespace RFIDPostPro.Domain.Configuration
             get { return TimeSpan.FromSeconds(Math.Max(1, LeaveTimeoutSeconds)); }
         }
 
+        /// <summary>工位号格式的出厂默认值：4 位数字、允许前导零（本线口径）。</summary>
+        public const string DefaultStationIdPattern = @"^\d{4}$";
+
+        /// <summary>
+        /// 工位号格式（正则，整串匹配）。默认 <c>^\d{4}$</c>。
+        /// 换一个客户时工位号可能是 3 位、5 位或带字母（如 <c>ST01</c>），改这里即可，
+        /// 不要在界面代码里写死"4 位数字"。
+        /// </summary>
+        public string StationIdPattern { get; set; }
+
+        private Regex _stationIdRegex;
+
+        /// <summary>
+        /// 判断工位号是否符合当前配置的格式。
+        /// 正则写坏时回落出厂规则，绝不因为配置错误把正常工位号判成非法。
+        /// </summary>
+        public bool IsValidStationId(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            string pattern = string.IsNullOrWhiteSpace(StationIdPattern)
+                ? DefaultStationIdPattern
+                : StationIdPattern.Trim();
+
+            Regex rx = _stationIdRegex;
+            if (rx == null || !string.Equals(rx.ToString(), pattern, StringComparison.Ordinal))
+            {
+                try
+                {
+                    rx = new Regex(pattern, RegexOptions.CultureInvariant);
+                }
+                catch (ArgumentException)
+                {
+                    rx = new Regex(DefaultStationIdPattern, RegexOptions.CultureInvariant);
+                }
+                _stationIdRegex = rx;
+            }
+
+            return rx.IsMatch(text.Trim());
+        }
+
         /// <summary>校验并给出原因（null = 通过）。</summary>
         public string Validate()
         {
             string error = new CarrierParser(this).LastError;
             if (error != null) return "EPC 解析正则：" + error;
 
+            try
+            {
+                new Regex(string.IsNullOrWhiteSpace(StationIdPattern) ? DefaultStationIdPattern : StationIdPattern);
+            }
+            catch (ArgumentException ex)
+            {
+                return "工位号格式正则无效：" + ex.Message;
+            }
+
             if (CarrierLastN < 1 || CarrierLastN > 64) return "载体号取末几位必须是 1~64";
             if (CarrierLength < 1 || CarrierLength > 64) return "载体号截取长度必须是 1~64";
             if (CarrierStart < 0 || CarrierStart > 64) return "载体号截取起点必须是 0~64";
             if (CarrierPadWidth < 0 || CarrierPadWidth > 64) return "载体号补零宽度必须是 0~64";
+            if (CarrierDecimalBytes < 0 || CarrierDecimalBytes > 64) return "十进制取前 N 字节必须是 0~64";
             if (RssiMinDbm > 0) return "信号门限填负数（如 -70），0 表示不过滤";
             if (DedupWindowSeconds < 1 || DedupWindowSeconds > 3600) return "去重窗口必须是 1~3600 秒";
             if (RepeatIntervalSeconds < 1 || RepeatIntervalSeconds > 3600) return "周期重报间隔必须是 1~3600 秒";

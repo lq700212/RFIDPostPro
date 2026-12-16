@@ -72,7 +72,11 @@ namespace RFIDPostPro.Domain.Configuration
         /// <summary>十六进制转 ASCII 字符（标签里直接写了可读编码时用）。</summary>
         HexToAscii = 1,
 
-        /// <summary>整个十六进制串当整数，转成十进制文本。</summary>
+        /// <summary>
+        /// 十六进制转十进制文本。默认整串当一个大整数；
+        /// <see cref="BusinessSettings.CarrierDecimalBytes"/> 大于 0 时只取前 N 字节
+        /// （本线口径：前 12 字节是盘子序列号，<c>0x751</c> → <c>1873</c>）。
+        /// </summary>
         HexToDecimal = 2,
 
         /// <summary>字节序颠倒后当整数转十进制（小端编码的数字标签）。</summary>
