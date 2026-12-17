@@ -6,6 +6,69 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.40] — 2026-12-17 最终报文口径：@X0028&0006_1:OK（4 位前导零 + 删除重发后缀）
+
+> 客户 2026-12-17 确认：过账报文只有「盘子号 + 工位号 + 固定 `OK`」，例 `@X0028&0006_1:OK`——
+> `0028` 是盘子号（4 位、不足左补零）、`0006_1` 是出工位号、`OK` 是读取成功上报就写的固定后缀；
+> 没有重发标记。
+
+### 变更
+
+- `BusinessSettings.CarrierPadWidth` 默认 0 → 4：十六进制转十进制后不足 4 位左补零
+  （`28` → `0028`，5 位盘子号不截断）；`00_ExeBuild/appsettings.json` 同步。
+- 删除重发后缀机制：`MesSettings.ResendSuffix`、`MesMessageCodec.DefaultResendSuffix`、`{resend}` 占位符、
+  通用配置「重发后缀」字段、`ReadRecord.HasResendSuffix`；默认模板改为 `@X{carrier}&{station}:OK`
+  （重发与首发报文相同）。
+- 单测：删「自定义重发后缀」，新增 `@X0028&0006_1:OK` 端到端断言，共 87 条。
+
+### 文档
+
+- 精简 `Docs/00_项目总纲.md`：删除 `MRFID_LOCATION` 位置注册与旧线全量统计等过时内容；
+  §1.2 / §1.3 / §2.2 / §3.2 / §4.3 / §4.4 / §六 / §七 / §8.3 / §8.4 / §12 同步最终口径
+  （§12.3 明确不做 MES 心跳：参考程序 `1004RFID.exe`、`data\系统文件.ini` 与全部日志均无 `ALIVE` / 心跳）；
+  删除 `Docs/上海旧线调研清单.md`、`Docs/数据信息.xlsx`。
+- `README.md`、`AGENTS.md` 同步；版本号 0.0.40（csproj / 页脚兜底 / 徽章 / 总纲基线 / AGENTS）。
+- 重跑 `tools/UiShot` 更新 README 截图（页脚 v0.0.40）。
+
+### 验证
+
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj` 87 条全 PASS；
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error。
+
+## [0.0.39] — 2026-12-17 出工位号口径：`_1` 是出工位号后缀，不是重发后缀
+
+> 背景：2026-12-17 上海现场调研照片确认，旧系统进/出工位成对上报
+> （`@X19528&4051:OK` → `@X19528&4051_1:OK`），`4107_1` 是出工位号；
+> 旧线日志里 61.5% 的 `_1` 报文是出工位，不是重发。原实现把 `_1` 当重发后缀
+> 且默认工位号正则 `^\d{4}$` 不允许下划线，会导致 `4107_1` 配不进、重发变 `4107_1_1`。
+
+### 修复
+
+- **工位号默认正则** `BusinessSettings.DefaultStationIdPattern`：`^\d{4}$` → `^\d{4}(_\d+)?$`，
+  映射页可配置出工位号（如 `4107_1`）；`00_ExeBuild/appsettings.json` 同步。
+- **重发后缀默认空**：`MesMessageCodec.DefaultResendSuffix` 由 `_1` 改为空串，重发报文与首发相同
+  （不再自动追加 `_1`）；`ResendSuffix` 仍可配置，换 MES 有约定时可填。
+- **回显解析保留 `_1`**：`MesMessageCodec.ParseEcho("REC@X1351&4107_1:OK")` 的工位号为 `4107_1`
+  （原来会裁成 `4107`），诊断展示不再丢出工位标识。
+- **回显核对精确比对**：`EchoMode.CarrierStation` 对旧格式回显按载体号与工位号精确匹配，
+  避免 `4107_1` 的应答被子串匹配误认成 `4107` 的；非旧格式（自定义模板 / 关键字）仍按子串核对。
+- 通用配置页「工位号格式」「重发后缀」说明同步；`tools/MesSimulator` 不再把 `_1` 当重发后缀。
+
+### 文档
+
+- `Docs/00_项目总纲.md`：§六 与 §12.3 清理 `MRFID_LOCATION` 位置注册待确认项（与上位机无关）；
+  §1.4 / §2.2 / §4.3 / §8.3 / §8.4 / 联调检查单 / §12.1 / §12.3 同步出工位号与重发口径；
+  删除 `Docs/MES位置注册与确认事项.xlsx`、`Docs/PTM主数据分工确认与信息需求.md`。
+- `README.md`、`AGENTS.md`、`Docs/上海旧线调研清单.md` 同步；版本号 0.0.39
+  （csproj / 页脚兜底 / 徽章 / 总纲基线 / AGENTS）。
+- `tools/MesSimulator/README.md` 应答口径同步。
+
+### 验证
+
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj` 86 条全 PASS
+  （新增 8 条：出工位报文 / 回显命中 / 回显保留 `_1` / `4107_1` 不误认成 `4107` / 自定义重发后缀 / 工位号正则 3 条）；
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error。
+
 ## [0.0.38] — 2026-12-16 载体号解析：EPC 前 12 字节大端转十进制（本线现场确认口径）
 
 > 背景：现场用计算器核对 `HEX 751 = DEC 1873`，确认盘子号就是 EPC 前 12 字节

@@ -10,7 +10,7 @@ namespace RFIDPostPro.Domain.Protocols
     ///
     /// <para>
     /// 【模板长什么样】普通文本里嵌 <c>{占位符}</c>，例如本项目现场的
-    /// <c>@X{carrier}&amp;{station}{resend}:OK</c>。反斜杠转义
+    /// <c>@X{carrier}&amp;{station}:OK</c>。反斜杠转义
     /// （<c>\r</c> <c>\n</c> <c>\t</c>）会被还原成真正的控制字符，
     /// 所以在 JSON 里写 <c>"...:OK\\r\\n"</c> 就能直接带上行结束符。
     /// </para>

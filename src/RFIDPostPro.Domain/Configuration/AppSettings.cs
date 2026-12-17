@@ -266,7 +266,6 @@ namespace RFIDPostPro.Domain.Configuration
             Encoding = TextEncodingName.ASCII.ToString();
             LineEnding = "\r\n";
             MessageTemplate = MesMessageCodec.DefaultTemplate;
-            ResendSuffix = MesMessageCodec.DefaultResendSuffix;
 
             ReplyMode = "Line";
             SuccessKeywords = MesMessageCodec.DefaultSuccessKeywords;
@@ -320,9 +319,6 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>上行报文模板，占位符见 <see cref="MesMessageCodec.BuildVariables"/>。</summary>
         public string MessageTemplate { get; set; }
-
-        /// <summary>重发后缀：重发过的记录在模板的 <c>{resend}</c> 位置填它，首发为空。</summary>
-        public string ResendSuffix { get; set; }
 
         /// <summary>
         /// 应答方式：<c>Line</c> = 等一行应答并判定；<c>None</c> = 不等应答，发出去就算成功。
@@ -436,6 +432,7 @@ namespace RFIDPostPro.Domain.Configuration
             // —— 标签解析 ——
             // 本线已确认口径（2026-12-16 现场计算器核对）：EPC 前 12 字节是大端序列号，
             // 转十进制就是盘子号——0x751 = 1873、0x752 = 1874；后 12 字节是芯片 TID，不参与。
+            // 2026-12-17 客户确认：盘子号 4 位、不足左补零（@X0028&0006_1:OK；5 位 19528 不截断）。
             // 换线只改配置：编码不同就换 EpcDecode，位数不同就改 CarrierDecimalBytes。
             EpcDecode = EpcDecodeMode.HexToDecimal.ToString();
             EpcExtract = EpcExtractMode.Regex.ToString();
@@ -443,7 +440,7 @@ namespace RFIDPostPro.Domain.Configuration
             CarrierLastN = 4;
             CarrierStart = 0;
             CarrierLength = 4;
-            CarrierPadWidth = 0;
+            CarrierPadWidth = 4;
             CarrierDecimalBytes = 12;
 
             // —— 标签过滤 ——
@@ -592,11 +589,14 @@ namespace RFIDPostPro.Domain.Configuration
             get { return TimeSpan.FromSeconds(Math.Max(1, LeaveTimeoutSeconds)); }
         }
 
-        /// <summary>工位号格式的出厂默认值：4 位数字、允许前导零（本线口径）。</summary>
-        public const string DefaultStationIdPattern = @"^\d{4}$";
+        /// <summary>
+        /// 工位号格式的出厂默认值：4 位数字、允许前导零，可带 <c>_数字</c> 出工位后缀
+        /// （现场口径如 <c>4101</c> / <c>4107_1</c>，2026-12-17 上海现场确认）。
+        /// </summary>
+        public const string DefaultStationIdPattern = @"^\d{4}(_\d+)?$";
 
         /// <summary>
-        /// 工位号格式（正则，整串匹配）。默认 <c>^\d{4}$</c>。
+        /// 工位号格式（正则，整串匹配）。默认 <c>^\d{4}(_\d+)?$</c>（如 <c>0001</c> / <c>4107_1</c>）。
         /// 换一个客户时工位号可能是 3 位、5 位或带字母（如 <c>ST01</c>），改这里即可，
         /// 不要在界面代码里写死"4 位数字"。
         /// </summary>

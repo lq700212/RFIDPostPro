@@ -12,7 +12,7 @@ namespace MesSimulator
     /// MES 模拟器：监听 TCP 端口，收到一行过账报文就回一行 REC（可配置成 ERR / 不回）。
     ///
     /// <para>
-    /// 【报文口径】默认按本软件出厂模板理解：<c>@X{载体号}&amp;{工位号}{重发后缀}:OK</c>。
+    /// 【报文口径】默认按本软件出厂模板理解：<c>@X{载体号}&amp;{工位号}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>）。
     /// 应答回 <c>REC@X{载体号}&amp;{工位号}:OK</c>（与旧版 MES 的应答格式一致）。
     /// 认不出的报文按原样回 <c>REC</c>，方便验证"成功关键字"配置。
     /// </para>
@@ -144,22 +144,22 @@ namespace MesSimulator
         {
             string keyword = fail ? "ERR" : (_upperRec ? "REC" : "OK");
 
-            string carrier, station, resend;
-            if (!TryParseLine(line, out carrier, out station, out resend))
+            string carrier, station;
+            if (!TryParseLine(line, out carrier, out station))
                 return keyword;
 
-            return keyword + "@X" + carrier + "&" + station + resend + ":OK";
+            return keyword + "@X" + carrier + "&" + station + ":OK";
         }
 
         /// <summary>
-        /// 从 <c>@X1351&amp;0003_1:OK</c> 里拆出载体号、工位号与重发后缀。
+        /// 从 <c>@X1351&amp;0003:OK</c>（或出工位 <c>@X1351&amp;4107_1:OK</c>）里拆出载体号与工位号。
+        /// 工位号原样保留（<c>_1</c> 是出工位号后缀，不是重发后缀）。
         /// 也容忍报文前后有其它内容（按第一个 '@' 起算）。
         /// </summary>
-        private static bool TryParseLine(string line, out string carrier, out string station, out string resend)
+        private static bool TryParseLine(string line, out string carrier, out string station)
         {
             carrier = null;
             station = null;
-            resend = "";
 
             int at = line.IndexOf('@');
             if (at < 0) return false;
@@ -175,13 +175,6 @@ namespace MesSimulator
             int end = amp + 1;
             while (end < line.Length && line[end] != ':' && line[end] != ',' && line[end] != ' ') end++;
             string stationPart = line.Substring(amp + 1, end - amp - 1).Trim();
-
-            int underscore = stationPart.IndexOf('_');
-            if (underscore >= 0)
-            {
-                resend = stationPart.Substring(underscore);
-                stationPart = stationPart.Substring(0, underscore);
-            }
 
             if (carrier.Length == 0 || stationPart.Length == 0) return false;
 

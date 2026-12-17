@@ -355,7 +355,7 @@ namespace RFIDPostPro.App.ViewModels
                         s => s.Business.CarrierLength, (s, v) => s.Business.CarrierLength = v)
                         .When(s => s.Business.ExtractMode == RFIDPostPro.Domain.Configuration.EpcExtractMode.Substring),
                     Num("business.carrierPadWidth", "补零宽度",
-                        "载体号不足这么多位时在左边补零，如 244 → 0244。0 = 不补。", "位",
+                        "载体号不足这么多位时在左边补零（默认 4：28 → 0028；5 位不截断）。0 = 不补。", "位",
                         s => s.Business.CarrierPadWidth, (s, v) => s.Business.CarrierPadWidth = v),
                     Num("business.rssiMinDbm", "信号门限",
                         "弱于这个信号强度的标签直接丢弃，用来压制邻线串读。填负数，如 -70；0 = 不过滤。", "dBm",
@@ -406,7 +406,8 @@ namespace RFIDPostPro.App.ViewModels
 
                 new GroupDef("station", "工位编号", "工位号格式 · 映射页与批量建线的校验口径",
                     Memo("business.stationIdPattern", "工位号格式（正则）",
-                        "「工位映射」与「批量建线」都按这个正则校验工位号。默认 ^\\d{4}$ = 4 位数字（如 0001）。"
+                        "「工位映射」与「批量建线」都按这个正则校验工位号。默认 ^\\d{4}(_\\d+)?$ = 4 位数字，"
+                        + "可带出工位后缀（如 0001、4107_1）。"
                         + "换项目时改成实际格式，比如 ^[A-Z]\\d{3}$。写坏的正则会自动退回默认规则并在保存时提示，不会让映射页失效。",
                         s => s.Business.StationIdPattern, (s, v) => s.Business.StationIdPattern = v).AsMono()),
 
@@ -419,7 +420,7 @@ namespace RFIDPostPro.App.ViewModels
                         s => s.Business.ResendIntervalSeconds, (s, v) => s.Business.ResendIntervalSeconds = v)
                         .When(s => s.Business.EnableResend),
                     Num("business.resendMaxTimes", "重发次数上限",
-                        "用尽后这条记录判为「失败」并移出队列。重发的报文会带上「重发后缀」。", "次",
+                        "用尽后这条记录判为「失败」并移出队列。重发的报文与首发相同。", "次",
                         s => s.Business.ResendMaxTimes, (s, v) => s.Business.ResendMaxTimes = v)
                         .When(s => s.Business.EnableResend),
                     Toggle("business.retryOnReject", "被拒绝也重发",
@@ -485,16 +486,12 @@ namespace RFIDPostPro.App.ViewModels
                         .WithDisplay(TextTemplate.LineEndingToDisplay, v => TextTemplate.ResolveLineEnding(v, ""))
                         .When(s => IsLine(s.Mes.TransportValue)),
                     Memo("mes.messageTemplate", "上行报文模板",
-                        "占位符：{carrier} 载体号、{station} 工位号、{stationName} 工位名、{resend} 重发后缀、"
+                        "占位符：{carrier} 载体号、{station} 工位号、{stationName} 工位名、"
                         + "{epc} 原始标签、{rssi} 信号、{ant} 天线（0 基）、{ant1} 天线（1 基）、"
                         + "{reader} {readerName} 读写器、{direction} 进入 IN / 离开 OUT、"
                         + "{date} {time} {ms} {datetime} 读取时刻、{seq} 六位流水号、{id} 记录号。"
                         + "反斜杠转义 \\r \\n \\t \\xHH。",
                         s => s.Mes.MessageTemplate, (s, v) => s.Mes.MessageTemplate = v)
-                        .When(s => s.Mes.TransportValue != RFIDPostPro.Domain.Configuration.MesTransport.None),
-                    Text("mes.resendSuffix", "重发后缀",
-                        "重发过的记录在模板的 {resend} 位置填它，首发为空。",
-                        s => s.Mes.ResendSuffix, (s, v) => s.Mes.ResendSuffix = v).AsMono()
                         .When(s => s.Mes.TransportValue != RFIDPostPro.Domain.Configuration.MesTransport.None),
                     Opt("mes.replyMode", "应答方式", "等一行应答并判成败，还是发出去就算成功。",
                         ReplyModes,

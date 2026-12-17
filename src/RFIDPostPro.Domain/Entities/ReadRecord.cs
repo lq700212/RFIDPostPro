@@ -80,12 +80,6 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>最后一次发出时用的流水号（模板的 <c>{seq}</c>）。按流水号核对应答时用。</summary>
         public long Sequence { get; set; }
 
-        /// <summary>是否按重发报文格式发送（模板的 <c>{resend}</c> 占位符填重发后缀）。</summary>
-        public bool HasResendSuffix
-        {
-            get { return ResendCount > 0; }
-        }
-
         /// <summary>来源描述（日志/诊断页用，如 <c>设备一/天线0</c>）。</summary>
         public string SourceText
         {

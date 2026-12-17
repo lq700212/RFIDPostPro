@@ -210,6 +210,15 @@ namespace RFIDPostPro.Tests
             Equal("端到端上报报文", "@X1873&0004:OK",
                 MesMessageCodec.BuildUpText(realRecord, new MesSettings(), 1));
 
+            // 批量补零：不足 4 位左补零（客户口径 28 → 0028），5 位不截断
+            string padCarrier = ParseCarrier(new BusinessSettings(), "00000000000000000000001CE280117120000062E9FA09B1");
+            Equal("前端补零到 4 位", "0028", padCarrier);
+            ReadRecord padRecord = new ReadRecord();
+            padRecord.CarrierId = padCarrier;
+            padRecord.StationId = "0006_1";
+            Equal("端到端出工位报文", "@X0028&0006_1:OK",
+                MesMessageCodec.BuildUpText(padRecord, new MesSettings(), 1));
+
             // 过滤：信号门限 / 忽略前缀
             BusinessSettings filterCfg = new BusinessSettings();
             filterCfg.RssiMinDbm = -70;
@@ -245,7 +254,8 @@ namespace RFIDPostPro.Tests
             Equal("首发报文", "@X1351&0003:OK", MesMessageCodec.BuildUpText(record, mes, 1));
 
             record.ResendCount = 1;
-            Equal("重发报文", "@X1351&0003_1:OK", MesMessageCodec.BuildUpText(record, mes, 2));
+            Equal("重发报文（默认不加工位号后缀）", "@X1351&0003:OK",
+                MesMessageCodec.BuildUpText(record, mes, 2));
 
             // 应答判定：回显核对（默认按载体 + 工位）
             record.ResendCount = 0;
@@ -257,6 +267,26 @@ namespace RFIDPostPro.Tests
 
             MesReply other = MesMessageCodec.ClassifyReply("REC@X9999&0003:OK", mes, record);
             True("别的载体的应答被忽略", other == null);
+
+            // 出工位号带 _1（2026-12-17 上海现场确认：_1 是出工位，不是重发后缀）
+            record.StationId = "4107_1";
+            Equal("出工位报文", "@X1351&4107_1:OK", MesMessageCodec.BuildUpText(record, mes, 3));
+            MesReply outOk = MesMessageCodec.ClassifyReply("REC@X1351&4107_1:OK", mes, record);
+            True("出工位回显命中", outOk != null && outOk.Result == MesResult.Rec);
+
+            MesReply echoOut = MesMessageCodec.ParseEcho("REC@X1351&4107_1:OK");
+            True("回显解析保留 _1", echoOut != null && echoOut.StationId == "4107_1");
+
+            record.StationId = "4107";
+            MesReply prefixClash = MesMessageCodec.ClassifyReply("REC@X1351&4107_1:OK", mes, record);
+            True("4107_1 的应答不误认成 4107", prefixClash == null);
+            record.StationId = "0003";
+
+            // 默认工位号格式：4 位数字，允许出工位 _n 后缀
+            BusinessSettings biz = new BusinessSettings();
+            True("工位号 4107 通过", biz.IsValidStationId("4107"));
+            True("出工位号 4107_1 通过", biz.IsValidStationId("4107_1"));
+            True("工位号 4107_1_1 被拒", !biz.IsValidStationId("4107_1_1"));
 
             // 按流水号核对
             MesSettings seq = new MesSettings();

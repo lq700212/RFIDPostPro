@@ -136,10 +136,10 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | --- | --- | --- |
 | 设备台数 / IP / 端口 / 串口 | 「设备与通讯」页或 `appsettings.json → Reader.Devices` | 出厂 6 台 TCP（旧线实测值，换线必改） |
 | 每台天线口数 | 设备编辑弹窗「天线口数」→ `ReaderConfig.AntennaCount` | 1~32，出厂 8；`AntennaMask`（uint）决定哪些口物理通电 |
-| 工位号格式 | 「通用配置」→「工位编号」→ `StationIdPattern` | 正则，默认 `^\d{4}$`；坏正则自动回落出厂规则 |
+| 工位号格式 | 「通用配置」→「工位编号」→ `StationIdPattern` | 正则，默认 `^\d{4}(_\d+)?$`（4 位数字，可带出工位后缀如 `4107_1`）；坏正则自动回落出厂规则 |
 | 天线→工位映射 | 「工位映射」页逐口表，或「批量建线」一次生成 | 批量建线支持设备数×口数×每站读点数×模板一次成型，生成即落盘 |
 | 协议帧格式 / 命令 / 应答解析 | 「通用配置」页（`FrameFormatSettings` / `ReaderCommandSet` / `TagReplyFormat`） | 默认 QBG985N 手册 V4.2.0 口径 |
-| 载体号解码 / 提取 | 「通用配置 → 载体号与过滤」（`EpcDecode` / `CarrierDecimalBytes` / `EpcExtract` / `EpcParseRegex`） | 本线已确认：`HexToDecimal` + 取前 12 字节（`0x751` → `1873`）；`CarrierDecimalBytes=0` 为整串 |
+| 载体号解码 / 提取 | 「通用配置 → 载体号与过滤」（`EpcDecode` / `CarrierDecimalBytes` / `EpcExtract` / `EpcParseRegex` / `CarrierPadWidth`） | 本线已确认：`HexToDecimal` + 取前 12 字节（`0x751` → `1873`）+ 4 位左补零（`CarrierPadWidth=4`，`28` → `0028`，5 位不截断）；`CarrierDecimalBytes=0` 为整串 |
 | MES 地址 / 报文模板 / 上报策略 | 「通用配置 → MES 对接」 | 出厂为旧线实测值，换线必改 |
 | 整套配置搬家 | 设置菜单「项目档案」导出/导入 `.rfidproj` | JSON + `Format/Version` 校验，导入先解析校验再确认替换，最后热更 |
 
@@ -147,12 +147,14 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 `AntennaMapping.Enabled` = 参与业务（是否轮询/映射工位）。两者可以不一致：
 空口停用（不参与业务）但仍通电、或物理不通电的口保留映射待接线。
 
-### 9. 载体号 = EPC 前 12 字节大端十进制（本线已确认，2026-12-16 现场计算器核对）
+### 9. 载体号 = EPC 前 12 字节大端十进制 + 4 位补零（2026-12-16 / 12-17 现场确认）
 
-- 现场核对：`HEX 751 = DEC 1873` = 盘子 `X1873`；`0x752` = `1874`（另一盘）。
+- 现场核对：`HEX 751 = DEC 1873` = 盘子 `X1873`；`0x752` = `1874`（另一盘）；
+  客户 2026-12-17 确认 `@X0028&0006_1:OK`：`0028` 盘子号（4 位、不足左补零）、`0006_1` 出工位号、`OK` 固定后缀。
 - 24 字节 EPC = **12 字节序列号 + 12 字节 Impinj TID**（`E280...` 不参与），
-  所以解码必须只取前 12 字节：`EpcDecode=HexToDecimal` + `CarrierDecimalBytes=12`，
-  提取仍用 `Regex` 整串 → `1873`；上报 `@X1873&0004:OK`。
+  所以解码必须只取前 12 字节：`EpcDecode=HexToDecimal` + `CarrierDecimalBytes=12` +
+  `CarrierPadWidth=4`（`28` → `0028`，5 位 `19528` 不截断），提取仍用 `Regex` 整串；
+  上报 `@X0028&0006_1:OK`（重发报文与首发相同，没有重发后缀）。
 - 模板里的 `X` 是固定字符、`CarrierId` 不带 X；数据页显示的 `X` 是
   `Carrier.DisplayId` / `RecordsViewModel.CarrierText` 拼的，别误认为 EPC 内容。
 - **不要退回整串透传 / `None`**：那样会把 48 位 hex 整串当载体号发出，MES 必回 ERR。
@@ -359,7 +361,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.38**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.40**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -421,7 +423,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 文档（xlsx）生成坑位
 
-> 改 `Docs/MES位置注册与确认事项.xlsx` 这类交给客户的表格，**能用 Excel COM 就不要用 openpyxl 重建**。下面每条都是实测踩过的。
+> 改交给客户的 xlsx 表格（如 `Docs/天线逐口确认表-20261209已确认.xlsx`），**能用 Excel COM 就不要用 openpyxl 重建**。下面每条都是实测踩过的。
 
 | 症状 | 根因 | 正确做法 |
 | --- | --- | --- |
@@ -523,8 +525,6 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
-- [ ] **本线 24 个工位未在 MES 位置表注册**：客户 2026-12-11 提供的 `MRFID_LOCATION` 只含 L04/L08/L10/L11；
-      未注册前上报会被回 `ERR`（见 `Docs/00_项目总纲.md` §六）。
 - [x] **默认天线映射已按 2026-12-09《天线逐口确认表》预置**（48 口 / 24 站，2 个空口不启用）；
       换线或接线变化后仍需按现场实际核对/更新，改完在「工位映射」页保存生效。
 - [ ] **上报闸门默认关闭**：交付前必须到「通用配置 → MES 对接」打开，否则记录只采集不上报。

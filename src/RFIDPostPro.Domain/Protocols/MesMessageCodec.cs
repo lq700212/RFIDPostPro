@@ -11,7 +11,7 @@ namespace RFIDPostPro.Domain.Protocols
     ///
     /// <para>
     /// 【上行报文】由模板 <see cref="MesSettings.MessageTemplate"/> 拼出来，默认
-    /// <c>@X{carrier}&amp;{station}{resend}:OK</c>——与本现场旧版逐字节一致。
+    /// <c>@X{carrier}&amp;{station}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>：盘子号 + 工位号 + 固定 OK）。
     /// 换一套 MES 只改模板，占位符见 <see cref="BuildVariables"/>。
     /// </para>
     ///
@@ -23,7 +23,7 @@ namespace RFIDPostPro.Domain.Protocols
     ///
     /// <para>
     /// 【为什么按行切而不是定长读】旧版用定长 17 字节读回复，遇到 19 字节的
-    /// <c>_1</c> 报文就报错断连（1,524 次）。本类按行结束符流式分帧，不假定长度；
+    /// <c>_1</c> 出工位报文就报错断连（1,524 次）。本类按行结束符流式分帧，不假定长度；
     /// 一次收到多行也能连续吐出（粘包安全）。
     /// </para>
     /// </summary>
@@ -32,11 +32,12 @@ namespace RFIDPostPro.Domain.Protocols
         /// <summary>默认行结束符。</summary>
         public const string DefaultLineEnding = "\r\n";
 
-        /// <summary>默认上行模板（本现场旧版口径）。</summary>
-        public const string DefaultTemplate = "@X{carrier}&{station}{resend}:OK";
-
-        /// <summary>默认重发后缀：重发过的记录在工位号后追加它。</summary>
-        public const string DefaultResendSuffix = "_1";
+        /// <summary>
+        /// 默认上行模板：盘子号 + 工位号 + 固定 <c>OK</c>（2026-12-17 客户确认，例
+        /// <c>@X0028&amp;0006_1:OK</c>：<c>0028</c> 是盘子号、<c>0006_1</c> 是出工位号，
+        /// 读取成功上报就写 <c>OK</c>）。重发报文与首发相同，没有重发标记。
+        /// </summary>
+        public const string DefaultTemplate = "@X{carrier}&{station}:OK";
 
         /// <summary>下行 REC 判定关键字（默认值）。</summary>
         public const string DefaultSuccessKeywords = "REC";
@@ -102,7 +103,7 @@ namespace RFIDPostPro.Domain.Protocols
         /// 组一条上行报文（不含行结束符）。
         /// </summary>
         /// <param name="record">要上报的记录</param>
-        /// <param name="settings">MES 配置（模板、重发后缀）</param>
+        /// <param name="settings">MES 配置（模板）</param>
         /// <param name="sequence">本条报文的流水号（<c>{seq}</c> 占位符）</param>
         public static string BuildUpText(ReadRecord record, MesSettings settings, long sequence)
         {
@@ -119,7 +120,6 @@ namespace RFIDPostPro.Domain.Protocols
         /// 上行模板可用的占位符表。
         /// <list type="bullet">
         /// <item><c>{carrier}</c> 载体号、<c>{station}</c> 工位号、<c>{stationName}</c> 工位名</item>
-        /// <item><c>{resend}</c> 重发后缀（首发为空）</item>
         /// <item><c>{epc}</c> 原始标签数据、<c>{rssi}</c> 信号强度</item>
         /// <item><c>{ant}</c> 天线口（0 基）、<c>{ant1}</c> 天线口（1 基）</item>
         /// <item><c>{reader}</c> 读写器 Id、<c>{readerName}</c> 读写器名</item>
@@ -136,9 +136,6 @@ namespace RFIDPostPro.Domain.Protocols
             vars["carrier"] = record.CarrierId ?? "";
             vars["station"] = record.StationId ?? "";
             vars["stationName"] = record.StationName ?? "";
-            vars["resend"] = record.ResendCount > 0
-                ? (settings == null ? DefaultResendSuffix : (settings.ResendSuffix ?? ""))
-                : "";
             vars["epc"] = record.RawEpc ?? "";
             vars["rssi"] = record.RssiDbm.HasValue ? record.RssiDbm.Value.ToString() : "";
             vars["ant"] = record.Antenna.ToString();
@@ -206,8 +203,21 @@ namespace RFIDPostPro.Domain.Protocols
 
                 case Domain.Configuration.EchoMode.CarrierStation:
                     if (inFlight == null) return null;
-                    if (reply.RawText.IndexOf(inFlight.CarrierId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
-                    if (reply.RawText.IndexOf(inFlight.StationId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
+
+                    // 旧格式回显（REC@X…&…:OK）优先按结构精确核对：
+                    // 工位号可能互为前缀（4107 与出工位 4107_1），子串包含会把 4107_1 的应答误认成 4107 的。
+                    MesReply structured = ParseEcho(reply.RawText);
+                    if (structured != null && !string.IsNullOrEmpty(structured.CarrierId) && !string.IsNullOrEmpty(structured.StationId))
+                    {
+                        if (!string.Equals(structured.CarrierId, inFlight.CarrierId ?? "", StringComparison.OrdinalIgnoreCase)) return null;
+                        if (!string.Equals(structured.StationId, inFlight.StationId ?? "", StringComparison.OrdinalIgnoreCase)) return null;
+                    }
+                    else
+                    {
+                        // 非旧格式（自定义模板 / 自定义关键字）只能按子串核对
+                        if (reply.RawText.IndexOf(inFlight.CarrierId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
+                        if (reply.RawText.IndexOf(inFlight.StationId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
+                    }
                     break;
             }
 
@@ -270,8 +280,9 @@ namespace RFIDPostPro.Domain.Protocols
         }
 
         /// <summary>
-        /// 解析旧格式下行报文 <c>REC@X1351&amp;0003:OK</c> / <c>ERR@X1351&amp;0003_1:OK</c>，
+        /// 解析旧格式下行报文 <c>REC@X1351&amp;0003:OK</c> / <c>ERR@X1351&amp;4107_1:OK</c>，
         /// 前缀大小写不敏感。前缀认不出时返回 null。
+        /// 工位号原样返回（<c>_1</c> 是出工位号后缀，不是重发后缀，不能裁掉）。
         /// </summary>
         public static MesReply ParseEcho(string line)
         {
@@ -305,15 +316,13 @@ namespace RFIDPostPro.Domain.Protocols
             reply.Result = result;
             reply.RawText = s;
 
-            // body 形如 "1351&0003:OK" 或 "1351&0003_1:OK"
+            // body 形如 "1351&0003:OK" 或 "1351&4107_1:OK"（_1 是出工位号的一部分，保留）
             int amp = body.IndexOf('&');
             if (amp <= 0) return reply;
 
             string rest = body.Substring(amp + 1);
             int colon = rest.IndexOf(':');
             string stationPart = colon >= 0 ? rest.Substring(0, colon) : rest;
-            int us = stationPart.IndexOf('_');
-            if (us >= 0) stationPart = stationPart.Substring(0, us);
 
             reply.CarrierId = body.Substring(0, amp).Trim();
             reply.StationId = stationPart.Trim();
