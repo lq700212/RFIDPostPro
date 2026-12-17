@@ -117,6 +117,24 @@ namespace RFIDPostPro.Domain.Protocols
         }
 
         /// <summary>
+        /// 给一行上行报文补上配置的行结束符（TCP / 串口发送用）。
+        /// <para>
+        /// 配置留空（<c>LineEnding=""</c>）= 不补；正文已经带同一个结束符时不重复追加。
+        /// 记录里的 <c>MessageText</c>、界面试算和诊断显示的仍是
+        /// <see cref="BuildUpText"/> 的不带结束符正文。
+        /// </para>
+        /// </summary>
+        public static string WithLineEnding(string line, MesSettings settings)
+        {
+            if (string.IsNullOrEmpty(line)) return line ?? string.Empty;
+
+            string ending = ResolveLineEnding(settings);
+            if (ending.Length == 0 || line.EndsWith(ending, StringComparison.Ordinal)) return line;
+
+            return line + ending;
+        }
+
+        /// <summary>
         /// 上行模板可用的占位符表。
         /// <list type="bullet">
         /// <item><c>{carrier}</c> 载体号、<c>{station}</c> 工位号、<c>{stationName}</c> 工位名</item>

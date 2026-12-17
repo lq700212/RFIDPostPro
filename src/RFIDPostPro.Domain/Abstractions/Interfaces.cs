@@ -149,7 +149,10 @@ namespace RFIDPostPro.Domain.Abstractions
 
         bool EnsureConnected();
 
-        /// <summary>发送一段报文文本（已含行结束符）。传输层失败返回 false。</summary>
+        /// <summary>
+        /// 发送一行报文正文（不含行结束符）。TCP / 串口按 <c>mes.lineEnding</c>
+        /// 自动补行结束符，HTTP 只发正文；传输层失败返回 false。
+        /// </summary>
         bool SendLine(string line);
 
         void Disconnect();

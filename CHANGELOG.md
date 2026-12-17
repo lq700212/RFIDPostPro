@@ -6,6 +6,64 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.42] — 2026-12-17 运行日志改看十进制（读到标签 / 上传数据 / 服务器回复）
+
+> 现场要求（对齐参考程序）：日志里看十进制数据，不显示十六进制原始 EPC。
+> 参考程序日志形如「上传数据 @X1374&0006_1:OK」「服务器回复数据  ERR@X1374&0006_1:OK」。
+
+### 变更
+
+- 新增 `Business/OperationLog.cs`：统一运行日志的业务行格式。
+  - 读到标签：`读到标签：X0028 @ 0006_1（设备一/天线3）`（闸门关时加「未上报：上报闸门关闭」；离开记录写「离开记录」）；
+  - 发给 MES：`上传数据 @X0028&0006_1:OK` / 重发 `重发数据 @X0028&0006_1:OK`；
+  - 服务器回复：`服务器回复数据  REC@X0028&0006_1:OK`（原文）。
+- `AppHost` 接入：`OnRecordProduced` 写读到标签（只在去重后生成新记录时写，不刷屏）；
+  `_resend.Trace` 发送帧转十进制写入；`OnMesReply` 写回复原文。同步进入界面实时日志与 `data/logs`。
+- 原始 EPC 十六进制不再写进运行日志（仍保存在记录 `RawEpc`、CSV 导出与调试助手报文流里，排障可查）。
+- 单测：新增运行日志 6 条断言，共 99 条。
+
+### 文档
+
+- `Docs/00_项目总纲.md` §8.5 / §九 / §12.1 同步；`AGENTS.md` 已知通讯坑位加一行；`README.md` 徽章、
+  总纲基线同步 0.0.42；重跑 `tools/UiShot` 更新截图（页脚 v0.0.42）。
+
+### 验证
+
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj` 99 条全 PASS；
+- 混淆后 Release 包：golden 用例直接引用混淆 DLL 99 条全 PASS；
+  本机假读写器 + 假 MES 跑通一条完整链路，运行日志出现
+  `读到标签：X0028 @ …`、`上传数据 @X0028…:OK`、`服务器回复数据  REC@X0028…:OK`（十进制）；
+  启动冒烟正常（页脚 v0.0.42）。
+
+## [0.0.41] — 2026-12-17 修复 MES 收发行结束符（CRLF 被 Trim 掉 + 发送未补行结束符）
+
+> 背景：打联调 Release 包时用本机假 MES（按行读）实测发现，默认 `mes.lineEnding = "\r\n"`（真实控制字符）
+> 被 `TextTemplate.ResolveLineEnding` 先 `Trim()` 成空串，导致：
+> ① 发送报文不带 CRLF，MES 按行读收不到一整行；
+> ② `MesClient` 接收分帧拿不到行结束符，`ReplyReceived` 永不触发。
+> 两处叠加会让 MES 过账在默认配置下完全不可用（未混淆 Release / Debug 均可复现；此前未接真实 MES 联调未暴露）。
+
+### 修复
+
+- `TextTemplate.ResolveLineEnding`：先看原始字符串里是否含真实 `\r` / `\n`（默认值与旧配置就是真实控制字符），
+  有则原样返回；不再先 `Trim()` 把 CRLF 截成空串。字面转义 `\r\n`、`HEX:03`、留空三种写法保持。
+- `MesMessageCodec.WithLineEnding`：给上行正文按 `mes.lineEnding` 补行结束符（已带同一结束符不重复、留空不补）。
+- `MesClient.SendLine`（TCP / 串口）：发送前经 `WithLineEnding` 补行结束符，HTTP 只发正文不变；
+  报文记录 `MessageText`、界面试算与诊断显示仍是不带结束符的正文。
+- 单测：新增 6 条行结束符断言（真实控制字符 / 字面转义 / 默认发送带 CRLF / 已带不重复 / 自定义 LF / 留空不补），共 93 条。
+
+### 文档
+
+- `Docs/00_项目总纲.md` §4.3 / §8.4 注明收发都按 `mes.lineEnding`，§12.1 断言数同步；
+  `README.md`、`AGENTS.md`（已知通讯坑位加一行）、总纲基线同步 0.0.41；重跑 `tools/UiShot` 更新截图（页脚 v0.0.41）。
+
+### 验证
+
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj` 93 条全 PASS；
+- 混淆后 Release 包：golden 用例直接引用混淆 DLL 93 条全 PASS；本机假读写器 `ReaderClient.Transact` 事务 PASS；
+  本机假 MES 按行收 `@X0028&0006_1:OK` 并回 `REC@X0028&0006_1:OK`、`ReplyReceived` 判定 REC PASS；
+  界面 6 页与通用配置/试算工具冒烟正常（试算输出 `首发/重发 @X0028&0006_1:OK`、载体号 `0028`）。
+
 ## [0.0.40] — 2026-12-17 最终报文口径：@X0028&0006_1:OK（4 位前导零 + 删除重发后缀）
 
 > 客户 2026-12-17 确认：过账报文只有「盘子号 + 工位号 + 固定 `OK`」，例 `@X0028&0006_1:OK`——

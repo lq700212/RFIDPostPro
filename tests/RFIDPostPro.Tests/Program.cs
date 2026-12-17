@@ -29,6 +29,7 @@ namespace RFIDPostPro.Tests
             Section("标签应答解析", TagReplyTests);
             Section("载体号解析与过滤", CarrierTests);
             Section("MES 报文与应答判定", MesTests);
+            Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
 
@@ -304,7 +305,49 @@ namespace RFIDPostPro.Tests
             Equal("模板转义", "1351|0003|OUT\r\n", MesMessageCodec.BuildUpText(record, custom, 1));
 
             Equal("行结束符显示", "\\r\\n", TextTemplate.LineEndingToDisplay("\r\n"));
+            Equal("真实控制字符行结束符", "\r\n", TextTemplate.ResolveLineEnding("\r\n", ""));
+            Equal("字面转义行结束符", "\r\n", TextTemplate.ResolveLineEnding("\\r\\n", ""));
             Equal("HEX 行结束符", "\u0003", TextTemplate.ResolveLineEnding("HEX:03", ""));
+
+            // 发送行：TCP / 串口按配置补行结束符（默认 CRLF）；已带不重复、留空不补
+            MesSettings lineMes = new MesSettings();
+            Equal("默认发送带 CRLF", "@X1351&0003:OK\r\n",
+                MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+            Equal("已带结束符不重复", "@X1351&0003:OK\r\n",
+                MesMessageCodec.WithLineEnding("@X1351&0003:OK\r\n", lineMes));
+            lineMes.LineEnding = "\\n";
+            Equal("自定义发送行结束符 LF", "@X1351&0003:OK\n",
+                MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+            lineMes.LineEnding = "";
+            Equal("行结束符留空不补", "@X1351&0003:OK",
+                MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+        }
+
+        // ==================== 运行日志（十进制） ====================
+
+        private static void OperationLogTests()
+        {
+            ReadRecord r = new ReadRecord();
+            r.CarrierId = "0028";
+            r.StationId = "0006_1";
+            r.ReaderName = "设备一";
+            r.Antenna = 3;
+
+            Equal("读到标签日志（十进制）", "读到标签：X0028 @ 0006_1（设备一/天线3）",
+                OperationLog.FormatTagRead(r, true));
+            Equal("闸门关闭时读到标签日志", "读到标签：X0028 @ 0006_1（设备一/天线3）（未上报：上报闸门关闭）",
+                OperationLog.FormatTagRead(r, false));
+            r.Direction = ReadDirection.Out;
+            Equal("离开记录日志", "离开记录：X0028 @ 0006_1（设备一/天线3）",
+                OperationLog.FormatTagRead(r, true));
+            r.Direction = ReadDirection.In;
+
+            Equal("上传数据日志", "上传数据 @X0028&0006_1:OK",
+                OperationLog.FormatUpload("@X0028&0006_1:OK", false));
+            Equal("重发数据日志", "重发数据 @X0028&0006_1:OK",
+                OperationLog.FormatUpload("@X0028&0006_1:OK", true));
+            Equal("服务器回复日志", "服务器回复数据  REC@X0028&0006_1:OK",
+                OperationLog.FormatMesReply("REC@X0028&0006_1:OK"));
         }
 
         // ==================== 配置 ====================

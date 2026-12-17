@@ -88,6 +88,10 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;
 
+            // 旧配置把真实控制字符直接存进字符串（默认值就是 "\r\n"）——必须原样返回。
+            // 不能先 Trim：CR/LF 本身就是空白字符，会被截成空串，导致收发都不认行结束符。
+            if (text.IndexOf('\r') >= 0 || text.IndexOf('\n') >= 0) return text;
+
             string trimmed = text.Trim();
             if (trimmed.StartsWith("HEX:", StringComparison.OrdinalIgnoreCase))
             {
@@ -97,11 +101,8 @@ namespace RFIDPostPro.Domain.Protocols
                     : (fallback ?? string.Empty);
             }
 
-            // 字面转义：仅当字符串里没有真实控制字符时才还原（兼容旧配置里直接存 CRLF 的写法）
-            if (trimmed.IndexOf('\r') < 0 && trimmed.IndexOf('\n') < 0)
-                return Render(trimmed, null);
-
-            return text;
+            // 字面转义：\r\n / \n / \r
+            return Render(trimmed, null);
         }
 
         /// <summary>

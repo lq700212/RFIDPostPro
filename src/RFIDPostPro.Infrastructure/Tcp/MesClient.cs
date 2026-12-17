@@ -124,7 +124,10 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 try
                 {
-                    byte[] data = _encoding.GetBytes(line);
+                    // 按配置补行结束符（默认 CRLF）：MES 按行读，不带换行会一直等不到完整一行。
+                    // 调用方传进来的是 BuildUpText 的正文（不含结束符）；已带结束符的不重复追加。
+                    string payload = MesMessageCodec.WithLineEnding(line, _cfg);
+                    byte[] data = _encoding.GetBytes(payload);
                     _link.Write(data, 0, data.Length);
                     return true;
                 }

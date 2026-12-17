@@ -368,8 +368,20 @@ namespace RFIDPostPro.Business
             _resend = new ResendScheduler(_mesClient, _pending, _settings.Business, _settings.Mes, NextSequence);
             _resend.RecordUpdated += OnRecordUpdated;
             _resend.Warning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
-            _resend.Trace += (s, e) => RaiseTrace(e.IsSend, e.Channel, e.Raw, e.Note,
-                e.IsAbnormal, e.IsChecksumFailure);
+            _resend.Trace += (s, e) =>
+            {
+                if (e == null) return;
+
+                // 诊断报文流继续走 Trace；同时像旧版监控程序那样，在运行日志留一行十进制
+                // 「上传数据 @X0028&0006_1:OK」（重发写「重发数据」），现场看日志就是十进制。
+                if (e.IsSend && string.Equals(e.Channel, "MES", StringComparison.Ordinal) && _logger != null)
+                {
+                    bool resend = e.Note != null && e.Note.StartsWith("重发", StringComparison.Ordinal);
+                    _logger.Info(OperationLog.FormatUpload(Decode(e.Raw), resend));
+                }
+
+                RaiseTrace(e.IsSend, e.Channel, e.Raw, e.Note, e.IsAbnormal, e.IsChecksumFailure);
+            };
 
             // —— 现场反馈（没配任何动作就不订阅，零开销） ——
             _feedback = new FeedbackService(_settings.Feedback, _settings.Reader,
@@ -660,6 +672,10 @@ namespace RFIDPostPro.Business
                 record.MesResult = MesResult.None;
             }
 
+            // 运行日志与界面实时日志：只写十进制载体号 + 工位号，不灌原始 EPC 十六进制
+            if (_logger != null)
+                _logger.Info(OperationLog.FormatTagRead(record, ReportingEnabled));
+
             RaiseRecordEvent(RecordProduced, record);
 
             // 顺序不能反：界面先把记录加进列表，后面的状态刷新才找得到它
@@ -685,6 +701,10 @@ namespace RFIDPostPro.Business
             // 回包也进诊断（无论抓包开关，回包量不大）
             if (e == null) return;
 
+            // 运行日志留一行回复原文（十进制报文，如 REC@X0028&0006_1:OK / ERR@...）
+            if (_logger != null && !string.IsNullOrWhiteSpace(e.RawLine))
+                _logger.Info(OperationLog.FormatMesReply(e.RawLine));
+
             MesReply reply = e.Reply;
             if (reply == null)
                 reply = MesMessageCodec.ClassifyReply(e.RawLine, _settings.Mes, null);
@@ -699,6 +719,13 @@ namespace RFIDPostPro.Business
             if (string.IsNullOrEmpty(text)) return new byte[0];
             try { return MesMessageCodec.ResolveEncoding(_settings.Mes).GetBytes(text); }
             catch { return System.Text.Encoding.ASCII.GetBytes(text); }
+        }
+
+        private string Decode(byte[] raw)
+        {
+            if (raw == null || raw.Length == 0) return string.Empty;
+            try { return MesMessageCodec.ResolveEncoding(_settings.Mes).GetString(raw); }
+            catch { return System.Text.Encoding.ASCII.GetString(raw); }
         }
 
         private void OnReaderNotice(object sender, string message)
