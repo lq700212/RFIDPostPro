@@ -594,6 +594,44 @@ namespace RFIDPostPro.Business
                 _logger.Info(readerId == null ? "已请求全部设备立即重连" : "已请求设备[" + readerId + "]立即重连");
         }
 
+        /// <summary>
+        /// MES 报文对照诊断期间暂停生产上报：停自动重连、停上报发送、断开当前生产连接。
+        /// <para>
+        /// 【为什么必须】诊断的对照组是"只连接不发送"的独立连接；生产连接还连着时，
+        /// 服务端若限制单连接，第二条连接会被 RST，诊断就会误判成"6001 不接受本机连接"
+        /// （2026-12-18 现场已验证踩过）。调用方必须在 finally 里调
+        /// <see cref="ResumeMesAfterDiagnostics"/> 恢复。
+        /// </para>
+        /// </summary>
+        public void PauseMesForDiagnostics()
+        {
+            ConnectionMonitor monitor = _monitor;
+            if (monitor != null) monitor.SetMesPaused(true);
+
+            ResendScheduler resend = _resend;
+            if (resend != null) resend.SetPaused(true);
+
+            IMesClient mes = _mesClient;
+            if (mes != null)
+            {
+                try { mes.Disconnect(); } catch { }
+            }
+
+            if (_logger != null) _logger.Info("MES 报文对照诊断：已暂停生产连接与上报");
+        }
+
+        /// <summary>诊断结束恢复生产上报（清掉重连退避，下一轮心跳立即重连）。</summary>
+        public void ResumeMesAfterDiagnostics()
+        {
+            ResendScheduler resend = _resend;
+            if (resend != null) resend.SetPaused(false);
+
+            ConnectionMonitor monitor = _monitor;
+            if (monitor != null) monitor.SetMesPaused(false);
+
+            if (_logger != null) _logger.Info("MES 报文对照诊断结束：已恢复生产连接与上报");
+        }
+
         /// <summary>保存配置并热更（界面"保存"按钮）。</summary>
         public void SaveAndApply()
         {

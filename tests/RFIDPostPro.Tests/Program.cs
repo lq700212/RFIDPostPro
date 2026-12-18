@@ -34,6 +34,7 @@ namespace RFIDPostPro.Tests
             Section("载体号解析与过滤", CarrierTests);
             Section("MES 报文与应答判定", MesTests);
             Section("MES 自测（回环 / 假服务器）", MesSelfTestTests);
+            Section("MES 报文对照诊断探针", MesProbeTests);
             Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
@@ -450,6 +451,79 @@ namespace RFIDPostPro.Tests
             MesSelfTestResult connectFailed = MesSelfTest.Run(dead);
             True("连不上判连接失败", !connectFailed.Success && connectFailed.Tag == MesSelfTest.TagConnectFailed
                                       && connectFailed.Level == MesSelfTestLevel.Fail);
+        }
+
+        // ==================== MES 报文对照诊断探针 ====================
+
+        private static void MesProbeTests()
+        {
+            List<MesProbeVariant> variants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "\r\n");
+            True("默认变体 7 组（对照组 + 6 种格式）", variants.Count == 7
+                                                      && variants[0].Key == MesProbeRunner.KeyControl
+                                                      && variants[1].Payload.Length > 0);
+            Equal("第 1 组与生产报文一致", "@X1871&0013:OK\r\n",
+                Encoding.ASCII.GetString(variants[1].Payload));
+
+            // ---- 真发送成功才置 Sent；对照组只连接不发 ----
+            Thread serverThread;
+            int port = StartFakeMes("REC\r\n", true, out serverThread);
+            MesProbeResult sent = MesProbeRunner.RunOne("127.0.0.1", port, variants[1], 2000, 1500);
+            serverThread.Join(3000);
+            True("发送并收到回包", sent.Sent && sent.Outcome == MesProbeOutcome.ReplyReceived);
+            True("回包原文包含 REC", sent.ReceivedText != null && sent.ReceivedText.Contains("REC"));
+
+            port = StartFakeMes(null, false, out serverThread);
+            MesProbeResult control = MesProbeRunner.RunOne("127.0.0.1", port, variants[0], 2000, 400);
+            True("对照组只连接不发（Sent=false 且无回包）",
+                !control.Sent && control.Outcome == MesProbeOutcome.Timeout
+                && (control.ReceivedBytes == null || control.ReceivedBytes.Length == 0));
+
+            // ---- 对照组失败：后面全部 Skipped，且不得标成已发送（2026-12-18 假抓包回归） ----
+            int deadPort = ReserveFreePort();
+            int stepCount = 0;
+            List<MesProbeResult> runAll = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                stepCount = 0;
+                // ReserveFreePort 拿到的端口可能被瞬时占用，换一个端口重试
+                runAll = MesProbeRunner.RunAll("127.0.0.1", deadPort, variants,
+                    500, 300, delegate { stepCount++; });
+                if (runAll.Count > 0 && runAll[0].Outcome == MesProbeOutcome.ConnectFailed) break;
+                deadPort = ReserveFreePort();
+            }
+
+            True("对照组连不上", runAll.Count == 7 && runAll[0].Outcome == MesProbeOutcome.ConnectFailed);
+            True("对照组失败后其余组全部 Skipped",
+                runAll[1].Outcome == MesProbeOutcome.Skipped
+                && runAll[6].Outcome == MesProbeOutcome.Skipped);
+            bool anySent = false;
+            for (int i = 0; i < runAll.Count; i++) if (runAll[i].Sent) anySent = true;
+            True("短路整轮没有任何一组标记已发送", !anySent);
+            True("短路时仍逐组回调（界面行能补齐）", stepCount == 7);
+
+            // 对照组 RST 的结论口径：检验新文案不再断言"端口不接受本机连接"
+            List<MesProbeResult> rstResults = new List<MesProbeResult>();
+            rstResults.Add(new MesProbeResult
+            {
+                Key = MesProbeRunner.KeyControl,
+                Outcome = MesProbeOutcome.ClosedRst,
+                Detail = "连接被重置（RST / 10054），零字节"
+            });
+            for (int i = 1; i < variants.Count; i++)
+            {
+                rstResults.Add(new MesProbeResult
+                {
+                    Key = variants[i].Key,
+                    Outcome = MesProbeOutcome.Skipped,
+                    Detail = "对照组已证明链路不通，跳过（不必再打）"
+                });
+            }
+
+            string tone, nextAction;
+            string conclusion = MesProbeRunner.BuildConclusion(rstResults, out tone, out nextAction);
+            True("对照组 RST 结论不再断言端口不接受本机连接",
+                tone == "Ng" && !conclusion.Contains("不接受本机连接")
+                && (conclusion.Contains("单连接") || nextAction.Contains("单连接")));
         }
 
         private static string LastTwoBytesHex(byte[] bytes)

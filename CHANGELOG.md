@@ -6,6 +6,32 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.53] — 2026-12-18 「修 MES 对照诊断两处误导：不再发假抓包 + 诊断前暂停生产连接」
+
+### 修复：MES 报文对照诊断的两个误导点（2026-12-18 现场 10.254.0.12:6001 复盘发现）
+
+- **假"发送"帧**：`DiagnosticsViewModel.PublishVariantFrames` 对每个 `MesProbeResult`（含 `Skipped`）
+  都无条件把变体 payload 写进报文流；对照组 RST 后第 1~6 组被短路跳过、一字节没发，抓包里却
+  出现 6 条"对照诊断 [n] 发送"。`MesProbeResult` 新增 `Sent`（仅 `stream.Write` + `Flush`
+  成功才置位），报文流只按 `Sent` 记发送帧；`RunAll` 对被短路跳过的组不再逐组空等 200ms。
+- **诊断与生产连接并发**：诊断的对照组是独立 TCP 连接；生产 MES 还连着时，服务端若限制
+  单连接，第二条连接会被 RST，结论却断言"6001 服务不接受本机连接，与报文格式无关"。
+  新增 `AppHost.PauseMesForDiagnostics` / `ResumeMesAfterDiagnostics`：诊断前暂停
+  `ConnectionMonitor` 的 MES 自动重连（`SetMesPaused`）、暂停 `ResendScheduler` 发送
+  （`SetPaused`）、断开当前生产连接；`RunMesProbe` 在 `finally` 恢复。`TryConnectMes`
+  在暂停期间连上也会立刻断开，避免和诊断抢单连接名额。
+- **结论与提示口径**：`MesProbeRunner.BuildConclusion` 对照组 RST 改为"服务端没有接受
+  这次连接（可能是单连接限制、已有别的客户端占用，或对本机的策略限制），尚未验证报文格式；
+  请确认没有其他程序或旧连接占用 6001 后重测"；对照组 Purpose 与诊断中摘要同步说明
+  "期间暂时断开生产 MES 连接"。
+- 文档同步：`AGENTS.md`（版本号 + 已知通讯坑位）、`CHANGELOG.md`、`README.md` 版本徽章；
+  7 份语言包补 2 条新文案并删旧键（`build_keys.py` + `verify_packs.py` 全 PASS）。
+- 验证：`tests/RFIDPostPro.Tests` 新增「MES 报文对照诊断探针」10 条回归用例（只连接不发时
+  `Sent=false`、收到回包 `Sent=true`、对照组连不上后其余组全 `Skipped` 且整轮无 `Sent`、
+  `Skipped` 仍逐组回调、对照组 RST 结论不再断言"端口不接受本机连接"）；全部 133 条通过、0 失败。
+  另在 `Docs/MES6001现场测试/` 准备裸 TCP 现场测试包（`Test-Mes6001.ps1` + 一键运行 bat + 指导），
+  已用本地假服务器干跑 reply / hold / dead / reset 四种结局验证脚本判定与短路逻辑。
+
 ## [0.0.52] — 2026-12-18 「卡片圆角自动裁剪沉淀进库（KxRoundedClip.ContentClip）+ 卡片统一走样式」
 
 ### 优化：卡片内缘圆角裁剪不再逐卡片手写

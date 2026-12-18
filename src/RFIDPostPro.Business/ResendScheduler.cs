@@ -76,6 +76,12 @@ namespace RFIDPostPro.Business
         private volatile bool _running;
         private volatile bool _disposed;
 
+        /// <summary>
+        /// 暂停上报发送（MES 报文对照诊断期间用）：暂停后不再取队头、不碰 MES 连接；
+        /// 正在等应答的那一发最多自然超时收尾。
+        /// </summary>
+        private volatile bool _paused;
+
         /// <summary>统计：发送总数 / 成功 / 拒绝 / 超时 / 最终失败。</summary>
         public long SentTotal { get; private set; }
         public long RecTotal { get; private set; }
@@ -143,6 +149,20 @@ namespace RFIDPostPro.Business
                 _mes.ReplyReceived -= OnMesReply;
         }
 
+        /// <summary>
+        /// 暂停/恢复上报发送（MES 报文对照诊断期间用）。
+        /// 暂停时保持线程活着但不再调用 MES 客户端（避免与诊断的独立连接抢连接）。
+        /// </summary>
+        public void SetPaused(bool paused)
+        {
+            _paused = paused;
+            if (!paused)
+            {
+                // 恢复时立刻唤醒线程，不必等下一轮 500ms 轮询
+                try { _queueSignal.Set(); } catch { }
+            }
+        }
+
         /// <summary>有新记录入队时调用，唤醒上报线程（不必等轮询周期）。</summary>
         public void NotifyEnqueued()
         {
@@ -177,6 +197,13 @@ namespace RFIDPostPro.Business
         /// </summary>
         private void SendOne(ReadRecord head)
         {
+            // 诊断暂停期间不碰连接（后面会走 EnsureConnected），安静等着恢复
+            if (_paused)
+            {
+                try { _queueSignal.WaitOne(200); } catch { }
+                return;
+            }
+
             if (_mes == null)
             {
                 // 没配服务器：记录留在队列里（断线缓存语义），不丢

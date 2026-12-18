@@ -81,6 +81,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <summary>收到的原始字节。</summary>
         public byte[] ReceivedBytes { get; set; }
 
+        /// <summary>
+        /// 是否真的把 <see cref="MesProbeVariant.Payload"/> 写进了网络流。
+        /// 对照组 / 连接失败 / 发送失败 / 被短路跳过的组一律为 false——
+        /// 报文流只按这个标志记"发送"帧，避免把没发出去的报文画成已发送
+        /// （2026-12-18 现场事故：Skipped 组也发布了假"发送"帧）。
+        /// </summary>
+        public bool Sent { get; set; }
+
         /// <summary>给人看的一句话说明（断开方式、异常文本等）。</summary>
         public string Detail { get; set; }
     }
@@ -152,7 +160,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 Key = KeyControl,
                 IndexText = "0",
                 Title = LocCore.T("只连接不发送"),
-                Purpose = LocCore.T("对照组。若这一组也被立刻断开，说明 6001 上的服务不接受本机连接，与报文格式无关（查 IP/端口/端口映射/防火墙）。"),
+                Purpose = LocCore.T("对照组。若这一组也连不上或一连接就被重置，说明链路或服务端拒绝连接，与报文格式无关（查 IP/端口/端口映射/防火墙，并确认没有别的客户端占线）。"),
                 Payload = null,
                 PayloadText = LocCore.T("（不发送任何字节）")
             });
@@ -264,8 +272,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     try { onStep(r); } catch { }
                 }
 
-                // 组间留间隔：避免被对端当成扫描，也让 MES 的日志能分辨
-                try { Thread.Sleep(200); } catch { }
+                // 组间留间隔：避免被对端当成扫描，也让 MES 的日志能分辨。
+                // 被短路跳过的组没有发出任何字节，不必再空等。
+                if (r.Outcome != MesProbeOutcome.Skipped)
+                {
+                    try { Thread.Sleep(200); } catch { }
+                }
             }
 
             return results;
@@ -326,6 +338,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         stream.WriteTimeout = Math.Max(500, connectTimeoutMs);
                         stream.Write(variant.Payload, 0, variant.Payload.Length);
                         stream.Flush();
+                        result.Sent = true;
                     }
                     catch (Exception ex)
                     {
@@ -518,10 +531,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     return "连都连不上（" + control.Detail + "）。这一组没发任何字节，所以与报文格式无关。";
                 }
 
-                nextAction = "让 MES 工程师在他们服务端确认 6001 上是哪个程序、本机连接有没有进日志；"
-                             + "同时核对是否有端口映射或防火墙策略。";
-                return "只连接、一字节未发就被重置（" + control.Detail + "）——6001 端口上的服务不接受本机连接，"
-                       + "与报文格式无关。";
+                nextAction = "确认没有其他程序或旧连接占用 6001 后重测；同时让 MES 工程师核对服务端日志"
+                             + "（是否限制单连接、是否拒绝本机连接、是否有端口映射或防火墙策略）。";
+                return "只连接、一字节未发就被重置（" + control.Detail + "）——服务端没有接受这次连接"
+                       + "（可能是单连接限制、已有别的客户端占用，或对本机的策略限制），尚未验证报文格式；"
+                       + "请确认没有其他程序或旧连接占用 6001 后重测。";
             }
 
             // ③ 对照组活着，一发送就断 → 确认是报文问题

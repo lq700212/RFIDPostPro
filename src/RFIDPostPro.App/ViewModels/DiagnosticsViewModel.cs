@@ -1202,15 +1202,25 @@ namespace RFIDPostPro.App.ViewModels
             ResetMesProbeRows();
             _mesResults.Clear();
 
-            MesSummaryText = Loc.T("正在按 7 种格式逐个诊断，请稍候…");
+            MesSummaryText = Loc.T("正在按 7 种格式逐个诊断（期间暂时断开生产 MES 连接），请稍候…");
             MesSummaryTone = "Info";
             MesNextActionText = "";
             HasMesNextAction = false;
 
             IProgress<MesProbeResult> progress = new Progress<MesProbeResult>(OnMesProbeStep);
+            bool mesPaused = false;
 
             try
             {
+                // 诊断的对照组是独立连接。生产连接还连着时，服务端若限制单连接，
+                // 第二条连接会被 RST，从而误判成"端口不接受本机连接"（2026-12-18 现场踩过）。
+                // 先暂停生产重连/上报并断开生产连接，跑完在 finally 恢复。
+                if (_host != null)
+                {
+                    _host.PauseMesForDiagnostics();
+                    mesPaused = true;
+                }
+
                 List<MesProbeResult> done = await Task.Run(() =>
                     MesProbeRunner.RunAll(host, port, variants, 3000, 2000, r => ((IProgress<MesProbeResult>)progress).Report(r)));
 
@@ -1220,11 +1230,11 @@ namespace RFIDPostPro.App.ViewModels
             {
                 MesSummaryText = Loc.F("诊断过程出错：{0}", ex.Message);
                 MesSummaryTone = "Ng";
-                IsMesProbing = false;
                 return;
             }
             finally
             {
+                if (mesPaused) _host.ResumeMesAfterDiagnostics();
                 IsMesProbing = false;
             }
 
@@ -1347,7 +1357,9 @@ namespace RFIDPostPro.App.ViewModels
 
             string tag = variant == null ? result.Key : ("[" + variant.IndexText + "] " + variant.Title);
 
-            if (variant != null && variant.Payload != null && variant.Payload.Length > 0)
+            // 只有真的把字节写进了网络流才记"发送"帧：
+            // Skipped（对照组失败被短路）/ 连接失败 / 发送失败都没有发出任何字节。
+            if (variant != null && result.Sent && variant.Payload != null && variant.Payload.Length > 0)
                 PublishMesFrame(true, variant.Payload, Loc.F("对照诊断 {0} 发送", tag));
 
             if (result.ReceivedBytes != null && result.ReceivedBytes.Length > 0)

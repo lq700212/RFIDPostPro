@@ -938,7 +938,6 @@
     "收起高级参数": "Collapse advanced parameters",
     "末尾 0D 0A 即 CRLF": "A trailing 0D 0A means CRLF",
     "本机回环自测": "Local loopback self-test",
-    "正在按 7 种格式逐个诊断，请稍候…": "Diagnosing all 7 formats one by one, please wait…",
     "正在本机回环自测，请稍候…": "Running local loopback self-test, please wait…",
     "测试用工位号": "Test station ID",
     "测试用工位号（不含 _1 后缀；后缀由诊断自己加，用来对照差异）": "Test station ID (without the _1 suffix; the diagnosis adds it to compare differences)",
@@ -1089,7 +1088,6 @@
     "完整帧：{0}（{1} 字节）": "Full frame: {0} ({1} bytes)",
     "客户确认原例": "Customer-confirmed original example",
     "客户确认口径是 0006_1（_1 为出工位后缀）。验证 MES 是否要求这个后缀。": "The customer-confirmed convention is 0006_1 (_1 is the exit-station suffix). Verifies whether MES requires this suffix.",
-    "对照组。若这一组也被立刻断开，说明 6001 上的服务不接受本机连接，与报文格式无关（查 IP/端口/端口映射/防火墙）。": "Control group. If this group is also closed immediately, the service on 6001 is not accepting this machine's connection, regardless of message format (check IP/port/port mapping/firewall).",
     "将用这份档案替换当前全部配置（设备 / 工位映射 / 协议 / MES / 业务规则 / 界面信息）：\n\n{0}\n\n导入后设备与 MES 会按新配置重新连接。继续吗？": "This archive will replace all current configuration (devices / station mapping / protocol / MES / business rules / interface information):\n\n{0}\n\nAfter import, devices and MES will reconnect with the new configuration. Continue?",
     "工位号加 _1": "Station ID with _1",
     "工位号格式不符合当前规则（{0}）": "Station ID does not match the current format rule ({0})",
@@ -1269,6 +1267,8 @@
     "解码方式选「十六进制转十进制」时，只把前 N 个字节当整数（12 字节 = 前 24 个十六进制字符）。0 = 整串。本线填 12：前 12 字节是盘子序列号，后 12 字节是芯片 TID。": "When decoding is \"Hex to decimal\", only the first N bytes are treated as an integer (12 bytes = the first 24 hex characters).0 = whole string. This line uses 12: the first 12 bytes are the tray serial number, the last 12 bytes are the chip TID.",
     "读写器长时间没有收发时，每隔这么久发一条心跳确认它还在；连续 3 次没应答就断开重连。0 = 关闭心跳。必须大于「连接超时」，否则心跳会不断打断重连。": "When the reader has been idle this long, send a heartbeat to confirm it is alive; three misses in a row trigger a disconnect and reconnect.0 = heartbeat off. Must be greater than the connect timeout, otherwise heartbeats keep interrupting reconnection.",
     "读标签的命令。{session} {target} {repeat} 取自「采集方式」组；被动接收模式下只用它的首字节来认应答。": "The command that reads tags. {session} {target} {repeat} come from the \"Collection Mode\" group; In passive mode only its first byte is used to recognise replies.",
-    "逐口轮询最通用；读写器支持一条命令轮转多口时选快速轮询；读写器工作在自动模式、自己往上发标签时选被动接收。": "Per-port polling is the most general; choose fast polling when the reader can cycle ports with one command; Choose passive reception when the reader runs in automatic mode and pushes tags itself."
+    "逐口轮询最通用；读写器支持一条命令轮转多口时选快速轮询；读写器工作在自动模式、自己往上发标签时选被动接收。": "Per-port polling is the most general; choose fast polling when the reader can cycle ports with one command; Choose passive reception when the reader runs in automatic mode and pushes tags itself.",
+    "对照组。若这一组也连不上或一连接就被重置，说明链路或服务端拒绝连接，与报文格式无关（查 IP/端口/端口映射/防火墙，并确认没有别的客户端占线）。": "Control group. If this group also fails to connect or is reset right after connecting, the link or server is rejecting the connection; this is unrelated to the message format (check IP/port/port mapping/firewall, and make sure no other client is holding the connection).",
+    "正在按 7 种格式逐个诊断（期间暂时断开生产 MES 连接），请稍候…": "Diagnosing all 7 formats one by one (the production MES connection is temporarily disconnected during the test), please wait…"
   }
 }

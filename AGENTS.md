@@ -316,7 +316,9 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | README 截图里工位/映射是老口径，与现场配置不符 | `JsonConfigRepository` 的相对路径按**程序集目录**解析，UiShot 传 `"appsettings.json"` 读到的是 `UiShot/bin/.../appsettings.json`（构建时复制的旧副本），不是运行目录 | harness 用绝对路径：`host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"))`；截图工具不要自己铺演示映射（`SeedExampleMappings` 已删除），直接用出厂配置截图 |
 | 映射页顶部标签/概览摘要在空口停用时误导（"全部启用""46 / 48 已映射"） | 标签只判 `AllMapped`（有没有工位号），不判启用；概览把"已映射"和"已启用"混成一个数。逐口表 48 口全映射、2 个空口不启用，于是显示成"漏配 2 个口" | 标签改「全部已映射」；概览分三态：全部启用→`48 个天线口`、全映射但有停用→`46 / 48 个天线口启用`、真有未映射→`X / 48 个天线口已映射` |
 | 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
-| 「一上报就断开」分不清是报文格式问题还是端口上的服务不对 | 只发一帧永远无法区分：①报文格式不被接受（对端 `close()` 回 FIN）②6001 上不是 MES 应用（RST）③策略拒绝。三者都表现成"没有回包"，处置却完全不同 | 必须做**对照实验**：加一组「只连接不发送」。它也被断 = 与报文格式无关（`MesProbeRunner`，调试助手「MES 上报」分段）。结局必须分 `有回包` / `FIN` / `RST` / `超时` 四类，不能混报"无回包" |
+| 「一上报就断开」分不清是报文格式问题还是端口上的服务不对 | 只发一帧永远无法区分：①报文格式不被接受（对端 `close()` 回 FIN）②6001 上不是 MES 应用（RST）③策略拒绝。三者都表现成"没有回包"，处置却完全不同 | 必须做**对照实验**：加一组「只连接不发送」。在**先暂停生产 MES 连接**的前提下，它也被断才可归因到链路/服务端拒绝（`MesProbeRunner`，调试助手「MES 上报」分段）。结局必须分 `有回包` / `FIN` / `RST` / `超时` 四类，不能混报"无回包" |
+| 报文流里出现"对照诊断 [1]~[6] 发送"，但对照组已 RST、诊断表全是「跳过」 | `PublishVariantFrames` 对 `Skipped` 也按变体 payload 发假"发送"帧；实际一字节没发（2026-12-18 现场假抓包） | 发送帧必须以 `MesProbeResult.Sent`（`stream.Write` + `Flush` 成功才置位）为准，不能只看变体有没有 payload（v0.0.53）；`RunAll` 对被短路跳过的组不再空等 200ms |
+| 诊断结论说"6001 不接受本机连接，与报文格式无关"，但程序其实连着生产连接 | 诊断是独立第二连接：生产连接在线时服务端若限制单连接就会 RST 对照组；变体 1~6 又被短路没真发，报文格式根本没被验证 | 诊断前必须暂停生产 MES：`AppHost.PauseMesForDiagnostics`（停 `ConnectionMonitor` 重连 `SetMesPaused` + 停 `ResendScheduler` 发送 `SetPaused` + 断开当前连接），`finally` 调 `ResumeMesAfterDiagnostics`；`TryConnectMes` 暂停期间连上会立刻断开；结论不得再断言"不接受本机连接"（v0.0.53） |
 | 分段按钮文字塌成 0 宽、胶囊变成小方块 | `RadioButton` 模板里用 `TemplateBinding Content`，而 `Content` 挂的是 `{loc:Loc}`（内部转 DynamicResource）。TemplateBinding 是编译期单向优化，不做类型转换也不跟随资源更新 | 模板里改用 `Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"` |
 | 界面文案整片空白、不是中文原文 | 新增的 `{loc:Loc 'xxx'}` 键没进语言包（`_keys.json` 未重建 / 语言包缺条）。`DynamicResource` 找不到键时**变空值**，不会回落原文 | 加文案后必须 `python tools\i18n\build_keys.py` → 补 7 个语言包 → `verify_packs.py` 全 PASS |
 | 离屏截图里所有文案都是空白 | UiShot 没有走 `App.xaml.cs` 启动链，`Loc.Initialize` 没被调用，资源里没有语言键 | harness 里补 `Loc.Initialize(host.Settings.Ui.Language)`（`tools/UiShot/Program.cs`） |
@@ -465,7 +467,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.52**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.53**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

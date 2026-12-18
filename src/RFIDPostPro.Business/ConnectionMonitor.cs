@@ -93,6 +93,12 @@ namespace RFIDPostPro.Business
         /// <summary>MES 是否正在后台连接中（同上，防止慢连接时心跳重复派发）。</summary>
         private bool _mesConnecting;
 
+        /// <summary>
+        /// 是否暂停了 MES 自动重连（MES 报文对照诊断期间由 <see cref="SetMesPaused"/> 置位）。
+        /// 暂停时心跳不派发新的重连；断开现有连接由调用方负责。
+        /// </summary>
+        private bool _mesPaused;
+
         private long _mesNextAttempt;
         private int _mesFailCount;
 
@@ -137,6 +143,28 @@ namespace RFIDPostPro.Business
             _mes = mes;
             if (mes != null)
                 mes.ConnectionChanged += OnMesConnectionChanged;
+        }
+
+        /// <summary>
+        /// 暂停/恢复 MES 自动重连（MES 报文对照诊断期间用）。
+        /// <para>
+        /// 【为什么】诊断的对照组是独立连接；生产连接还在自动重连的话，
+        /// 诊断跑一半就会冒出第二条连接，既抢服务端单连接名额又把结论搅乱
+        /// （2026-12-18 现场：生产连接在线时对照组被 RST，误判成端口不接受本机）。
+        /// </para>
+        /// <para>恢复时清空失败计数与退避，下一轮心跳立即重连。</para>
+        /// </summary>
+        public void SetMesPaused(bool paused)
+        {
+            lock (_lock)
+            {
+                _mesPaused = paused;
+                if (!paused)
+                {
+                    _mesFailCount = 0;
+                    _mesNextAttempt = 0;
+                }
+            }
         }
 
         public void Start()
@@ -228,7 +256,7 @@ namespace RFIDPostPro.Business
                 bool dispatch;
                 lock (_lock)
                 {
-                    dispatch = !_mesConnecting && unchecked(now - _mesNextAttempt) >= 0;
+                    dispatch = !_mesPaused && !_mesConnecting && unchecked(now - _mesNextAttempt) >= 0;
                     if (dispatch) _mesConnecting = true;
                 }
 
@@ -320,30 +348,41 @@ namespace RFIDPostPro.Business
                 error = ex.Message;
             }
 
+            bool paused;
             lock (_lock)
             {
                 _mesConnecting = false;       // 本次尝试结束，允许下一轮心跳派发
                 if (_disposed) return;
 
-                if (ok)
+                paused = _mesPaused;
+                if (!paused)
                 {
-                    int prev = _mesFailCount;
-                    _mesFailCount = 0;
-                    _mesNextAttempt = 0;
-                    if (prev > 0) RaiseNotice(LocCore.T("MES 服务器重连成功。"));
-                }
-                else
-                {
-                    _mesFailCount++;
-                    int backoff = ComputeBackoff(_mesFailCount, _mesBackoffMaxMs);
-                    _mesNextAttempt = unchecked(Environment.TickCount + backoff);
-
-                    if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
+                    if (ok)
                     {
-                        RaiseNotice(LocCore.F("MES 服务器重连失败，第 {0} 次，{1} 秒后重试（{2}）",
-                            _mesFailCount, backoff / 1000, error ?? LocCore.T("未知原因")));
+                        int prev = _mesFailCount;
+                        _mesFailCount = 0;
+                        _mesNextAttempt = 0;
+                        if (prev > 0) RaiseNotice(LocCore.T("MES 服务器重连成功。"));
+                    }
+                    else
+                    {
+                        _mesFailCount++;
+                        int backoff = ComputeBackoff(_mesFailCount, _mesBackoffMaxMs);
+                        _mesNextAttempt = unchecked(Environment.TickCount + backoff);
+
+                        if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
+                        {
+                            RaiseNotice(LocCore.F("MES 服务器重连失败，第 {0} 次，{1} 秒后重试（{2}）",
+                                _mesFailCount, backoff / 1000, error ?? LocCore.T("未知原因")));
+                        }
                     }
                 }
+            }
+
+            // 连接尝试期间被暂停（诊断刚开始）：刚建立的连接立刻断掉，别和诊断抢单连接名额
+            if (paused && ok)
+            {
+                try { mes.Disconnect(); } catch { }
             }
         }
 
