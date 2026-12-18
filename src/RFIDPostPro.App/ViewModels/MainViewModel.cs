@@ -60,7 +60,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.48";
+        private string _footVersionText = "v0.0.50";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -80,8 +80,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoStationsCommand { get; private set; }
         public ICommand GoRecordsCommand { get; private set; }
         public ICommand GoDiagnosticsCommand { get; private set; }
-        /// <summary>跳到调试助手并切到「MES 上报」分段（设置菜单「MES 诊断」用）。</summary>
-        public ICommand GoMesDiagnosticsCommand { get; private set; }        public ICommand GoProtocolCommand { get; private set; }
+        public ICommand GoProtocolCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
@@ -116,11 +115,6 @@ namespace RFIDPostPro.App.ViewModels
             GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
             GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
             GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
-            GoMesDiagnosticsCommand = new RelayCommand(() =>
-            {
-                SelectedPage = AppPage.Diagnostics;
-                Diagnostics.IsMesMode = true;
-            });
             GoProtocolCommand = new RelayCommand(() => SelectedPage = AppPage.Protocol);
             OpenActivateCommand = new RelayCommand(() =>
             {
@@ -155,7 +149,7 @@ namespace RFIDPostPro.App.ViewModels
                 string line = host.Settings.Ui.LineName;
                 CompanyName = host.Settings.Ui.CompanyName;
                 LineNameText = line;
-                AppTitle = string.IsNullOrWhiteSpace(line) ? "RFID 数据采集" : "RFID 数据采集";
+                AppTitle = Loc.T("RFID 数据采集");
             }
 
             // 订阅全局事件（后台线程 → 封送 UI）
@@ -217,7 +211,7 @@ namespace RFIDPostPro.App.ViewModels
                     nameof(IsMainPageSelected), nameof(IsDevicesPageSelected),
                     nameof(IsStationsPageSelected), nameof(IsRecordsPageSelected),
                     nameof(IsDiagnosticsPageSelected), nameof(IsProtocolPageSelected),
-                    nameof(CurrentPageContent));
+                    nameof(IsNoNavPageSelected), nameof(CurrentPageContent));
             }
         }
 
@@ -282,6 +276,24 @@ namespace RFIDPostPro.App.ViewModels
         {
             get { return _selectedPage == AppPage.Protocol; }
             set { if (value) SelectedPage = AppPage.Protocol; }
+        }
+
+        /// <summary>
+        /// 当前页面没有对应的顶栏 tab（工位映射 / 通用配置 / 调试助手）。
+        /// <para>
+        /// 顶栏的分组里放了一个 Collapsed 的占位 RadioButton 绑它：当进入这些页面时，
+        /// 由分组逻辑主动取消旧 tab 的选中，胶囊不会停在旧页面上。
+        /// </para>
+        /// </summary>
+        public bool IsNoNavPageSelected
+        {
+            get
+            {
+                return _selectedPage == AppPage.Stations
+                    || _selectedPage == AppPage.Protocol
+                    || _selectedPage == AppPage.Diagnostics;
+            }
+            set { }
         }
 
         // ================= 顶栏 =================
@@ -456,7 +468,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.48";
+                    return "v0.0.50";
                 }
             }
         }
@@ -737,7 +749,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.48";
+                FootVersionText = "v0.0.50";
             }
         }
 
@@ -794,7 +806,10 @@ namespace RFIDPostPro.App.ViewModels
                 LineNameText = _host.Settings.Ui.LineName ?? "";
             }
 
-            RaiseAll(nameof(CompanyName), nameof(LineNameText),
+            // 品牌标题是硬编码键"RFID 数据采集"，切语言/改品牌后必须跟着变（否则英文下永远是中文）
+            AppTitle = Loc.T("RFID 数据采集");
+
+            RaiseAll(nameof(AppTitle), nameof(CompanyName), nameof(LineNameText),
                      nameof(DeviceSummaryText), nameof(StationSummaryText));
 
             // 品牌刷新与设置保存同一条路径：顺手把顶栏 MES 状态按热更后的配置重算
@@ -866,7 +881,7 @@ namespace RFIDPostPro.App.ViewModels
             if (Stations != null && Stations.HasUnsavedChanges)
             {
                 DialogService.ShowMessage(Loc.T("请先保存工位映射"),
-                    "映射页还有未保存的修改。导入会整份替换配置，先保存或还原后再导入。",
+                    Loc.T("映射页还有未保存的修改。导入会整份替换配置，先保存或还原后再导入。"),
                     System.Windows.MessageBoxImage.Warning);
                 return;
             }
@@ -887,10 +902,9 @@ namespace RFIDPostPro.App.ViewModels
                 return;
             }
 
-            string message =
-                "将用这份档案替换当前全部配置（设备 / 工位映射 / 协议 / MES / 业务规则 / 界面信息）：\n\n"
-                + summary
-                + "\n\n导入后设备与 MES 会按新配置重新连接。继续吗？";
+            string message = Loc.F(
+                "将用这份档案替换当前全部配置（设备 / 工位映射 / 协议 / MES / 业务规则 / 界面信息）：\n\n{0}\n\n导入后设备与 MES 会按新配置重新连接。继续吗？",
+                summary);
 
             if (DialogService.ShowConfirmClear(Loc.T("导入项目配置"), message) != true) return;
 

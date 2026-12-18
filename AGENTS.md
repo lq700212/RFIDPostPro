@@ -190,6 +190,12 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
    用 `LocalizedOption`（显示走 `Display`、比较走 `Key`）或哨兵常量 + `FilterValue` 转换器。
 4. **自定义 ComboBox 模板下 `DisplayMemberPath` 不生效**（模板直连 `SelectionBoxItem`），
    要显示 `LocalizedOption.Display` 必须用 `ItemTemplate`。
+5. **动态文案不要存 `Loc.T` 的返回值**：状态条、计数摘要、选项标签等随运行变化的文案，
+   数据层存**中文原文键**（参数另存），显示时再用 `Loc.T` / `Loc.F` 查表；
+   切换语言时由 `OnLanguageChanged` / `RefreshDisplay()` / `RefreshStatusText()` 重算。
+   构造时 `Loc.T` 一次写死 → 切语言后残留上一语言（0.0.50 集中修复：状态条
+   `_statusSource` + `_statusArgs`、`SettingOption` 计算属性、`TextTemplate` 等）。
+   `LocCore.Key("...")` 显式标记仅被 `SetStatus` 类接口引用的键，供 `build_keys.py` 收集。
 
 ### 加新文案的标准流程
 
@@ -376,6 +382,14 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | MES 自测跑完后某一步偶尔又变回「自测中」/被旧进度覆盖 | `UiInvoke` 是 `DispatcherPriority.Background`，后台步进回调可能晚于 `await` 续体（Normal 优先级）到达，`Finish` 写完最终态后迟到的 `Running` 又盖回去 | 进度回调闭包带运行序号 + 校验 `IsRunning`，`Finish` 放在 `finally` 置 `IsRunning = false` 之前（同一 UI 线程同步连续，迟到回调必被拦）；`OnStep` 不碰结论条（`MesSelfTestViewModel`，v0.0.45） |
 | MES 自测连的是生产连接、跑一次把采集应答抢走 / 写脏队列 | 若图省事复用 `MesClient`：自测帧混进生产事务，还会进待上报队列 | 自测走独立 TCP 连接（`MesSelfTest.Run`），不经过 `MesClient`、不写队列、不改 `appsettings`；但组帧/编码/行结束符全部复用 `MesMessageCodec` 生产口径，结论分支只看固定 Tag（`closed-no-reply` / `timeout-no-reply` / `reply-err` …），不判中文文案（v0.0.45） |
 | 顶栏看不出 MES 上报通不通，只有采集状态与设备断线 | 顶栏状态区没放 MES 状态，MES 断开 / 闸门关闭要进设置或翻日志才知道 | 顶栏状态区新增 MES 胶囊：已连接=Ok（绿）/ 未连接=Ng（红）/ 不上报（`Transport=None` 或上报闸门关闭）=Plain（灰）；悬停带目标地址，点击打开「MES 服务器」弹窗；由 `MainViewModel.RefreshMesState` 刷新（`MesStateChanged` 已订阅），颜色走 `ChipPresenter.Tone` 主题键，不取画刷快照（v0.0.46） |
+| 打开通用配置页 / 设备页弹一叠「运行错误」：`"System.Windows.ResourceReferenceExpression" 不是属性 "Text" 的有效值` | `{loc:Loc}` 是自定义标记扩展，写在 `ControlTemplate` / `DataTemplate` / `Style.Setter.Value` 里时运行期返回 `ResourceReferenceExpression`，模板的延迟属性赋值（`FrameworkTemplate.ReceivePropertySet`）不认它，直接抛 `XamlParseException`。和控件/属性是不是 DP 无关——模板里就会炸 | 模板内与 `Style.Setter.Value` 里的文案一律写原生 `{DynamicResource '中文原文'}`（键仍是中文，语言包切换即时生效）；`build_keys.py` 已把含中文的 `{DynamicResource '...'}` 键一并收进 `_keys.json`。改完跑 UiShot 全页渲染兜底（v0.0.49） |
+| 切到工位映射 / 通用配置 / 调试助手等无顶栏导航项的页面后，顶栏仍残留上一页的选中胶囊 | `RadioButton` 按 `GroupName` 分组，三个可见项 `IsChecked` 全为 false 不会清空组内选中 | 加一个隐藏占位 `RadioButton`（同 `GroupName="TopNav"`）绑 `MainViewModel.IsNoNavPageSelected`（非导航页为 true），在 `RaiseAll` 里同步通知（v0.0.50） |
+| 切外语（英/俄/泰/维/藏）后右上角账号/窗口按钮被挤出窗口或紧贴 | 顶栏「徽标 + 品牌名 + 导航 + 状态胶囊 + 账号区」全挤在一行横向 `StackPanel`，品牌标题随语言变长把右侧顶出去 | `TopBarRoot` 两列（`*` + `Auto`）：左区 `TopLeftContent` 内含徽标/品牌/导航，右区 `AccountArea` 贴右；`MainWindow.OnTopBarSizeChanged` 在宽度 < 1160 时折叠 `BrandTitle`（保徽标）；顶栏各语言文案按行业缩写缩短（Devices/Offline 等）；删掉无信息量的产线名 `LineNameText`（v0.0.50） |
+| 工位映射表头 / 数据查询筛选下拉 / 调试助手筛选下拉切外语后被截断（俄语 «Номер поста»、日语 «すべてのステーション» 等） | 列宽/控件宽按中文长度定死；短控件无省略提示 | 关键列/控件加宽（工位号列 132、工位筛选 186、结果筛选 150、方向筛选 160、载体号框 170）；占位文字与表头 `TextTrimming="CharacterEllipsis"` + `ToolTip`；通用配置左栏组条目 `TextWrapping="Wrap"` + `MinHeight`（v0.0.50） |
+| 日语界面大量残留中文词「工位」「上报」（共 116 条译文） | 翻译时部分词未译，`verify_packs.py` 因日语本身含汉字不做中文残留检查 | 统一替换为「ステーション」「送信」（顺带「工位号→ステーション番号、工位名称→ステーション名称、工位映射→ステーションマッピング、未上报→未送信」），别只换词一半（v0.0.50） |
+| 藏文界面个别标签显示中文（如「无应答重试」「重发与队列」），而 `verify_packs.py` 还全 PASS | 闸门对「译文 == 原文」直接放行（本意是放过品牌专名），漏翻抄原文的键被静默放过；bo-CN 有 5 条 | `verify_packs.py` 改为只放行 `PROPER_NOUNS` 白名单，其余含中文一律报残留（v0.0.50 已补 bo-CN 5 条）。**改闸门后必须复跑** `verify_packs.py` |
+| 新键从 `\r\n` 转义字符串里提取时被截成空串/半截（`build_keys.py` 键与运行时对不上） | `unescape` 用链式 `.replace("\\\\r", ...)` 逐个替换，`\\r` 在前一轮已被处理产生串扰 | `unescape` 改**单遍扫描**（遇 `\\` 看下一字符一次解开），不要链式 replace（v0.0.50） |
+| 调试助手一打开两个过滤下拉都是空白，看不出当前筛选条件；切语言/刷新后选中的设备名又丢 | 构造里 `_deviceFilter`/`_directionFilter` 未赋初值；`ReloadDeviceOptions` 清空重建 `DeviceOptions` 后没有按 Key 找回选中项 | 构造末尾给默认选中（第一项）；`ReloadDeviceOptions` 记 `previousKey` 重建后按 `Key` 匹配还原，找不到再回落第一项并 `Raise(nameof(DeviceFilter))`（v0.0.50） |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -449,7 +463,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.46**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.50**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

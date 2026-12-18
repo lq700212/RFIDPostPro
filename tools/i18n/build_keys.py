@@ -38,11 +38,59 @@ CJK = re.compile(u"[\u4e00-\u9fa5]")
 
 # XAML: {loc:Loc '文本'}  或  {loc:Loc "文本"}（属性值里一般用单引号）
 XAML_LOC = re.compile(r"\{loc:Loc\s+'([^']*)'\s*\}")
+# XAML: {DynamicResource '文本'} —— 模板与 Style.Setter 里的文案必须直写原生
+# DynamicResource（{loc:Loc} 在模板里会把 ResourceReferenceExpression 直接交给
+# 延迟属性赋值，运行期抛「不是属性 Text 的有效值」）。键同样是中文原文，
+# 这里一并收进清单，避免 build_keys 把这类键当"没引用"清掉。
+XAML_DYN = re.compile(r"\{DynamicResource\s+'([^']*)'\s*\}")
 # C#: Loc.T("文本") / Loc.F("文本", ...) / LocCore.T("文本") / LocCore.F("文本", ...)
 CS_LOC = re.compile(r'(?:Loc|LocCore)\.(?:T|F)\(\s*"((?:[^"\\]|\\.)*)"')
-# C#: new LocalizedOption("键", "显示原文") —— 第二个实参是翻译键
+# C#: new LocalizedOption(任意键表达式, "显示原文") —— 第二个实参是显示原文；
+# 第一个实参可能是常量（如 AllLevelsKey），所以不要求是字面量
 CS_LOCALIZED_OPTION = re.compile(
-    r'new\s+LocalizedOption\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"((?:[^"\\]|\\.)*)"')
+    r'new\s+LocalizedOption\(\s*[^,\n]+,\s*"((?:[^"\\]|\\.)*)"')
+# C#: LocCore.Key("文案键") —— 显式标记「先存键、显示时再 Loc.T」的原文
+CS_KEY_MARK = re.compile(r'(?:Loc|LocCore)\.Key\(\s*"((?:[^"\\]|\\.)*)"')
+# C#: SetStatus("原文键", ...) / SetStatus("原文键 {0}", ..., args) —— 状态条先存键再查表
+CS_SETSTATUS = re.compile(r'SetStatus\(\s*"((?:[^"\\]|\\.)*)"')
+# C#: new SettingOption("值", "显示原文", "说明原文") —— 后两个实参是文案键
+CS_SETTING_OPTION = re.compile(
+    r'new\s+SettingOption\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"')
+# 纯数据目录：FieldDef / SettingLabels 里的中文都是「直接当键用」的原文
+# （不包 Loc.T，读取时用 LocCore.T/Loc.T 查表）。整文件收字符串字面量。
+CATALOG_FILES = (
+    os.path.join(SRC, "RFIDPostPro.App", "ViewModels", "ProtocolCatalog.cs"),
+    os.path.join(SRC, "RFIDPostPro.Domain", "Configuration", "SettingLabels.cs"),
+)
+
+
+def strip_cs_comments(text):
+    """去 // 与 /* */ 注释（保留字符串内的内容；对目录文件足够用）。"""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n:
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == '"':
+                    break
+                j += 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def iter_files(base, exts):
@@ -59,12 +107,40 @@ def iter_files(base, exts):
 
 
 def unescape(text):
-    """把 C# 字面量里的转义还原（\\n / \\" / \\\\ 等）。"""
-    return (text.replace("\\\\", "\\")
-                .replace('\\"', '"')
-                .replace("\\n", "\n")
-                .replace("\\r", "\r")
-                .replace("\\t", "\t"))
+    """把 C# 字面量里的转义还原成运行时字符串（单遍扫描）。
+
+    【为什么不能链式 replace】旧实现先 replace("\\\\\\\\","\\\\") 再 replace("\\\\n","\\n")，
+    会把 C# 里表示"字面反斜杠 + r"的 <c>\\\\r</c> 错当成换行 CR（键与运行时字符串对不上，
+    语言包查不到译文直接回落中文）。这里一次扫描、每个转义只认一次。
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "n":
+                out.append("\n")
+                i += 2
+                continue
+            if nxt == "r":
+                out.append("\r")
+                i += 2
+                continue
+            if nxt == "t":
+                out.append("\t")
+                i += 2
+                continue
+            if nxt in ('"', "'", "\\"):
+                out.append(nxt)
+                i += 2
+                continue
+            out.append(c)
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def collect():
@@ -81,6 +157,8 @@ def collect():
         rel = os.path.relpath(path, ROOT)
         for m in XAML_LOC.finditer(raw):
             add(m.group(1), rel)
+        for m in XAML_DYN.finditer(raw):
+            add(m.group(1), rel)
 
     # C# 扫描整个 src：Business / Infrastructure / Domain 也会用 LocCore.T/F 产出
     # 日志与错误提示，这些文案同样要进语言包（否则切语言后日志还是中文）。
@@ -91,6 +169,24 @@ def collect():
             add(unescape(m.group(1)), rel)
         # LocalizedOption 的显示原文（下拉项：显示走 Display、比较走 Key）
         for m in CS_LOCALIZED_OPTION.finditer(raw):
+            add(unescape(m.group(1)), rel)
+        # SettingOption 的后两个实参是 Label / Tip 原文键
+        for m in CS_SETTING_OPTION.finditer(raw):
+            add(unescape(m.group(1)), rel)
+            add(unescape(m.group(2)), rel)
+        # 显式键标记与状态条原文键
+        for m in CS_KEY_MARK.finditer(raw):
+            add(unescape(m.group(1)), rel)
+        for m in CS_SETSTATUS.finditer(raw):
+            add(unescape(m.group(1)), rel)
+
+    # 数据目录：FieldDef / SettingLabels 里的中文字符串直接作为键
+    for path in CATALOG_FILES:
+        if not os.path.exists(path):
+            continue
+        raw = strip_cs_comments(io.open(path, encoding="utf-8", errors="ignore").read())
+        rel = os.path.relpath(path, ROOT)
+        for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', raw):
             add(unescape(m.group(1)), rel)
 
     return keys

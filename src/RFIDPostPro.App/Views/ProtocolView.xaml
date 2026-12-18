@@ -13,7 +13,7 @@
   <UserControl.Resources>
     <!-- 左侧导航项：选中时主色淡底 + 左侧主色指示条 -->
     <Style x:Key="GroupNavButton" TargetType="Button">
-      <Setter Property="Height" Value="52" />
+      <Setter Property="MinHeight" Value="52" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
@@ -103,7 +103,7 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
-          <StackPanel Grid.Column="0" VerticalAlignment="Center">
+          <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="{loc:Loc '通用配置'}" FontSize="17" FontWeight="Bold"
                          Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
@@ -156,13 +156,15 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
-                      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                      <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,5">
+                        <!-- 外语（英/俄/泰/维/藏）标题与摘要比中文长：允许换行把整句显示完，
+                             不再用省略号裁成半句（侧栏本身可滚，条目变高不影响操作） -->
                         <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgBrush}"
-                                   TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Subtitle}" FontSize="11"
                                    Foreground="{DynamicResource MutedBrush}"
-                                   Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                   Margin="0,2,0,0" TextWrapping="Wrap" />
                       </StackPanel>
                       <ctrl:ChipPresenter Grid.Column="1" Text="{Binding ChangedCount}"
                                           Tone="Info" ShowDot="False"
@@ -192,15 +194,24 @@
                     BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
                     Padding="20,11">
               <Grid>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding CurrentTitle}" FontSize="15" FontWeight="Bold"
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="{Binding CurrentTitle}" FontSize="15" FontWeight="Bold"
                              Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding CurrentSubtitle}" FontSize="12"
+                  <TextBlock Grid.Column="1" Text="{Binding CurrentSubtitle}" FontSize="12"
                              Foreground="{DynamicResource MutedBrush}"
-                             Margin="10,1,0,0" VerticalAlignment="Center" />
-                </StackPanel>
+                             Margin="10,1,8,0" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentSubtitle}" />
+                </Grid>
 
-                <Button Content="{loc:Loc '本组恢复默认'}" Style="{StaticResource AppSmallButton}"
+                <Button Grid.Column="1" Content="{loc:Loc '本组恢复默认'}" Style="{StaticResource AppSmallButton}"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
                         Command="{Binding ResetGroupCommand}"
                         AutomationProperties.Name="{loc:Loc '本组恢复默认'}"
@@ -229,7 +240,7 @@
                           <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
-                            <ctrl:ChipPresenter Text="{loc:Loc '已改'}" Tone="Info" ShowDot="False"
+                            <ctrl:ChipPresenter Text="{DynamicResource '已改'}" Tone="Info" ShowDot="False"
                                                 ChipHeight="17" ChipPadding="6,0" ChipFontSize="10.5"
                                                 Margin="8,0,0,0" VerticalAlignment="Center"
                                                 Visibility="{Binding IsChanged, Converter={StaticResource BoolToVis}}" />
@@ -489,9 +500,13 @@
               CornerRadius="{DynamicResource CardCornerRadius}"
               Padding="16,9" Margin="0,14,0,0">
         <Grid>
-          <TextBlock Text="{Binding StatusText}" FontSize="12.5"
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="{Binding StatusText}" FontSize="12.5"
                      VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                     Margin="0,0,16,0">
+                     Margin="0,0,14,0" ToolTip="{Binding StatusText}">
             <TextBlock.Style>
               <Style TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
@@ -510,7 +525,7 @@
             </TextBlock.Style>
           </TextBlock>
 
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
             <TextBlock Text="{loc:Loc '正在保存…'}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
                        VerticalAlignment="Center" Margin="0,0,10,0"
                        Visibility="{Binding IsSaving, Converter={StaticResource BoolToVis}}" />

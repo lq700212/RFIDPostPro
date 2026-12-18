@@ -48,6 +48,15 @@ namespace RFIDPostPro.Domain.Localization
         public static string CurrentLanguage { get { return _language; } }
 
         /// <summary>
+        /// 标记一个「文案键」（原样返回，不翻译）。用于数据目录、状态机等
+        /// 先存键、显示时再查表的场景；build_keys 会把这些字面量收进语言包清单。
+        /// </summary>
+        public static string Key(string source)
+        {
+            return source;
+        }
+
+        /// <summary>
         /// 取译文。找不到时<b>回落中文原文</b>——这是新增文案忘记翻译时的安全网。
         /// </summary>
         public static string T(string source)

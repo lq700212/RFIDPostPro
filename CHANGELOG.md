@@ -6,6 +6,61 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.50] — 2026-12-18 「动态文案全量接入 Loc + 多语言防溢出 + 顶栏重排」
+
+### 国际化：动态文案补齐与切换残留学修复
+
+- 0.0.47 只覆盖了静态 XAML 文案，混淆版回归测试暴露动态文案仍是硬编码。
+  本轮把 ViewModel / 探针 / MES / 确认弹窗 / 用户管理 / 设备编辑 / 配置目录等
+  动态文案全部接入 `Loc.T` / `Loc.F`（Business/Infrastructure 用 `LocCore`），
+  7 份语言包补齐到 1268 键，`verify_packs.py` 全 PASS。
+- **一致性规则**：数据层存**中文原文键**（参数另存），显示时查表。
+  `SettingOption` 改计算属性；状态条改 `_statusSource` + `_statusArgs` 双字段
+  `RefreshStatusText()`；`LocCore.Key()` 标记仅被 SetStatus 类接口引用的键，
+  供 `build_keys.py` 收集。修掉切换语言后残留上一语言 / 下拉显示空白。
+- `build_keys.py`：`unescape` 从链式 `.replace` 改单遍扫描（修 `\r\n` 转义串扰导致
+  键被截半截）；收集含中文的 `{DynamicResource '...'}` 键。
+- `verify_packs.py`：堵掉「译文 == 原文」无条件放行的漏洞（改为仅 `PROPER_NOUNS`
+  白名单放行），据此补了 bo-CN 5 条漏翻、修了 ja-JP 126 条残留中文词
+  （工位→ステーション、上报→送信等）。
+- 调试助手页：两个筛选下拉构造时必赋默认选中；`ReloadDeviceOptions` 重建后按
+  `Key` 找回选中项（修打开空白、切语言/刷新后丢选中）。
+
+### 顶栏重排与多语言防溢出
+
+- 顶栏改两列布局（左区自适应 + 右侧账号区固定右对齐），宽度 <1160 折叠品牌标题；
+  删去产线名（仅保留在「关于软件」）；8 语言顶栏文案用行业通用缩写。
+- 无顶栏导航项的页面（工位映射 / 通用配置 / 调试助手）残留上一页选中胶囊：
+  隐藏占位 `RadioButton` 绑定 `IsNoNavPageSelected` 清空分组选中。
+- 工位映射页：工位号列 92→132 等列宽调整、表头裁剪 + ToolTip、状态条改 Grid 可换行。
+- 数据查询页 / 调试助手页：载体号框 150→170、工位下拉 132→186、结果下拉宽 150、
+  方向下拉 128→160，修俄/日/泰/维/藏占位与选项截断。
+- 通用配置页：侧栏标题/摘要允许换行、标题行 Grid 防挤、状态条 Grid；
+  总览与实时日志长文案裁剪 + ToolTip 防重叠。
+- 清理 `ProtocolViewModel.cs` 两个编译警告；`LocShot` 支持尺寸参数与 `allpages` 分页渲染。
+
+## [0.0.49] — 2026-12-18 「修通用配置页崩溃 + 模板文案改原生 DynamicResource + 删设置菜单 MES 诊断」
+
+### 修复：打开通用配置页弹出一叠「运行错误」
+
+- 根因：`{loc:Loc '...'}` 是自定义标记扩展，写在 `ControlTemplate` / `DataTemplate` /
+  `Style.Setter` 里时运行期返回 `ResourceReferenceExpression`，模板延迟属性赋值只认
+  原生 DynamicResource 节点，直接抛
+  `XamlParseException: "System.Windows.ResourceReferenceExpression" 不是属性 "Text" 的有效值`。
+  0.0.47 国际化脚本批量替换时把这类模板内文案也包成了 `{loc:Loc}`（设备页通讯参数展开区、
+  天线口 ToolTip、工位映射「未映射」、用户管理列表/占位、通用配置「已改」胶囊等）。
+- 修法：这些位置统一改成原生 `{DynamicResource '中文原文'}`（键仍是中文，语言包切换即时
+  生效）；`build_keys.py` 增加 `{DynamicResource '含中文键'}` 收集，避免清单漏键导致空白。
+- 验证：UiShot 01~07 全页离屏渲染通过（此前在设备页 / 通用配置页直接异常退出）。
+
+### 删除：设置菜单「MES 诊断」菜单项
+
+- 0.0.48 把它改成跳调试助手（开发者专属页面），非开发者账号可见但点击被权限静默拦截
+  （表现为完全没反应），右侧还标着「弹窗」，口径不一致。
+- 删除菜单项、`GoMesDiagnosticsCommand` 与专属文案键「MES 诊断」「报文对照 · 看回包」；
+  7 个语言包同步清理，`verify_packs.py` 993 条全 PASS。
+- 功能保留：最高权限账号从 设置 → 调试助手 进入，标题栏分段切「MES 上报」。
+
 ## [0.0.48] — 2026-12-18 「MES 自测并入调试助手 + 报文对照诊断」
 
 > 现场反馈：MES 一上报就断开，而 MES 工程师说"没录入盘子号也会回包"。

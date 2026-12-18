@@ -53,23 +53,33 @@
             BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
             Padding="16,9">
       <Grid>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Border Width="24" Height="24" CornerRadius="8"
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Width="24" Height="24" CornerRadius="8"
                   Background="{DynamicResource PrimaryDimBrush}"
                   VerticalAlignment="Center">
             <TextBlock Text="≡" FontSize="13"
                        Foreground="{DynamicResource PrimaryBrush}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <TextBlock Text="{loc:Loc '实时日志'}" FontSize="15.5" FontWeight="Bold"
+          <TextBlock Grid.Column="1" Text="{loc:Loc '实时日志'}" FontSize="15.5" FontWeight="Bold"
                      Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                      VerticalAlignment="Center" />
-          <TextBlock Text="{Binding HeaderSubText}" FontSize="12.5"
+          <TextBlock Grid.Column="2" Text="{Binding HeaderSubText}" FontSize="12.5"
                      Foreground="{DynamicResource MutedBrush}"
-                     Margin="8,0,0,0" VerticalAlignment="Center" />
-        </StackPanel>
+                     Margin="8,0,6,0" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip="{Binding HeaderSubText}" />
+        </Grid>
 
-        <Button Content="{loc:Loc '打开目录'}" Style="{StaticResource FeedLink}"
+        <Button Grid.Column="1" Content="{loc:Loc '打开目录'}" Style="{StaticResource FeedLink}"
                 HorizontalAlignment="Right" VerticalAlignment="Center"
                 Command="{Binding OpenFolderCommand}"
                 ToolTip="{loc:Loc '打开日志文件所在目录'}" />

@@ -1,5 +1,6 @@
 using System.Windows;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.App.ViewModels;
 
 namespace RFIDPostPro.App.Views
@@ -53,8 +54,8 @@ namespace RFIDPostPro.App.Views
             if (vm == null || vm.SelectedRow == null) return;
 
             bool? ok = DialogService.ShowConfirmClear(
-                "删除账号",
-                "确定删除账号「" + vm.SelectedRow.Name + "」吗？\n\n删除后该账号无法登录，且不能恢复。");
+                Loc.T("删除账号"),
+                Loc.F("确定删除账号「{0}」吗？\n\n删除后该账号无法登录，且不能恢复。", vm.SelectedRow.Name));
             if (ok != true) return;
 
             vm.DeleteSelected();

@@ -19,6 +19,16 @@ namespace RFIDPostPro.App.Views
             Loaded += OnLoaded;
         }
 
+        /// <summary>
+        /// 顶栏窄屏适配：窗口太窄时收起品牌文字（图标保留），把宽度让给导航、状态胶囊和右侧按钮组，
+        /// 避免右侧的账号/主题/设置/窗口按钮被长文案（外语通常更长）挤出窗口而被裁掉。
+        /// </summary>
+        private void OnTopBarSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (BrandTitle == null) return;
+            BrandTitle.Visibility = e.NewSize.Width >= 1160 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             // 快捷键

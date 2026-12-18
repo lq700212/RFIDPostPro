@@ -37,7 +37,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
-      <Setter Property="ToolTip" Value="{loc:Loc '点击直接编辑，回车跳下一行 / Esc 撤销'}" />
+      <Setter Property="ToolTip" Value="{DynamicResource '点击直接编辑，回车跳下一行 / Esc 撤销'}" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
@@ -192,11 +192,11 @@
               -->
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="56" />
-                <ColumnDefinition Width="92" />
+                <ColumnDefinition Width="132" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="118" />
-                <ColumnDefinition Width="58" />
-                <ColumnDefinition Width="58" />
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="84" />
               </Grid.ColumnDefinitions>
               <TextBlock Grid.Column="0" Text="{loc:Loc '天线'}" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
@@ -210,7 +210,9 @@
               -->
               <TextBlock Grid.Column="1" Text="{loc:Loc '工位号'}" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
-                         VerticalAlignment="Center" Margin="17,0,0,0" />
+                         VerticalAlignment="Center" Margin="17,0,8,0"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip="{loc:Loc '工位号'}" />
               <TextBlock Grid.Column="2" Text="{loc:Loc '工位名称'}" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" Margin="17,0,0,0" />
@@ -281,11 +283,11 @@
                             <Grid>
                               <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="56" />
-                                <ColumnDefinition Width="92" />
+                                <ColumnDefinition Width="132" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="118" />
-                                <ColumnDefinition Width="58" />
-                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="96" />
+                                <ColumnDefinition Width="84" />
                               </Grid.ColumnDefinitions>
 
                               <TextBlock Grid.Column="0" Text="{Binding AntennaText}"
@@ -336,7 +338,7 @@
                                          IsEnabled="{Binding IsMapped}"
                                                                                   PreviewKeyDown="MappingCell_PreviewKeyDown" />
 
-                                <TextBlock Text="{loc:Loc '未映射'}" FontSize="13"
+                                <TextBlock Text="{DynamicResource '未映射'}" FontSize="13"
                                            Foreground="{DynamicResource WarnBrush}"
                                            VerticalAlignment="Center" Margin="7,0,0,0"
                                            IsHitTestVisible="False">
@@ -360,7 +362,7 @@
                                          Style="{StaticResource MappingStationNameBox}"
                                          Text="{Binding PointNameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          AutomationProperties.Name="{Binding PointNameAutomationName}"
-                                         ToolTip="{loc:Loc '读点名（如缓存 / 人工 / 螺丝机），仅用于辨识与排障'}"
+                                         ToolTip="{DynamicResource '读点名（如缓存 / 人工 / 螺丝机），仅用于辨识与排障'}"
                                          MaxLength="10"
                                          IsEnabled="{Binding IsMapped}"
                                          PreviewKeyDown="MappingCell_PreviewKeyDown" />
@@ -373,7 +375,7 @@
                                         IsChecked="{Binding ReportEnabled, Mode=TwoWay}"
                                         IsEnabled="{Binding IsMapped}"
                                         AutomationProperties.Name="{Binding ReportAutomationName}"
-                                        ToolTip="{loc:Loc '关闭后该读点只采集、不上报（缓存位兜底用）'}" />
+                                        ToolTip="{DynamicResource '关闭后该读点只采集、不上报（缓存位兜底用）'}" />
 
                               <CheckBox Grid.Column="5" Style="{StaticResource AppSwitch}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -394,9 +396,13 @@
                   BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
                   Padding="16,9">
             <Grid>
-              <TextBlock Text="{Binding StatusText}" FontSize="13"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                         Margin="0,0,16,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="{Binding StatusText}" FontSize="13"
+                         VerticalAlignment="Center" TextWrapping="Wrap"
+                         Margin="0,0,14,0">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock">
                     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
@@ -415,7 +421,7 @@
                 </TextBlock.Style>
               </TextBlock>
 
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="{loc:Loc '还原'}" Style="{StaticResource AppGhostButton}"
                         Height="30" Padding="13,0" FontSize="12.5"
                         IsEnabled="{Binding HasUnsavedChanges}"

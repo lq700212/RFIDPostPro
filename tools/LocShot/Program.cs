@@ -41,6 +41,13 @@ namespace LocShot
             string outDir = args != null && args.Length > 0
                 ? args[0]
                 : Path.Combine(root, "docs", "images", "i18n");
+            // 可选：args[1] 窗口宽、args[2] 窗口高（窄屏目检用，1440 是最初设计基准）
+            double shotWidth = Width, shotHeight = Height;
+            if (args != null && args.Length > 1) double.TryParse(args[1], out shotWidth);
+            if (args != null && args.Length > 2) double.TryParse(args[2], out shotHeight);
+            if (shotWidth <= 0) shotWidth = Width;
+            if (shotHeight <= 0) shotHeight = Height;
+            bool allPages = args != null && args.Length > 3 && args[3] == "allpages";
             Directory.CreateDirectory(outDir);
 
             try
@@ -88,6 +95,8 @@ namespace LocShot
                     MainWindow window = new MainWindow
                     {
                         DataContext = vm,
+                        Width = shotWidth,
+                        Height = shotHeight,
                         WindowStartupLocation = WindowStartupLocation.Manual,
                         ShowActivated = false,
                         ShowInTaskbar = false,
@@ -97,6 +106,28 @@ namespace LocShot
                     window.Show();
                     Pump(window);
                     Shot(window, outDir, "main_" + option.Code + ".png");
+
+                    // 可选分页目检：以 dev 登录后逐页渲染（长语言最容易在这里暴露重叠/裁切）
+                    if (allPages)
+                    {
+                        var verify = host.Accounts == null ? null : host.Accounts.Verify("dev", "dev123");
+                        if (verify != null)
+                        {
+                            var setUser = typeof(MainViewModel).GetMethod("SetCurrentUser",
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            if (setUser != null) setUser.Invoke(vm, new object[] { verify });
+                        }
+                        vm.IsDevicesPageSelected = true; Pump(window);
+                        Shot(window, outDir, "page_devices_" + option.Code + ".png");
+                        vm.IsStationsPageSelected = true; Pump(window);
+                        Shot(window, outDir, "page_stations_" + option.Code + ".png");
+                        vm.IsRecordsPageSelected = true; Pump(window);
+                        Shot(window, outDir, "page_records_" + option.Code + ".png");
+                        vm.IsDiagnosticsPageSelected = true; Pump(window);
+                        Shot(window, outDir, "page_diagnostics_" + option.Code + ".png");
+                        vm.IsProtocolPageSelected = true; Pump(window);
+                        Shot(window, outDir, "page_protocol_" + option.Code + ".png");
+                    }
                     window.Close();
 
                     // 弹窗：语言选择器本身也要看（下拉里的语言自称要能显示）

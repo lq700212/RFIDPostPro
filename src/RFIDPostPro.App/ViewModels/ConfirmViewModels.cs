@@ -20,7 +20,7 @@ namespace RFIDPostPro.App.ViewModels
     {
         public ConfirmDialogViewModel(string title, string message)
         {
-            Title = title ?? "确认";
+            Title = title ?? Loc.T("确认");
             Message = message ?? "";
 
             ConfirmCommand = new RelayCommand(() => { DialogResult = true; RaiseClose(); });
@@ -64,7 +64,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public MessageDialogViewModel(string title, string message, MessageBoxImage icon, Action close)
         {
-            Title = string.IsNullOrWhiteSpace(title) ? "提示" : title;
+            Title = string.IsNullOrWhiteSpace(title) ? Loc.T("提示") : title;
             Message = message ?? "";
             _close = close;
 
@@ -114,7 +114,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public ExportDialogViewModel(int recordCount)
         {
-            _rangeText = "当前查询结果（" + recordCount.ToString("N0") + " 条）";
+            _rangeText = Loc.F("当前查询结果（{0} 条）", recordCount.ToString("N0"));
             _formatText = Loc.T("CSV (.csv，Excel 可直接打开)");
             _targetPath = "data/exports/读取记录_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
 

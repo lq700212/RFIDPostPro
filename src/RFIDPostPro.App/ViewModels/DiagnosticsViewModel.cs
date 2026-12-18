@@ -339,6 +339,10 @@ namespace RFIDPostPro.App.ViewModels
             ResetMesProbeRows();
             ReloadMesTarget();
 
+            // 过滤下拉必须有默认选中项（之前两个都不赋初值：界面显示空白，看不出当前筛什么）
+            _directionFilter = DirectionOptions[0];
+            if (_deviceFilter == null && DeviceOptions.Count > 0) _deviceFilter = DeviceOptions[0];
+
             // UI 定时器批量消费缓冲（200ms 一批）
             System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
             timer.Interval = TimeSpan.FromMilliseconds(200);
@@ -612,12 +616,12 @@ namespace RFIDPostPro.App.ViewModels
             {
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine(Loc.T("# RFID 产线数据采集 · 通讯调试助手报文流"));
-                sb.AppendLine("# 导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-                sb.AppendLine("# 抓包统计：发送 " + SentFrames + " · 接收 " + ReceivedFrames
-                              + " · 校验失败 " + ChecksumFailures + " · 平均 " + AverageRoundTripText + " ms");
-                sb.AppendLine("# 导出条数：" + _all.Count + " 条（内存最多保留 " + MaxRows + " 条）");
-                sb.AppendLine("# 当前筛选：设备=" + _deviceFilter + " · 方向=" + _directionFilter
-                              + " · 只显示异常=" + (_onlyAbnormal ? "是" : "否"));
+                sb.AppendLine(Loc.F("# 导出时间：{0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+                sb.AppendLine(Loc.F("# 抓包统计：发送 {0} · 接收 {1} · 校验失败 {2} · 平均 {3} ms",
+                    SentFrames, ReceivedFrames, ChecksumFailures, AverageRoundTripText));
+                sb.AppendLine(Loc.F("# 导出条数：{0} 条（内存最多保留 {1} 条）", _all.Count, MaxRows));
+                sb.AppendLine(Loc.F("# 当前筛选：设备={0} · 方向={1} · 只显示异常={2}",
+                    _deviceFilter, _directionFilter, _onlyAbnormal ? Loc.T("是") : Loc.T("否")));
                 sb.AppendLine(Loc.T("# 格式：时间  方向 链路  | 报文(HEX)  | 备注"));
                 sb.AppendLine();
 
@@ -642,11 +646,11 @@ namespace RFIDPostPro.App.ViewModels
                 System.IO.File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
 
                 _main.Logs.AppendNotice(Loc.F("报文流已导出：{0}", path));
-                DialogService.ShowMessage(Loc.T("导出完成"), "报文流已导出：\n" + path);
+                DialogService.ShowMessage(Loc.T("导出完成"), Loc.F("报文流已导出：\n{0}", path));
             }
             catch (Exception ex)
             {
-                DialogService.ShowMessage(Loc.T("导出失败"), "写文件失败：" + ex.Message, MessageBoxImage.Warning);
+                DialogService.ShowMessage(Loc.T("导出失败"), Loc.F("写文件失败：{0}", ex.Message), MessageBoxImage.Warning);
             }
         }
 
@@ -687,24 +691,54 @@ namespace RFIDPostPro.App.ViewModels
             LocalizedOptions.RefreshAll(DeviceOptions);
             LocalizedOptions.RefreshAll(DirectionOptions);
             RaiseAll(nameof(DeviceFilter), nameof(DirectionFilter));
+
+            // 静态的"待检测 / 待诊断"清单与结论引导语是构造时生成的，切语言后按新语言重铺
+            if (!_isProbing && _probeSteps.Count == 0)
+            {
+                ResetProbeRows();
+                ProbeSummaryText = Loc.T("点「开始检测」，自动检查 6 项。");
+            }
+            if (!_isMesProbing && _mesResults.Count == 0)
+            {
+                ResetMesProbeRows();
+                MesSummaryText = Loc.T("点「报文对照诊断」，按 7 种格式依次打一遍，看哪种能拿到回包。");
+            }
         }
 
         private void ReloadDeviceOptions()
         {
+            string previousKey = _deviceFilter == null ? "" : _deviceFilter.Key;
             DeviceOptions.Clear();
             DeviceOptions.Add(new LocalizedOption("", "全部设备"));
 
-            if (_host.Settings == null || _host.Settings.Reader == null) return;
-
-            for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+            if (_host.Settings != null && _host.Settings.Reader != null)
             {
-                var cfg = _host.Settings.Reader.Devices[i];
-                if (cfg == null) continue;
-                // 设备名是配置数据（不翻译），只把 Key 用作通道比对
-                DeviceOptions.Add(new LocalizedOption(cfg.Id, cfg.Name ?? cfg.Id));
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    var cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null) continue;
+                    // 设备名是配置数据（不翻译），只把 Key 用作通道比对
+                    DeviceOptions.Add(new LocalizedOption(cfg.Id, cfg.Name ?? cfg.Id));
+                }
             }
+            DeviceOptions.Add(new LocalizedOption(MesProbeChannel, "MES 自测"));
 
-            DeviceOptions.Add(new LocalizedOption(MesProbeChannel, MesProbeChannel));
+            // 重建下拉后要把选中项按 Key 找回来（否则进页面时空一格）
+            LocalizedOption pick = null;
+            for (int i = 0; i < DeviceOptions.Count; i++)
+            {
+                if (string.Equals(DeviceOptions[i].Key, previousKey, StringComparison.Ordinal))
+                {
+                    pick = DeviceOptions[i];
+                    break;
+                }
+            }
+            if (pick == null && DeviceOptions.Count > 0) pick = DeviceOptions[0];
+            if (!ReferenceEquals(_deviceFilter, pick))
+            {
+                _deviceFilter = pick;
+                Raise(nameof(DeviceFilter));
+            }
         }
 
         /// <summary>
@@ -951,8 +985,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendLine(Loc.T("RFID 读写器通讯体检报告"));
-            sb.AppendLine("时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            sb.AppendLine("目标：" + (_probeIp ?? "") + " : " + (_probePortText ?? ""));
+            sb.AppendLine(Loc.F("时间：{0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            sb.AppendLine(Loc.F("目标：{0} : {1}", _probeIp ?? "", _probePortText ?? ""));
             sb.AppendLine();
 
             for (int i = 0; i < ProbeRows.Count; i++)
@@ -964,7 +998,7 @@ namespace RFIDPostPro.App.ViewModels
                     sb.AppendLine("   " + r.Detail);
 
                 if (!string.IsNullOrWhiteSpace(r.Advice))
-                    sb.AppendLine("   建议：" + r.Advice);
+                    sb.AppendLine(Loc.F("   建议：{0}", r.Advice));
 
                 if (!string.IsNullOrWhiteSpace(r.Evidence))
                 {
@@ -977,9 +1011,9 @@ namespace RFIDPostPro.App.ViewModels
                 sb.AppendLine();
             }
 
-            sb.AppendLine("结论：" + ProbeSummaryText);
+            sb.AppendLine(Loc.F("结论：{0}", ProbeSummaryText));
             if (HasProbeNextAction)
-                sb.AppendLine("下一步：" + ProbeNextActionText);
+                sb.AppendLine(Loc.F("下一步：{0}", ProbeNextActionText));
 
             string error;
             if (ClipboardService.TrySetText(sb.ToString(), out error))
@@ -1104,18 +1138,18 @@ namespace RFIDPostPro.App.ViewModels
         private void ResetProbeRows()
         {
             ProbeRows.Clear();
-            ProbeRows.Add(new ProbeRowViewModel("config", "1", "配置核对",
-                "设备是否启用、IP 和端口填得对不对"));
-            ProbeRows.Add(new ProbeRowViewModel("subnet", "2", "本机网络环境",
-                "工控机网卡是否和设备在同一网段"));
-            ProbeRows.Add(new ProbeRowViewModel("ping", "3", "物理连通（Ping）",
-                "设备是否上电、网线是否通"));
-            ProbeRows.Add(new ProbeRowViewModel("tcp", "4", "TCP 端口",
-                "4001 端口能否建立连接"));
-            ProbeRows.Add(new ProbeRowViewModel("firmware", "5", "读取固件版本",
-                "设备是否按 R2000 协议应答"));
-            ProbeRows.Add(new ProbeRowViewModel("antenna", "6", "读取工作天线",
-                "设备当前使用的天线口"));
+            ProbeRows.Add(new ProbeRowViewModel("config", "1", Loc.T("配置核对"),
+                Loc.T("设备是否启用、IP 和端口填得对不对")));
+            ProbeRows.Add(new ProbeRowViewModel("subnet", "2", Loc.T("本机网络环境"),
+                Loc.T("工控机网卡是否和设备在同一网段")));
+            ProbeRows.Add(new ProbeRowViewModel("ping", "3", Loc.T("物理连通（Ping）"),
+                Loc.T("设备是否上电、网线是否通")));
+            ProbeRows.Add(new ProbeRowViewModel("tcp", "4", Loc.T("TCP 端口"),
+                Loc.T("4001 端口能否建立连接")));
+            ProbeRows.Add(new ProbeRowViewModel("firmware", "5", Loc.T("读取固件版本"),
+                Loc.T("设备是否按 R2000 协议应答")));
+            ProbeRows.Add(new ProbeRowViewModel("antenna", "6", Loc.T("读取工作天线"),
+                Loc.T("设备当前使用的天线口")));
         }
 
         private ProbeRowViewModel FindProbeRow(string key)
@@ -1439,13 +1473,13 @@ namespace RFIDPostPro.App.ViewModels
                 sb.AppendLine(r.IndexText + ". " + r.StepTitle + " —— " + r.StatusText);
 
                 if (!string.IsNullOrWhiteSpace(r.PayloadText))
-                    sb.AppendLine("   发送：" + r.PayloadText);
+                    sb.AppendLine(Loc.F("   发送：{0}", r.PayloadText));
 
                 if (!string.IsNullOrWhiteSpace(r.Detail))
                     sb.AppendLine("   " + r.Detail);
 
                 if (!string.IsNullOrWhiteSpace(r.ReceivedText))
-                    sb.AppendLine("   回包：" + r.ReceivedText);
+                    sb.AppendLine(Loc.F("   回包：{0}", r.ReceivedText));
 
                 sb.AppendLine();
             }

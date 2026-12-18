@@ -42,8 +42,8 @@ namespace RFIDPostPro.App.ViewModels
     /// </summary>
     public class StationsViewModel : ViewModelBase
     {
-        private const string DefaultStatusText =
-            "点击工位号或名称直接编辑，改完点「保存修改」生效 · 未映射的天线读到标签也不会上报";
+        private static readonly string DefaultStatusKey =
+            RFIDPostPro.Domain.Localization.LocCore.Key("点击工位号或名称直接编辑，改完点「保存修改」生效 · 未映射的天线读到标签也不会上报");
 
         private readonly AppHost _host;
         private readonly MainViewModel _main;
@@ -52,7 +52,9 @@ namespace RFIDPostPro.App.ViewModels
 
         private string _mappedText;
         private int _unmappedCount;
-        private string _statusText = DefaultStatusText;
+        private string _statusSource = DefaultStatusKey;
+        private object[] _statusArgs;
+        private string _statusText = "";
         private string _statusTone = "Plain";
 
         public ICommand ValidateCommand { get; private set; }
@@ -71,6 +73,13 @@ namespace RFIDPostPro.App.ViewModels
             SaveCommand = new RelayCommand(Save);
             RevertCommand = new RelayCommand(Revert);
             BatchBuildCommand = new RelayCommand(BatchBuild);
+
+            // 顶部"已映射 X / Y"与底部状态条是按当前语言算出来的，切语言后重算一次
+            RFIDPostPro.Domain.Localization.LocCore.LanguageChanged += (s, e) => UiInvoke(() =>
+            {
+                RefreshSummary();
+                RefreshStatusText();
+            });
 
             Reload();
         }
@@ -198,7 +207,7 @@ namespace RFIDPostPro.App.ViewModels
             Raise(nameof(HasUnsavedChanges));
             Raise(nameof(CanSave));
 
-            SetStatus(DefaultStatusText, "Plain");
+            SetStatus(DefaultStatusKey, "Plain");
         }
 
         /// <summary>
@@ -219,7 +228,7 @@ namespace RFIDPostPro.App.ViewModels
             Raise(nameof(HasUnsavedChanges));
             Raise(nameof(CanSave));
 
-            SetStatus(dirty ? Loc.T("有未保存的修改") : DefaultStatusText,
+            SetStatus(dirty ? RFIDPostPro.Domain.Localization.LocCore.Key("有未保存的修改") : DefaultStatusKey,
                       dirty ? "Warn" : "Plain");
         }
 
@@ -243,10 +252,18 @@ namespace RFIDPostPro.App.ViewModels
             MappedText = Loc.F("已映射 {0} / {1}", mapped, total);
         }
 
-        private void SetStatus(string text, string tone)
+        private void SetStatus(string source, string tone, params object[] args)
         {
-            StatusText = text;
+            _statusSource = source ?? "";
+            _statusArgs = args;
+            RefreshStatusText();
             StatusTone = tone;
+        }
+
+        private void RefreshStatusText()
+        {
+            StatusText = (_statusArgs == null || _statusArgs.Length == 0)
+                ? Loc.T(_statusSource) : Loc.F(_statusSource, _statusArgs);
         }
 
         /// <summary>
@@ -274,7 +291,7 @@ namespace RFIDPostPro.App.ViewModels
                     string error = group.Rows[r].Validate();
                     if (!string.IsNullOrEmpty(error))
                     {
-                        SetStatus(group.DeviceName + " " + error, "Ng");
+                        SetStatus("{0} {1}", "Ng", group.DeviceName, error);
                         return;
                     }
                 }
@@ -314,7 +331,7 @@ namespace RFIDPostPro.App.ViewModels
             if (_main != null && _main.Logs != null)
                 _main.Logs.AppendNotice(Loc.T("工位映射已保存"));
 
-            SetStatus(Loc.T("已保存，映射已生效"), "Ok");
+            SetStatus("已保存，映射已生效", "Ok");
         }
 
         /// <summary>工位表缺号时补站级记录的默认名（<c>0001</c> → <c>1号站</c>）。</summary>
@@ -347,7 +364,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (HasUnsavedChanges)
             {
-                SetStatus(Loc.T("请先保存或还原当前映射修改，再批量建线"), "Warn");
+                SetStatus("请先保存或还原当前映射修改，再批量建线", "Warn");
                 return;
             }
 
@@ -471,8 +488,8 @@ namespace RFIDPostPro.App.ViewModels
             if (_main != null && _main.Logs != null)
                 _main.Logs.AppendNotice(Loc.F("批量建线：生成 {0} 个工位 / {1} 个读点", stationCount, readPointCount));
 
-            SetStatus("已生成并保存：" + stationCount + " 个工位、" + readPointCount + " 个读点、"
-                    + total + " 个天线口", "Ok");
+            SetStatus("已生成并保存：{0} 个工位、{1} 个读点、{2} 个天线口", "Ok",
+                stationCount, readPointCount, total);
         }
 
         /// <summary>工位号按起始号的位数补零（<c>0001</c> + 1 → <c>0002</c>）。</summary>
@@ -528,9 +545,9 @@ namespace RFIDPostPro.App.ViewModels
                     if (!_host.Settings.Business.IsValidStationId(stationId))
                     {
                         invalid++;
-                        detail += "\n· " + group.DeviceName + " 天线 " + row.AntennaIndex
-                                + " 工位号「" + stationId + "」不符合格式规则（"
-                                + _host.Settings.Business.StationIdPattern + "）";
+                        detail += Loc.F("\n· {0} 天线 {1} 工位号「{2}」不符合格式规则（{3}）",
+                                group.DeviceName, row.AntennaIndex, stationId,
+                                _host.Settings.Business.StationIdPattern);
                         continue;
                     }
 
@@ -565,23 +582,26 @@ namespace RFIDPostPro.App.ViewModels
                     if (!allNamed)
                     {
                         multiPoint++;
-                        detail += "\n· " + group.DeviceName + " 有 " + kv.Value.Count
-                                + " 个天线都映射到工位 " + kv.Key
-                                + "，请给每个读点填读点名（如缓存/人工）";
+                        detail += Loc.F("\n· {0} 有 {1} 个天线都映射到工位 {2}，请给每个读点填读点名（如缓存/人工）",
+                                group.DeviceName, kv.Value.Count, kv.Key);
                     }
                 }
             }
 
             string message;
             if (unmapped == 0 && invalid == 0 && multiPoint == 0)
-                message = "映射校验通过：所有天线都已配置工位，一站多点也都填了读点名。";
+            {
+                message = Loc.T("映射校验通过：所有天线都已配置工位，一站多点也都填了读点名。");
+            }
             else
+            {
                 message = Loc.F("映射校验结果：\n· 未映射天线 {0} 个", unmapped)
-                        + (invalid > 0 ? "\n· 工位号格式错误 " + invalid + " 处" + detail : "")
+                        + (invalid > 0 ? Loc.F("\n· 工位号格式错误 {0} 处{1}", invalid, detail) : "")
                         + (multiPoint > 0 && invalid == 0
-                            ? "\n· 同一工位多读点但读点名为空 " + multiPoint + " 处" + detail
+                            ? Loc.F("\n· 同一工位多读点但读点名为空 {0} 处{1}", multiPoint, detail)
                             : "")
                         + Loc.T("\n\n未映射的天线读到标签也不会上报（没有工位号）；关闭「上报」的读点只采集、不生成记录。");
+            }
 
             DialogService.ShowMessage(Loc.T("映射校验"), message);
             if (_main != null && _main.Logs != null)
@@ -735,27 +755,27 @@ namespace RFIDPostPro.App.ViewModels
         /// </summary>
         public string StationIdAutomationName
         {
-            get { return _deviceName + " 天线 " + _mapping.Index + " 工位号"; }
+            get { return Loc.F("{0} 天线 {1} 工位号", _deviceName, _mapping.Index); }
         }
 
         public string StationNameAutomationName
         {
-            get { return _deviceName + " 天线 " + _mapping.Index + " 工位名称"; }
+            get { return Loc.F("{0} 天线 {1} 工位名称", _deviceName, _mapping.Index); }
         }
 
         public string PointNameAutomationName
         {
-            get { return _deviceName + " 天线 " + _mapping.Index + " 读点名称"; }
+            get { return Loc.F("{0} 天线 {1} 读点名称", _deviceName, _mapping.Index); }
         }
 
         public string ReportAutomationName
         {
-            get { return _deviceName + " 天线 " + _mapping.Index + " 是否上报"; }
+            get { return Loc.F("{0} 天线 {1} 是否上报", _deviceName, _mapping.Index); }
         }
 
         public string EnabledAutomationName
         {
-            get { return _deviceName + " 天线 " + _mapping.Index + " 是否启用"; }
+            get { return Loc.F("{0} 天线 {1} 是否启用", _deviceName, _mapping.Index); }
         }
 
         /// <summary>工位号输入框的草稿值（点单元格直接改）。</summary>
@@ -902,8 +922,8 @@ namespace RFIDPostPro.App.ViewModels
 
             if (!_business.IsValidStationId(raw))
             {
-                StationIdError = "工位号格式不符合当前规则（" + _business.StationIdPattern + "）";
-                return "天线 " + _mapping.Index + "：" + StationIdError;
+                StationIdError = Loc.F("工位号格式不符合当前规则（{0}）", _business.StationIdPattern);
+                return Loc.F("天线 {0}：{1}", _mapping.Index, StationIdError);
             }
 
             return null;

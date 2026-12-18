@@ -24,22 +24,21 @@ namespace RFIDPostPro.App.Converters
     /// </summary>
     public class FilterValueConverter : IValueConverter
     {
-        /// <summary>哨兵值 → 中文原文。键必须与 VM 里的常量完全一致。</summary>
+        /// <summary>哨兵值 → 中文原文。</summary>
         private static readonly System.Collections.Generic.Dictionary<string, string> Map =
-            new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                { "__all_stations__", "全部工位" },
-                { "__all_results__", "全部结果" },
-                { "__all_levels__", "全部级别" }
-            };
+            new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
 
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             string key = value as string;
             if (string.IsNullOrEmpty(key)) return "";
 
-            string source;
-            if (Map.TryGetValue(key, out source)) return Loc.T(source);
+            switch (key)
+            {
+                case "__all_stations__": return Loc.T("全部工位");
+                case "__all_results__": return Loc.T("全部结果");
+                case "__all_levels__": return Loc.T("全部级别");
+            }
 
             // 非哨兵值（真实工位号、设备名）原样显示
             return key;

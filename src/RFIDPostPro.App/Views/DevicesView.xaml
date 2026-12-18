@@ -36,7 +36,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
-      <Setter Property="ToolTip" Value="{loc:Loc '点击直接编辑，改完点「保存修改」生效'}" />
+      <Setter Property="ToolTip" Value="{DynamicResource '点击直接编辑，改完点「保存修改」生效'}" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
@@ -278,7 +278,7 @@
                                   SelectedItem="{Binding TransportInput, Mode=TwoWay}"
                                   DisplayMemberPath="Label"
                                   AutomationProperties.Name="{Binding TransportAutomationName}"
-                                  ToolTip="{loc:Loc 'TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连'}" />
+                                  ToolTip="{DynamicResource 'TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连'}" />
 
                         <Grid Grid.Column="1" Margin="8,0,0,0"
                               Visibility="{Binding IsTcpTransport, Converter={StaticResource BoolToVis}}">
@@ -290,7 +290,7 @@
                           <TextBox Grid.Column="0" Style="{StaticResource DeviceIpBox}"
                                    Text="{Binding IpInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding IpAutomationName}"
-                                   ToolTip="{loc:Loc 'TCP 客户端：读写器 IP；TCP 服务端：只接受这个来源 IP，留空 = 不限制'}" />
+                                   ToolTip="{DynamicResource 'TCP 客户端：读写器 IP；TCP 服务端：只接受这个来源 IP，留空 = 不限制'}" />
                           <TextBlock Grid.Column="1" Text=":" FontSize="13.5"
                                      FontFamily="{DynamicResource Fn.MonoFont}"
                                      Foreground="{DynamicResource MutedBrush}"
@@ -310,7 +310,7 @@
                           <TextBox Grid.Column="0" Style="{StaticResource DevicePortBox}"
                                    Text="{Binding SerialPortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding SerialPortAutomationName}"
-                                   ToolTip="{loc:Loc '串口名，例如 COM3'}" />
+                                   ToolTip="{DynamicResource '串口名，例如 COM3'}" />
                           <TextBlock Grid.Column="1" Text="@" FontSize="13.5"
                                      FontFamily="{DynamicResource Fn.MonoFont}"
                                      Foreground="{DynamicResource MutedBrush}"
@@ -318,7 +318,7 @@
                           <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
                                    Text="{Binding BaudRateInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding BaudRateAutomationName}"
-                                   ToolTip="{loc:Loc '波特率，例如 115200'}" />
+                                   ToolTip="{DynamicResource '波特率，例如 115200'}" />
                         </Grid>
                       </Grid>
 
@@ -352,7 +352,7 @@
                                 CommandParameter="{Binding}" />
                       </StackPanel>
 
-                      <Button Grid.Column="5" Content="{loc:Loc '详情'}" Style="{StaticResource AppSmallButton}"
+                      <Button Grid.Column="5" Content="{DynamicResource '详情'}" Style="{StaticResource AppSmallButton}"
                               Height="28" Padding="10,0" FontSize="12.5"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Margin="0,0,14,0"
@@ -418,7 +418,7 @@
               ClipToBounds="True">
         <StackPanel>
           <Button x:Name="CommHeaderButton" Click="OnToggleCommParams"
-                  AutomationProperties.Name="{loc:Loc '通讯参数'}"
+                  AutomationProperties.Name="{DynamicResource '通讯参数'}"
                   HorizontalContentAlignment="Stretch" Cursor="Hand">
             <Button.Template>
               <ControlTemplate TargetType="Button">
@@ -430,10 +430,10 @@
                       <TextBlock x:Name="Chevron" Text="⌄" FontSize="13"
                                  Foreground="{DynamicResource MutedBrush}"
                                  VerticalAlignment="Center" Margin="0,0,8,0" />
-                      <TextBlock Text="{loc:Loc '通讯参数'}" FontSize="13" FontWeight="Bold"
+                      <TextBlock Text="{DynamicResource '通讯参数'}" FontSize="13" FontWeight="Bold"
                                  Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock Text="{loc:Loc '默认值够用，不用改'}" FontSize="13"
+                    <TextBlock Text="{DynamicResource '默认值够用，不用改'}" FontSize="13"
                                Foreground="{DynamicResource MutedBrush}"
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                   </Grid>

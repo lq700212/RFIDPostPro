@@ -33,6 +33,10 @@ SIMPLIFIED_ONLY = re.compile(
     u"[设备网络电话软体统资讯线储库营运视报导让权钮页标预计选项际图处联删档"
     u"点开关闭启动这个们来时后显试确认为从会对应该种类别记录读写号环节击单双仅条"
     u"总数变态错误内户验证签审级层递归]")
+# 允许在非中文译文里原样保留中文的专有名词（品牌/厂名等）。
+# 默认空：所有含中文的译文键都不放行（防止"译文 = 中文原文"漏翻混过闸门）。
+PROPER_NOUNS = set()
+
 # 占位符：{0} {12} {n} {ant} {ant0} {id} {d} {a} {p} {addr} {session} {target} {repeat}
 PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
 
@@ -126,8 +130,10 @@ def main():
             elif code == "ja-JP":
                 pass
             elif code != "zh-CN" and CJK.search(value):
-                # 允许保留的中文：专有名词（如"华际光电"译名可保留中文）
-                if value.strip() != key.strip():
+                # 只放行明确保留的专有名词（品牌/厂名）。v0.0.50 前这里写的是
+                # value.strip() != key.strip() 就放行——结果 bo-CN 有 5 条
+                # "译文 = 中文原文"（漏翻直接抄原文）被闸门静默放过，界面露中文。
+                if value.strip() != key.strip() or key.strip() not in PROPER_NOUNS:
                     residue.append(key)
 
         if placeholder_bad:

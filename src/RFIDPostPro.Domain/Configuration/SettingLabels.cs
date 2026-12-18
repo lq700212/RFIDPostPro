@@ -1,19 +1,48 @@
 using System;
+using System.ComponentModel;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Configuration
 {
-    /// <summary>一个可选项：配置里存的值、界面显示的中文名、一句话说明。</summary>
-    public sealed class SettingOption
+    /// <summary>
+    /// 一个可选项：配置里存的值、界面显示的文案键、一句话说明键。
+    /// <para>
+    /// 【显示文案为什么是计算属性】<see cref="Label"/> / <see cref="Tip"/> 存的是简体中文原文键，
+    /// 读的时候经 <see cref="LocCore.T"/> 查当前语言；切换语言时发 <see cref="INotifyPropertyChanged"/>
+    /// 通知让下拉列表与已选项即时刷新（SettingOption 不是 VM，不能靠 ViewModelBase 的自动刷新）。
+    /// 比较与持久化只看 <see cref="Value"/>，不受翻译影响。
+    /// </para>
+    /// </summary>
+    public sealed class SettingOption : INotifyPropertyChanged
     {
+        private readonly string _labelKey;
+        private readonly string _tipKey;
+
         public string Value { get; set; }
-        public string Label { get; set; }
-        public string Tip { get; set; }
+
+        public string Label { get { return LocCore.T(_labelKey); } }
+        public string Tip { get { return LocCore.T(_tipKey); } }
+
+        public event PropertyChangedEventHandler PropertyChanged;
 
         public SettingOption(string value, string label, string tip)
         {
             Value = value;
-            Label = label;
-            Tip = tip;
+            _labelKey = label ?? "";
+            _tipKey = tip ?? "";
+            LocCore.LanguageChanged += OnLanguageChanged;
+        }
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler == null) return;
+            try
+            {
+                handler(this, new PropertyChangedEventArgs("Label"));
+                handler(this, new PropertyChangedEventArgs("Tip"));
+            }
+            catch { }
         }
 
         public override string ToString()
@@ -43,13 +72,25 @@ namespace RFIDPostPro.Domain.Configuration
             for (int i = 0; i < values.Length; i++)
             {
                 object value = values.GetValue(i);
-                result[i] = new SettingOption(value.ToString(), Label(value), Tip(value));
+                result[i] = new SettingOption(value.ToString(), LabelKey(value), TipKey(value));
             }
             return result;
         }
 
         /// <summary>枚举值的中文名（没有登记的回落英文值）。</summary>
         public static string Label(object value)
+        {
+            return LocCore.T(LabelKey(value));
+        }
+
+        /// <summary>枚举值的一句话说明（没有登记的为空）。</summary>
+        public static string Tip(object value)
+        {
+            return LocCore.T(TipKey(value));
+        }
+
+        /// <summary>显示文案的中文原文键（给 SettingOption 做延迟查表用）。</summary>
+        private static string LabelKey(object value)
         {
             if (value == null) return "";
 
@@ -69,8 +110,7 @@ namespace RFIDPostPro.Domain.Configuration
             return value.ToString();
         }
 
-        /// <summary>枚举值的一句话说明（没有登记的为空）。</summary>
-        public static string Tip(object value)
+        private static string TipKey(object value)
         {
             if (value == null) return "";
 

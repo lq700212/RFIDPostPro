@@ -175,7 +175,7 @@
                           Background="{Binding Background}"
                           BorderThickness="1"
                           Cursor="Hand"
-                          ToolTip="{loc:Loc '点击启用/停用该天线口'}">
+                          ToolTip="{DynamicResource '点击启用/停用该天线口'}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
                         <Border Background="{TemplateBinding Background}"

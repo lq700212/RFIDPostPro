@@ -381,11 +381,9 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                int count = VisibleReaderCount;
-                if (count <= 2) return 2;
-                if (count == 3) return 3;
-                if (count <= 4) return 2;
-                return 3;
+                // 右栏卡片宽 412：固定 2 列（每张 ~185px），长状态词（Offline / Нет связи / 断开等）
+                // 才放得下且不挤掉设备名；最多显示 6 台 = 2 列 × 3 行，仍在卡高上限内。
+                return 2;
             }
         }
 

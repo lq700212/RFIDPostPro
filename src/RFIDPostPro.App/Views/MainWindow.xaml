@@ -38,29 +38,32 @@
       <Border Grid.Row="0" Height="66" Background="{DynamicResource BarBrush}"
               BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
               Padding="18,0,16,0">
-        <Grid>
+        <Grid x:Name="TopBarRoot" SizeChanged="OnTopBarSizeChanged">
+          <!-- 右侧按钮组永远钉在最右边（第二列 Auto）；左侧内容在第一列 * 里按剩余宽度排。
+               窄屏时品牌文字由尺寸处理程序折叠（保留徽标），保证最右侧的账号/主题/设置/窗口按钮
+               永远完整可见，不被长文案（外语更长）挤出窗口。 -->
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
+
+          <Grid x:Name="TopLeftContent" Grid.Column="0" ClipToBounds="True">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
           <!-- 品牌徽标：与 exe / 任务栏 / 快捷方式同一个图标（app.ico 的 64px 同源 PNG） -->
           <Image Grid.Column="0" Width="30" Height="30" VerticalAlignment="Center"
                  Source="/Assets/app-64.png" RenderOptions.BitmapScalingMode="HighQuality" />
 
-          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                      Margin="11,0,0,0">
-            <TextBlock Text="{Binding AppTitle}" FontSize="19" FontWeight="Bold"
-                       Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" MaxWidth="320" />
-            <TextBlock Text="{Binding LineNameText}" FontSize="12.5"
-                       Foreground="{DynamicResource MutedBrush}"
-                       VerticalAlignment="Center" Margin="8,1,0,0" />
-          </StackPanel>
+          <!-- 品牌标题；产线名（LineName）不占顶栏位置（在「关于软件」里看） -->
+          <TextBlock x:Name="BrandTitle" Grid.Column="1" Text="{Binding AppTitle}"
+                     FontSize="19" FontWeight="Bold" Margin="11,0,0,0"
+                     Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" MaxWidth="300" />
 
           <!--
             主导航：三页常驻（工位映射 / 调试助手（仅 dev） / 帮助收进齿轮菜单）。
@@ -96,6 +99,12 @@
                          IsChecked="{Binding IsRecordsPageSelected, Mode=TwoWay}"
                          ui:KxLiquidGlassBar.IsActive="{Binding IsRecordsPageSelected}"
                          sh:WindowChrome.IsHitTestVisibleInChrome="True" />
+            <!-- 隐藏的"无顶部导航项"占位：工位映射 / 通用配置 / 调试助手这些不在顶栏的页面
+                 没有对应的 RadioButton。若只把三个可见项绑成 false，WPF RadioButton 分组
+                 会保留上一个选中项的选中态（胶囊与紫色文字残留在旧 tab 上）。用一个
+                 Collapsed 的占位项吸收"无选中"，分组逻辑主动取消旧项，胶囊随之隐藏。 -->
+            <RadioButton GroupName="TopNav" Visibility="Collapsed"
+                         IsChecked="{Binding IsNoNavPageSelected, Mode=TwoWay}" />
           </ui:KxLiquidGlassBar>
 
           <!-- 采集状态（可点暂停/继续）+ 异常设备提示 -->
@@ -178,8 +187,9 @@
                                   DotSize="7" />
             </Button>
           </StackPanel>
+          </Grid>
 
-          <StackPanel x:Name="AccountArea" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel x:Name="AccountArea" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <!--
               账号按钮：未登录点开登录框；已登录展开账号菜单
               （修改密码 / 用户管理（仅 dev）/ 切换账号 / 退出登录）。
@@ -664,37 +674,6 @@
                         <TextBlock Text="{loc:Loc 'MES 服务器'}" FontSize="14.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgBrush}" />
                         <TextBlock Text="{loc:Loc '地址 · 协议'}" FontSize="11.5"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
-                      </StackPanel>
-                      <ctrl:ChipPresenter Grid.Column="2"
-                                          Text="{loc:Loc '弹窗'}"
-                                          Tone="Info"
-                                          ShowDot="False"
-                                          ShowBorder="True"
-                                          ShowBackground="False"
-                                          ChipHeight="19"
-                                          ChipPadding="7,0"
-                                          ChipFontSize="11"
-                                          ChipFontWeight="Normal" />
-                    </Grid>
-                  </Button>
-
-                  <Button Style="{StaticResource SetMenuItem}"
-                          AutomationProperties.Name="{loc:Loc 'MES 诊断'}"
-                          Command="{Binding GoMesDiagnosticsCommand}" Click="OnSetMenuActionClick">
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
-                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
-                        <TextBlock Text="◐" Style="{StaticResource SetMenuIconText}" />
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{loc:Loc 'MES 诊断'}" FontSize="14.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="{loc:Loc '报文对照 · 看回包'}" FontSize="11.5"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
                       </StackPanel>
                       <ctrl:ChipPresenter Grid.Column="2"

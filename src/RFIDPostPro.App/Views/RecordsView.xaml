@@ -187,20 +187,21 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
-          <Grid Grid.Column="0" Width="150">
+          <Grid Grid.Column="0" Width="170">
             <TextBox Style="{StaticResource AppTextBox}"
                      Text="{Binding CarrierFilter, UpdateSourceTrigger=PropertyChanged}"
                      ToolTip="{loc:Loc '载体号，如 1351（可只输后 4 位）'}" />
             <TextBlock Text="{loc:Loc '载体号，如 1351'}" FontSize="14"
                        Foreground="{DynamicResource MutedBrush}" Opacity="0.75"
-                       VerticalAlignment="Center" Margin="13,0,0,0"
+                       VerticalAlignment="Center" Margin="13,0,10,0"
+                       TextTrimming="CharacterEllipsis"
                        IsHitTestVisible="False"
                        Visibility="{Binding CarrierFilter, Converter={StaticResource StringToVis},
                                     ConverterParameter=empty}" />
           </Grid>
 
           <!-- 下拉值内部用哨兵（__all_stations__），显示经 FilterValue 转成当前语言 -->
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="132"
+          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="186"
                     Margin="9,0,0,0"
                     ItemsSource="{Binding StationOptions}"
                     SelectedItem="{Binding StationFilter, Mode=TwoWay}">
@@ -246,7 +247,7 @@
                                  AutomationProperties.Name="{loc:Loc '结束时间'}" />
           </StackPanel>
 
-          <ComboBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="110"
+          <ComboBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="150"
                     Margin="9,0,0,0"
                     ItemsSource="{Binding ResultOptions}"
                     SelectedItem="{Binding ResultFilter, Mode=TwoWay}">

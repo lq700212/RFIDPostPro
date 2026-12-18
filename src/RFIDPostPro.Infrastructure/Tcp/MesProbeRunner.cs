@@ -5,6 +5,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -150,36 +151,35 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 Key = KeyControl,
                 IndexText = "0",
-                Title = "只连接不发送",
-                Purpose = "对照组。若这一组也被立刻断开，说明 6001 上的服务不接受本机连接，"
-                          + "与报文格式无关（查 IP/端口/端口映射/防火墙）。",
+                Title = LocCore.T("只连接不发送"),
+                Purpose = LocCore.T("对照组。若这一组也被立刻断开，说明 6001 上的服务不接受本机连接，与报文格式无关（查 IP/端口/端口映射/防火墙）。"),
                 Payload = null,
-                PayloadText = "（不发送任何字节）"
+                PayloadText = LocCore.T("（不发送任何字节）")
             });
 
             // 1 —— 生产实际
-            Add(list, "1", "生产实际报文", c + "&" + s + ":OK", ending,
-                "与程序当前真正发出去的字节完全一致（用来复现现场现象）。");
+            Add(list, "1", LocCore.T("生产实际报文"), c + "&" + s + ":OK", ending,
+                LocCore.T("与程序当前真正发出去的字节完全一致（用来复现现场现象）。"));
 
             // 2 —— 工位号带 _1
-            Add(list, "2", "工位号加 _1", c + "&" + s + "_1:OK", ending,
-                "客户确认口径是 0006_1（_1 为出工位后缀）。验证 MES 是否要求这个后缀。");
+            Add(list, "2", LocCore.T("工位号加 _1"), c + "&" + s + "_1:OK", ending,
+                LocCore.T("客户确认口径是 0006_1（_1 为出工位后缀）。验证 MES 是否要求这个后缀。"));
 
             // 3 —— 客户确认原例
-            Add(list, "3", "客户确认原例", "0028&0006_1:OK", ending,
-                "直接用客户 2026-12-17 确认的原例字节，验证这一帧在别处能通。");
+            Add(list, "3", LocCore.T("客户确认原例"), "0028&0006_1:OK", ending,
+                LocCore.T("直接用客户 2026-12-17 确认的原例字节，验证这一帧在别处能通。"));
 
             // 4 —— 只 LF
-            Add(list, "4", "仅 LF 结尾", c + "&" + s + ":OK", "\n",
-                "行结束符若是 LF（0A）而非 CRLF（0D 0A），按行解析的服务会一直等不到完整行。");
+            Add(list, "4", LocCore.T("仅 LF 结尾"), c + "&" + s + ":OK", "\n",
+                LocCore.T("行结束符若是 LF（0A）而非 CRLF（0D 0A），按行解析的服务会一直等不到完整行。"));
 
             // 5 —— 不带行结束符
-            Add(list, "5", "不带行结束符", c + "&" + s + ":OK", "",
-                "验证服务是否要求必须带换行。不带换行时多数按行读的服务不会立刻处理。");
+            Add(list, "5", LocCore.T("不带行结束符"), c + "&" + s + ":OK", "",
+                LocCore.T("验证服务是否要求必须带换行。不带换行时多数按行读的服务不会立刻处理。"));
 
             // 6 —— 4 位补零 + _1
-            Add(list, "6", "4 位补零 + _1", "0028&" + s + "_1:OK", ending,
-                "同时满足「盘子号 4 位」与「工位号带 _1」，覆盖两个口径差异。");
+            Add(list, "6", LocCore.T("4 位补零 + _1"), "0028&" + s + "_1:OK", ending,
+                LocCore.T("同时满足「盘子号 4 位」与「工位号带 _1」，覆盖两个口径差异。"));
 
             return list;
         }

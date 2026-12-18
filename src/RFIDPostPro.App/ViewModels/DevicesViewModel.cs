@@ -31,7 +31,8 @@ namespace RFIDPostPro.App.ViewModels
     /// </summary>
     public class DevicesViewModel : ViewModelBase
     {
-        private static readonly string DefaultStatusText = Loc.T("点击名称 / 位置 / 地址直接编辑，改完点「保存修改」生效");
+        private static readonly string DefaultStatusKey =
+            RFIDPostPro.Domain.Localization.LocCore.Key("点击名称 / 位置 / 地址直接编辑，改完点「保存修改」生效");
 
         private readonly AppHost _host;
         private readonly MainViewModel _main;
@@ -40,7 +41,9 @@ namespace RFIDPostPro.App.ViewModels
 
         private string _headerSubText;
         private DeviceRowViewModel _selectedDevice;
-        private string _statusText = DefaultStatusText;
+        private string _statusSource = DefaultStatusKey;
+        private object[] _statusArgs;
+        private string _statusText = "";
         private string _statusTone = "Plain";
         private bool _hasUnsavedChanges;
         private bool _orderDirty;
@@ -80,7 +83,16 @@ namespace RFIDPostPro.App.ViewModels
 
             host.ReaderStateChanged += (s, e) => UiInvoke(RefreshConnectionStates);
 
+            // 语言切换：卡头计数、底部状态条与每行状态要按新语言重算
+            RFIDPostPro.Domain.Localization.LocCore.LanguageChanged += (s, e) => UiInvoke(() =>
+            {
+                RefreshCommParams();
+                RefreshConnectionStates();
+                RefreshStatusText();
+            });
+
             Reload();
+            RefreshStatusText();
         }
 
         /// <summary>是否空态（无设备）。</summary>
@@ -180,8 +192,10 @@ namespace RFIDPostPro.App.ViewModels
             ConnectTimeoutText = reader.ConnectTimeoutMs + " ms";
             ReadTimeoutText = reader.ReadTimeoutMs + " ms";
             PollIntervalText = reader.PollIntervalMs + " ms";
-            ChecksumText = SettingLabels.Label(reader.Frame.ChecksumAlgorithm)
-                + " · " + (reader.Frame.HasHeader ? "帧头 " + reader.Frame.Header.ToString("X2") : "无帧头");
+            ChecksumText = Loc.F("{0} · {1}", SettingLabels.Label(reader.Frame.ChecksumAlgorithm),
+                reader.Frame.HasHeader
+                    ? Loc.F("帧头 {0}", reader.Frame.Header.ToString("X2"))
+                    : Loc.T("无帧头"));
             DedupWindowText = business.DedupWindowSeconds + " s";
             ResendIntervalText = business.ResendIntervalSeconds + " s";
             ResendTimesText = business.ResendMaxTimes.ToString();
@@ -206,18 +220,26 @@ namespace RFIDPostPro.App.ViewModels
 
             if (dirty == _hasUnsavedChanges)
             {
-                if (dirty) SetStatus(Loc.T("有未保存的修改"), "Warn");
+                if (dirty) SetStatus(RFIDPostPro.Domain.Localization.LocCore.Key("有未保存的修改"), "Warn");
                 return;
             }
 
             HasUnsavedChanges = dirty;
-            SetStatus(dirty ? Loc.T("有未保存的修改") : DefaultStatusText, dirty ? "Warn" : "Plain");
+            SetStatus(dirty ? RFIDPostPro.Domain.Localization.LocCore.Key("有未保存的修改") : DefaultStatusKey, dirty ? "Warn" : "Plain");
         }
 
-        private void SetStatus(string text, string tone)
+        private void SetStatus(string source, string tone, params object[] args)
         {
-            StatusText = text;
+            _statusSource = source ?? "";
+            _statusArgs = args;
+            RefreshStatusText();
             StatusTone = tone;
+        }
+
+        private void RefreshStatusText()
+        {
+            StatusText = (_statusArgs == null || _statusArgs.Length == 0)
+                ? Loc.T(_statusSource) : Loc.F(_statusSource, _statusArgs);
         }
 
         private void RefreshConnectionStates()
@@ -231,7 +253,7 @@ namespace RFIDPostPro.App.ViewModels
                 if (Devices[i].IsConnected) online++;
             }
 
-            HeaderSubText = Devices.Count + " 台 · " + online + " 在线";
+            HeaderSubText = Loc.F("{0} 台 · {1} 在线", Devices.Count, online);
         }
 
         private void RefreshMoveState()
@@ -267,7 +289,7 @@ namespace RFIDPostPro.App.ViewModels
             // 工位页若有草稿会被一起丢弃，必须先让用户处理。
             if (_main != null && _main.Stations != null && _main.Stations.HasUnsavedChanges)
             {
-                SetStatus(Loc.T("工位映射页有未保存的修改，请先保存或还原后再保存设备配置"), "Ng");
+                SetStatus("工位映射页有未保存的修改，请先保存或还原后再保存设备配置", "Ng");
                 return;
             }
 
@@ -276,7 +298,7 @@ namespace RFIDPostPro.App.ViewModels
                 string error = Devices[i].Validate();
                 if (!string.IsNullOrEmpty(error))
                 {
-                    SetStatus("第 " + (i + 1) + " 行「" + Devices[i].DisplayName + "」：" + error, "Ng");
+                    SetStatus("第 {0} 行「{1}」：{2}", "Ng", i + 1, Devices[i].DisplayName, error);
                     return;
                 }
             }
@@ -308,16 +330,16 @@ namespace RFIDPostPro.App.ViewModels
             if (_main != null && _main.Stations != null)
                 _main.Stations.Reload();
 
-            SetStatus(Loc.T("已保存，配置已生效"), "Ok");
+            SetStatus("已保存，配置已生效", "Ok");
             if (_main != null && _main.Logs != null)
-                _main.Logs.AppendNotice("设备配置已保存（" + Devices.Count + " 台）");
+                _main.Logs.AppendNotice(Loc.F("设备配置已保存（{0} 台）", Devices.Count));
         }
 
         /// <summary>还原：丢弃本次所有草稿（含排序），重新按配置生成列表。</summary>
         private void Revert()
         {
             Reload();
-            SetStatus(DefaultStatusText, "Plain");
+            SetStatus(DefaultStatusKey, "Plain");
         }
 
         private void AddDevice()
@@ -345,7 +367,7 @@ namespace RFIDPostPro.App.ViewModels
             Reload();
             _main.Devices.Reload();
             _main.Stations.Reload();
-            SetStatus("已添加设备：" + cfg.Name, "Ok");
+            SetStatus("已添加设备：{0}", "Ok", cfg.Name);
         }
 
         private void ShowDetail(DeviceRowViewModel row)
@@ -607,26 +629,26 @@ namespace RFIDPostPro.App.ViewModels
         /// 屏幕阅读器用户和自动化工具都无法区分要点哪一行。
         /// </para>
         /// </summary>
-        public string DetailAutomationName { get { return "详情：" + DisplayName; } }
+        public string DetailAutomationName { get { return Loc.F("详情：{0}", DisplayName); } }
 
-        public string MoveUpAutomationName { get { return "上移：" + DisplayName; } }
+        public string MoveUpAutomationName { get { return Loc.F("上移：{0}", DisplayName); } }
 
-        public string MoveDownAutomationName { get { return "下移：" + DisplayName; } }
+        public string MoveDownAutomationName { get { return Loc.F("下移：{0}", DisplayName); } }
 
         /// <summary>行内输入框的无障碍名（带设备名，保证每行唯一）。</summary>
-        public string NameAutomationName { get { return DisplayName + " 名称"; } }
+        public string NameAutomationName { get { return Loc.F("{0} 名称", DisplayName); } }
 
-        public string LocationAutomationName { get { return DisplayName + " 位置"; } }
+        public string LocationAutomationName { get { return Loc.F("{0} 位置", DisplayName); } }
 
-        public string IpAutomationName { get { return DisplayName + (IsTcpClient ? " IP 地址" : " 来源 IP"); } }
+        public string IpAutomationName { get { return IsTcpClient ? Loc.F("{0} IP 地址", DisplayName) : Loc.F("{0} 来源 IP", DisplayName); } }
 
-        public string PortAutomationName { get { return DisplayName + (IsTcpClient ? " 端口" : " 监听端口"); } }
+        public string PortAutomationName { get { return IsTcpClient ? Loc.F("{0} 端口", DisplayName) : Loc.F("{0} 监听端口", DisplayName); } }
 
-        public string SerialPortAutomationName { get { return DisplayName + " 串口"; } }
+        public string SerialPortAutomationName { get { return Loc.F("{0} 串口", DisplayName); } }
 
-        public string BaudRateAutomationName { get { return DisplayName + " 波特率"; } }
+        public string BaudRateAutomationName { get { return Loc.F("{0} 波特率", DisplayName); } }
 
-        public string TransportAutomationName { get { return DisplayName + " 连接方式"; } }
+        public string TransportAutomationName { get { return Loc.F("{0} 连接方式", DisplayName); } }
 
         /// <summary>是否启用（停用的设备显示"已停用"）。</summary>
         public bool Enabled { get { return _config.Enabled; } }
@@ -682,11 +704,11 @@ namespace RFIDPostPro.App.ViewModels
             SetPortError(null);
 
             string name = (_nameInput ?? "").Trim();
-            if (name.Length == 0) { SetNameError("名称不能为空"); return _nameError; }
-            if (name.Length > 20) { SetNameError("名称最多 20 个字符"); return _nameError; }
+            if (name.Length == 0) { SetNameError(Loc.T("名称不能为空")); return _nameError; }
+            if (name.Length > 20) { SetNameError(Loc.T("名称最多 20 个字符")); return _nameError; }
 
             string location = (_locationInput ?? "").Trim();
-            if (location.Length > 20) { SetNameError("位置说明最多 20 个字符"); return _nameError; }
+            if (location.Length > 20) { SetNameError(Loc.T("位置说明最多 20 个字符")); return _nameError; }
 
             if (IsTcpTransport)
             {
@@ -697,7 +719,7 @@ namespace RFIDPostPro.App.ViewModels
                     IPAddress address;
                     if (!IPAddress.TryParse(ip, out address))
                     {
-                        SetIpError("IP 地址格式不正确");
+                        SetIpError(Loc.T("IP 地址格式不正确"));
                         return _ipError;
                     }
                 }
@@ -707,7 +729,7 @@ namespace RFIDPostPro.App.ViewModels
                     IPAddress address;
                     if (!IPAddress.TryParse(ip, out address))
                     {
-                        SetIpError("来源 IP 格式不正确，留空表示不限制");
+                        SetIpError(Loc.T("来源 IP 格式不正确，留空表示不限制"));
                         return _ipError;
                     }
                 }
@@ -715,7 +737,7 @@ namespace RFIDPostPro.App.ViewModels
                 int port;
                 if (!int.TryParse((_portInput ?? "").Trim(), out port) || port < 1 || port > 65535)
                 {
-                    SetPortError("端口必须是 1~65535");
+                    SetPortError(Loc.T("端口必须是 1~65535"));
                     return _portError;
                 }
             }
@@ -723,14 +745,14 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (string.IsNullOrWhiteSpace(_serialPortInput))
                 {
-                    SetPortError("串口名不能为空，例如 COM3");
+                    SetPortError(Loc.T("串口名不能为空，例如 COM3"));
                     return _portError;
                 }
 
                 int baud;
                 if (!int.TryParse((_baudRateInput ?? "").Trim(), out baud) || baud < 300)
                 {
-                    SetPortError("波特率必须是 300 以上的整数");
+                    SetPortError(Loc.T("波特率必须是 300 以上的整数"));
                     return _portError;
                 }
             }
@@ -741,7 +763,7 @@ namespace RFIDPostPro.App.ViewModels
                 int address;
                 if (!int.TryParse(addressText, out address) || address < 0 || address > 254)
                 {
-                    SetNameError("设备地址必须是 0~254（留空 = 用全局地址）");
+                    SetNameError(Loc.T("设备地址必须是 0~254（留空 = 用全局地址）"));
                     return _nameError;
                 }
             }
@@ -792,7 +814,7 @@ namespace RFIDPostPro.App.ViewModels
             else
             {
                 int fails = _host.Monitor == null ? 0 : _host.Monitor.GetFailCount(Config.Id);
-                StatusText = fails > 0 ? "断线重连中" : "未连接";
+                StatusText = fails > 0 ? Loc.T("断线重连中") : Loc.T("未连接");
             }
         }
 

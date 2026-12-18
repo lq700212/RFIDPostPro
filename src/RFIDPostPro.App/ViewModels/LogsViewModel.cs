@@ -179,8 +179,8 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 if (_levelFilter != null && _levelFilter.Key == AllLevelsKey && string.IsNullOrWhiteSpace(_keyword))
-                    return Rows.Count + " 行";
-                return Rows.Count + " 行 / 共 " + _buffer.Count + " 行";
+                    return Loc.F("{0} 行", Rows.Count);
+                return Loc.F("{0} 行 / 共 {1} 行", Rows.Count, _buffer.Count);
             }
         }
 
@@ -320,8 +320,8 @@ namespace RFIDPostPro.App.ViewModels
         private void ClearView()
         {
             bool? ok = DialogService.ShowConfirmClear(
-                "确认清空",
-                "确定清空当前日志视图？\n清空后文件仍保留在日志目录，只是界面不再显示。");
+                Loc.T("确认清空"),
+                Loc.T("确定清空当前日志视图？\n清空后文件仍保留在日志目录，只是界面不再显示。"));
             if (ok != true) return;
 
             _buffer.Clear();
@@ -337,7 +337,7 @@ namespace RFIDPostPro.App.ViewModels
             string dir = _host.Logger == null ? "" : _host.Logger.Directory;
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
             {
-                DialogService.ShowMessage(Loc.T("打开目录"), "日志目录尚不存在：" + dir);
+                DialogService.ShowMessage(Loc.T("打开目录"), Loc.F("日志目录尚不存在：{0}", dir));
                 return;
             }
 

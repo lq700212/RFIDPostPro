@@ -113,7 +113,7 @@
                                  FontWeight="SemiBold"
                                  Foreground="{DynamicResource FgBrush}"
                                  VerticalAlignment="Center" />
-                      <TextBlock Text="{loc:Loc '内置'}" FontSize="10.5"
+                      <TextBlock Text="{DynamicResource '内置'}" FontSize="10.5"
                                  Foreground="{DynamicResource MutedBrush}"
                                  Margin="8,0,0,0" VerticalAlignment="Center"
                                  Visibility="{Binding BuiltIn, Converter={StaticResource BoolToVis}}" />
@@ -226,7 +226,7 @@
                 <Setter Property="Text" Value="{Binding SelectedName}" />
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding HasSelection}" Value="False">
-                    <Setter Property="Text" Value="{loc:Loc '未选择账号'}" />
+                    <Setter Property="Text" Value="{DynamicResource '未选择账号'}" />
                     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                     <Setter Property="FontWeight" Value="Normal" />
                   </DataTrigger>

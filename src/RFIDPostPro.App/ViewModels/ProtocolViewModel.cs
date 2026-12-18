@@ -7,6 +7,7 @@ using System.Windows.Input;
 using RFIDPostPro.Business;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Storage;
 
@@ -41,18 +42,19 @@ namespace RFIDPostPro.App.ViewModels
 
         public FieldDef Def { get; private set; }
 
-        public string Title { get { return Def.Title; } }
+        public string Title { get { return Loc.T(Def.Title ?? ""); } }
         public string Path { get { return Def.Path; } }
-        public string Unit { get { return Def.Unit ?? ""; } }
+        public string Unit { get { return Loc.T(Def.Unit ?? ""); } }
 
         /// <summary>说明文字：下拉项有自己的说明时拼在后面（选中什么解释什么）。</summary>
         public string Tip
         {
             get
             {
+                string baseTip = Loc.T(Def.Tip ?? "");
                 if (Def.Kind != FieldKind.Option || _selected == null || string.IsNullOrEmpty(_selected.Tip))
-                    return Def.Tip ?? "";
-                return (Def.Tip ?? "") + "\r\n" + _selected.Tip;
+                    return baseTip;
+                return string.IsNullOrEmpty(baseTip) ? _selected.Tip : baseTip + "\r\n" + _selected.Tip;
             }
         }
 
@@ -63,7 +65,7 @@ namespace RFIDPostPro.App.ViewModels
             {
                 string raw = Def.DefaultValue ?? "";
                 string shown = Def.ToDisplay == null ? raw : Def.ToDisplay(raw);
-                return "默认 " + (string.IsNullOrEmpty(shown) ? "（空）" : shown);
+                return Loc.F("默认 {0}", string.IsNullOrEmpty(shown) ? Loc.T("（空）") : shown);
             }
         }
 
@@ -247,8 +249,8 @@ namespace RFIDPostPro.App.ViewModels
 
         public GroupDef Def { get; private set; }
 
-        public string Title { get { return Def.Title; } }
-        public string Subtitle { get { return Def.Subtitle; } }
+        public string Title { get { return Loc.T(Def.Title ?? ""); } }
+        public string Subtitle { get { return Loc.T(Def.Subtitle ?? ""); } }
         public bool IsTools { get { return Def.IsTools; } }
 
         public ObservableCollection<FieldViewModel> Fields { get; private set; }
@@ -267,7 +269,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string ChangedText
         {
-            get { return _changedCount + " 项已改"; }
+            get { return Loc.F("{0} 项已改", _changedCount); }
         }
 
         /// <summary>是否选中（导航用；设为 true 就切到这一组）。</summary>
@@ -337,25 +339,27 @@ namespace RFIDPostPro.App.ViewModels
         private readonly List<FieldViewModel> _all = new List<FieldViewModel>();
 
         private GroupViewModel _selectedGroup;
+        private string _statusSource = "";
+        private object[] _statusArgs;
         private string _statusText = "";
         private string _statusTone = "Plain";
         private bool _hasUnsavedChanges;
         private bool _isSaving;
 
-        // 试算工具的输入输出（输出框先放一句提示，空着会像坏掉）
+        // 试算工具的输入输出（输出先空着，getter 里给当前语言的引导语，切语言即时跟着变）
         private string _epcInput = "";
-        private string _epcOutput = "点「填示例」或贴一段真实标签数据，再点「试算载体号」。";
+        private string _epcOutput;
         private string _msgCarrier = "";
         private string _msgStation = "";
         private string _msgReply = "";
-        private string _messageOutput = "填载体号与工位号（或点「填示例」），再点「试算报文与应答」。";
+        private string _messageOutput;
         private string _cmdTemplate = "";
         private string _cmdAddress = "1";
         private string _cmdAnt = "";
-        private string _commandOutput = "选一条命令模板（或自己填），再点「试算命令帧」。";
+        private string _commandOutput;
         private SettingOption _selectedPreset;
         private string _frameInput = "";
-        private string _frameOutput = "贴一帧从调试助手复制的应答，再点「试算应答帧」。";
+        private string _frameOutput;
 
         public ProtocolViewModel(AppHost host, MainViewModel main)
         {
@@ -401,8 +405,22 @@ namespace RFIDPostPro.App.ViewModels
 
             // 配置自检有问题（命令模板非法、正则无效等）先报出来，别等保存时才发现
             string error = host.Settings.Validate();
-            if (error != null) SetStatus("当前配置有一处不合理：" + error, "Warn");
-            else SetStatus(Loc.T("改动先落在草稿上，点「保存并生效」才写入配置并重连设备。右下角「试算工具」可用真实数据验证解析规则。"), "Plain");
+            if (error != null) SetStatus("当前配置有一处不合理：{0}", "Warn", error);
+            else SetStatus("改动先落在草稿上，点「保存并生效」才写入配置并重连设备。右下角「试算工具」可用真实数据验证解析规则。", "Plain");
+
+            // 状态条与试算预设里存的是文案键，切语言时重算一遍（其余属性由 ViewModelBase 自动通知）
+            LocCore.LanguageChanged += (s, e) => UiInvoke(RefreshLanguageTexts);
+        }
+
+        /// <summary>语言切换后重算：状态条按原文键重新查表；预设下拉重建（选项文案是拼出来的）。</summary>
+        private void RefreshLanguageTexts()
+        {
+            if (!string.IsNullOrEmpty(_statusSource))
+            {
+                StatusText = (_statusArgs == null || _statusArgs.Length == 0)
+                    ? Loc.T(_statusSource) : Loc.F(_statusSource, _statusArgs);
+            }
+            RefreshPresets();
         }
 
         public ObservableCollection<GroupViewModel> Groups { get; private set; }
@@ -468,7 +486,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string ChangedText
         {
-            get { return "与出厂默认不同：" + ChangedCount + " 项"; }
+            get { return Loc.F("与出厂默认不同：{0} 项", ChangedCount); }
         }
 
         // ---------- 命令 ----------
@@ -516,17 +534,29 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 试算工具：输入输出 ----------
 
         public string EpcInput { get { return _epcInput; } set { Set(ref _epcInput, value); } }
-        public string EpcOutput { get { return _epcOutput; } private set { Set(ref _epcOutput, value); } }
+        public string EpcOutput
+        {
+            get { return _epcOutput ?? Loc.T("点「填示例」或贴一段真实标签数据，再点「试算载体号」。"); }
+            private set { Set(ref _epcOutput, value); }
+        }
 
         public string MsgCarrier { get { return _msgCarrier; } set { Set(ref _msgCarrier, value); } }
         public string MsgStation { get { return _msgStation; } set { Set(ref _msgStation, value); } }
         public string MsgReply { get { return _msgReply; } set { Set(ref _msgReply, value); } }
-        public string MessageOutput { get { return _messageOutput; } private set { Set(ref _messageOutput, value); } }
+        public string MessageOutput
+        {
+            get { return _messageOutput ?? Loc.T("填载体号与工位号（或点「填示例」），再点「试算报文与应答」。"); }
+            private set { Set(ref _messageOutput, value); }
+        }
 
         public string CmdTemplate { get { return _cmdTemplate; } set { Set(ref _cmdTemplate, value); } }
         public string CmdAddress { get { return _cmdAddress; } set { Set(ref _cmdAddress, value); } }
         public string CmdAnt { get { return _cmdAnt; } set { Set(ref _cmdAnt, value); } }
-        public string CommandOutput { get { return _commandOutput; } private set { Set(ref _commandOutput, value); } }
+        public string CommandOutput
+        {
+            get { return _commandOutput ?? Loc.T("选一条命令模板（或自己填），再点「试算命令帧」。"); }
+            private set { Set(ref _commandOutput, value); }
+        }
 
         /// <summary>命令模板下拉：选一条现成的模板填进输入框，省得手敲。</summary>
         public ObservableCollection<SettingOption> CommandPresets { get; private set; }
@@ -542,7 +572,11 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         public string FrameInput { get { return _frameInput; } set { Set(ref _frameInput, value); } }
-        public string FrameOutput { get { return _frameOutput; } private set { Set(ref _frameOutput, value); } }
+        public string FrameOutput
+        {
+            get { return _frameOutput ?? Loc.T("贴一帧从调试助手复制的应答，再点「试算应答帧」。"); }
+            private set { Set(ref _frameOutput, value); }
+        }
 
         // ---------- 分组切换 ----------
 
@@ -561,7 +595,6 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>用户改了一项：把能解析的值同步到草稿（试算与条件显隐都看草稿），再刷新状态。</summary>
         internal void OnFieldEdited(FieldViewModel field)
         {
-            string ignored;
             field.Def.Set(_draft, field.RawValue);
 
             field.RefreshFlags(_draft);
@@ -635,7 +668,8 @@ namespace RFIDPostPro.App.ViewModels
                 FieldViewModel f = _all[i];
                 if (f.Def.TrySet(target, f.RawValue)) continue;
 
-                error = "「" + f.Title + "」的值不对：" + (f.RawValue == "" ? "（空）" : f.RawValue);
+                error = Loc.F("「{0}」的值不对：{1}", f.Title,
+                    string.IsNullOrEmpty(f.RawValue) ? Loc.T("（空）") : f.RawValue);
                 return false;
             }
 
@@ -652,12 +686,12 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_main.Devices != null && _main.Devices.HasUnsavedChanges)
                 {
-                    SetStatus(Loc.T("还没保存。「设备与通讯」页有未保存的修改，请先在那边点「保存修改」或「还原」。"), "Warn");
+                    SetStatus("还没保存。「设备与通讯」页有未保存的修改，请先在那边点「保存修改」或「还原」。", "Warn");
                     return;
                 }
                 if (_main.Stations != null && _main.Stations.HasUnsavedChanges)
                 {
-                    SetStatus(Loc.T("还没保存。「工位映射」页有未保存的修改，请先在那边点「保存修改」或「还原」。"), "Warn");
+                    SetStatus("还没保存。「工位映射」页有未保存的修改，请先在那边点「保存修改」或「还原」。", "Warn");
                     return;
                 }
             }
@@ -665,26 +699,26 @@ namespace RFIDPostPro.App.ViewModels
             string error;
             if (!TryWriteAll(_draft, out error))
             {
-                SetStatus("还没保存。" + error, "Ng");
+                SetStatus("还没保存。{0}", "Ng", error);
                 return;
             }
 
             error = _draft.Validate();
             if (error != null)
             {
-                SetStatus("还没保存，请先改好：" + error, "Ng");
+                SetStatus("还没保存，请先改好：{0}", "Ng", error);
                 return;
             }
 
             // 只把本页登记的字段写进宿主配置；设备、工位等别的页面管的字段原样保留
             if (!TryWriteAll(_host.Settings, out error))
             {
-                SetStatus("还没保存。" + error, "Ng");
+                SetStatus("还没保存。{0}", "Ng", error);
                 return;
             }
 
             IsSaving = true;
-            SetStatus(Loc.T("正在保存并按新配置重连设备……"), "Plain");
+            SetStatus("正在保存并按新配置重连设备……", "Plain");
 
             System.Threading.Tasks.Task.Run(() =>
             {
@@ -699,12 +733,12 @@ namespace RFIDPostPro.App.ViewModels
 
             if (error != null)
             {
-                SetStatus("没有生效：" + error, "Ng");
+                SetStatus("没有生效：{0}", "Ng", error);
                 return;
             }
 
             HasUnsavedChanges = false;
-            SetStatus(Loc.T("已保存并生效。设备与 MES 已按新配置重连。"), "Ok");
+            SetStatus("已保存并生效。设备与 MES 已按新配置重连。", "Ok");
 
             // 通用配置页管 MES 传输方式 / 目标 / 上报闸门：热更后顶栏 MES 胶囊立刻按新配置重算
             _main.RefreshMesState();
@@ -719,7 +753,7 @@ namespace RFIDPostPro.App.ViewModels
         private void Revert()
         {
             LoadAll();
-            SetStatus(Loc.T("已还原为当前生效的配置"), "Plain");
+            SetStatus("已还原为当前生效的配置", "Plain");
         }
 
         /// <summary>把当前组里显示着的项恢复出厂默认（其它组不动）。</summary>
@@ -729,14 +763,14 @@ namespace RFIDPostPro.App.ViewModels
             if (group == null || group.IsTools) return;
 
             group.ResetVisibleToDefault();
-            SetStatus("「" + group.Title + "」已恢复出厂默认（还没保存，确认后点「保存并生效」）", "Warn");
+            SetStatus("「{0}」已恢复出厂默认（还没保存，确认后点「保存并生效」）", "Warn", group.Title);
         }
 
         private void ResetAll()
         {
             for (int i = 0; i < _all.Count; i++) _all[i].ResetToDefault();
 
-            SetStatus(Loc.T("全部配置项已恢复出厂默认（还没保存，确认后点「保存并生效」）"), "Warn");
+            SetStatus("全部配置项已恢复出厂默认（还没保存，确认后点「保存并生效」）", "Warn");
         }
 
         /// <summary>从当前生效的配置重新读一遍全部字段。</summary>
@@ -757,9 +791,12 @@ namespace RFIDPostPro.App.ViewModels
             HasUnsavedChanges = false;
         }
 
-        private void SetStatus(string text, string tone)
+        /// <summary>设状态条：存<b>原文键 + 参数</b>，切语言时按当前语言重算，不会留下上一语言的整句。</summary>
+        private void SetStatus(string source, string tone, params object[] args)
         {
-            StatusText = text;
+            _statusSource = source ?? "";
+            _statusArgs = args;
+            StatusText = (args == null || args.Length == 0) ? Loc.T(_statusSource) : Loc.F(_statusSource, args);
             StatusTone = tone;
         }
 
@@ -778,21 +815,36 @@ namespace RFIDPostPro.App.ViewModels
 
         private void RefreshPresets()
         {
+            string previous = _selectedPreset == null ? null : _selectedPreset.Value;
             CommandPresets.Clear();
 
             ReaderCommandSet cmds = _draft.Reader.Commands;
-            AddPreset("设天线", cmds.SetAntenna);
-            AddPreset("盘存", cmds.Inventory);
-            AddPreset("快速轮询", cmds.FastInventory);
-            AddPreset("读固件版本", cmds.GetFirmware);
-            AddPreset("心跳", cmds.Heartbeat);
+            AddPreset(Loc.T("设天线"), cmds.SetAntenna);
+            AddPreset(Loc.T("盘存"), cmds.Inventory);
+            AddPreset(Loc.T("快速轮询"), cmds.FastInventory);
+            AddPreset(Loc.T("读固件版本"), cmds.GetFirmware);
+            AddPreset(Loc.T("心跳"), cmds.Heartbeat);
 
             string[] startup = _draft.Reader.StartupCommandList;
             for (int i = 0; i < startup.Length; i++)
-                AddPreset("初始化命令 " + (i + 1), startup[i]);
+                AddPreset(Loc.F("初始化命令 {0}", i + 1), startup[i]);
 
-            AddPreset("成功反馈命令", _draft.Feedback.SuccessCommand);
-            AddPreset("失败反馈命令", _draft.Feedback.FailureCommand);
+            AddPreset(Loc.T("成功反馈命令"), _draft.Feedback.SuccessCommand);
+            AddPreset(Loc.T("失败反馈命令"), _draft.Feedback.FailureCommand);
+
+            // 切语言重建下拉时把原先选中的那一条按模板值对回来
+            if (!string.IsNullOrEmpty(previous))
+            {
+                for (int i = 0; i < CommandPresets.Count; i++)
+                {
+                    if (string.Equals(CommandPresets[i].Value, previous, StringComparison.Ordinal))
+                    {
+                        _selectedPreset = CommandPresets[i];
+                        Raise(nameof(SelectedPreset));
+                        break;
+                    }
+                }
+            }
         }
 
         private void AddPreset(string name, string template)
@@ -810,7 +862,7 @@ namespace RFIDPostPro.App.ViewModels
             string raw = (_epcInput ?? "").Trim();
             if (raw.Length == 0)
             {
-                EpcOutput = "请先贴一段标签数据（十六进制，如 E20034120133FE0001533435）。";
+                EpcOutput = Loc.T("请先贴一段标签数据（十六进制，如 E20034120133FE0001533435）。");
                 return;
             }
 
@@ -822,25 +874,33 @@ namespace RFIDPostPro.App.ViewModels
             string decoded;
             if (parser.TryDecode(raw, out decoded))
             {
-                sb.AppendLine("解码后：" + (decoded.Length == 0 ? "（空）" : decoded));
+                sb.AppendLine(Loc.F("解码后：{0}", decoded.Length == 0 ? Loc.T("（空）") : decoded));
             }
             else
             {
-                sb.AppendLine("解码失败：这段数据不是合法的十六进制（" + SettingLabels.Label(business.DecodeMode) + " 需要偶数个十六进制字符）。");
+                sb.AppendLine(Loc.F("解码失败：这段数据不是合法的十六进制（{0} 需要偶数个十六进制字符）。",
+                    SettingLabels.Label(business.DecodeMode)));
             }
 
             string reject = new TagFilter(business).Reject(raw, TagReply.RssiUnknown);
             sb.AppendLine(reject == null
-                ? "前缀过滤：通过"
-                : "前缀过滤：会被丢弃 —— " + reject);
+                ? Loc.T("前缀过滤：通过")
+                : Loc.F("前缀过滤：会被丢弃 —— {0}", reject));
 
             string carrier;
             if (parser.TryParse(raw, out carrier))
-                sb.AppendLine("载体号：" + carrier + "（" + carrier.Length + " 位" + (business.CarrierPadWidth > 0 ? "，已按补零宽度补齐" : "") + "）");
+            {
+                sb.AppendLine(business.CarrierPadWidth > 0
+                    ? Loc.F("载体号：{0}（{1} 位，已按补零宽度补齐）", carrier, carrier.Length)
+                    : Loc.F("载体号：{0}（{1} 位）", carrier, carrier.Length));
+            }
             else
-                sb.AppendLine("载体号：解析不出 —— 按「" + SettingLabels.Label(business.ExtractMode) + "」规则得不到结果，这张标签会被丢弃。");
+            {
+                sb.AppendLine(Loc.F("载体号：解析不出 —— 按「{0}」规则得不到结果，这张标签会被丢弃。",
+                    SettingLabels.Label(business.ExtractMode)));
+            }
 
-            if (parser.LastError != null) sb.AppendLine("注意：" + parser.LastError);
+            if (parser.LastError != null) sb.AppendLine(Loc.F("注意：{0}", parser.LastError));
 
             EpcOutput = sb.ToString().TrimEnd();
         }
@@ -856,7 +916,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (string.IsNullOrWhiteSpace(_msgCarrier) && string.IsNullOrWhiteSpace(_msgStation))
             {
-                MessageOutput = "请先填载体号或工位号。";
+                MessageOutput = Loc.T("请先填载体号或工位号。");
                 return;
             }
 
@@ -874,10 +934,10 @@ namespace RFIDPostPro.App.ViewModels
             string ending = TextTemplate.LineEndingToDisplay(MesMessageCodec.ResolveLineEnding(mes));
 
             record.ResendCount = 0;
-            sb.AppendLine("首发：" + MesMessageCodec.BuildUpText(record, mes, 1) + ending);
+            sb.AppendLine(Loc.F("首发：{0}{1}", MesMessageCodec.BuildUpText(record, mes, 1), ending));
 
             record.ResendCount = 1;
-            sb.AppendLine("重发：" + MesMessageCodec.BuildUpText(record, mes, 2) + ending);
+            sb.AppendLine(Loc.F("重发：{0}{1}", MesMessageCodec.BuildUpText(record, mes, 2), ending));
 
             if (mes.TransportValue == RFIDPostPro.Domain.Configuration.MesTransport.None)
             {
@@ -900,14 +960,16 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     MesReply loose = MesMessageCodec.ClassifyReply(_msgReply.Trim(), mes, null);
                     sb.AppendLine(loose == null
-                        ? "应答「" + _msgReply.Trim() + "」：没有命中成功 / 失败关键字，不算有效应答（会等到超时）。"
-                        : "应答「" + _msgReply.Trim() + "」：像是" + (loose.Result == MesResult.Rec ? "成功" : "失败")
-                          + "应答，但核对不上当前这条记录（回显里没有"
-                          + DescribeEcho(mes.EchoModeValue) + "），按「与这条记录无关」丢弃。");
+                        ? Loc.F("应答「{0}」：没有命中成功 / 失败关键字，不算有效应答（会等到超时）。", _msgReply.Trim())
+                        : Loc.F("应答「{0}」：像是{1}应答，但核对不上当前这条记录（回显里没有{2}），按「与这条记录无关」丢弃。",
+                            _msgReply.Trim(),
+                            loose.Result == MesResult.Rec ? Loc.T("成功") : Loc.T("失败"),
+                            DescribeEcho(mes.EchoModeValue)));
                 }
                 else
                 {
-                    sb.AppendLine("应答「" + _msgReply.Trim() + "」：" + (reply.Result == MesResult.Rec ? "成功（REC）" : "失败（ERR）"));
+                    sb.AppendLine(Loc.F("应答「{0}」：{1}", _msgReply.Trim(),
+                        reply.Result == MesResult.Rec ? Loc.T("成功（REC）") : Loc.T("失败（ERR）")));
                 }
             }
 
@@ -936,14 +998,14 @@ namespace RFIDPostPro.App.ViewModels
             string template = (_cmdTemplate ?? "").Trim();
             if (template.Length == 0)
             {
-                CommandOutput = "请先填一条命令模板（或从上面的下拉里选一条）。";
+                CommandOutput = Loc.T("请先填一条命令模板（或从上面的下拉里选一条）。");
                 return;
             }
 
             int address;
             if (!int.TryParse((_cmdAddress ?? "").Trim(), out address) || address < 0 || address > 254)
             {
-                CommandOutput = "设备地址要是 0~254 的整数。";
+                CommandOutput = Loc.T("设备地址要是 0~254 的整数。");
                 return;
             }
 
@@ -955,22 +1017,23 @@ namespace RFIDPostPro.App.ViewModels
             byte[] frame = ReaderCommandSet.BuildFrame(template, vars, format, format.CreateChecksum(), out error);
             if (frame == null)
             {
-                CommandOutput = "模板无效：" + error;
+                CommandOutput = Loc.F("模板无效：{0}", error);
                 return;
             }
 
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("完整帧：" + ReaderFrame.ToHex(frame) + "（" + frame.Length + " 字节）");
+            sb.AppendLine(Loc.F("完整帧：{0}（{1} 字节）", ReaderFrame.ToHex(frame), frame.Length));
             sb.AppendLine(DescribeFrame(frame, format));
 
             int command = frame[format.CommandIndex];
-            sb.AppendLine("应答的命令字应为 " + format.ExpectedReplyCommand((byte)command).ToString("X2")
-                + (format.ReplyCommandXor != 0 ? "（请求 " + command.ToString("X2") + " XOR 0x"
-                    + format.ReplyCommandXor.ToString("X2") + "）" : "")
-                + "；"
-                + (format.SuccessCode < 0
-                    ? "不检查状态码。"
-                    : "应答数据区第一个字节为 " + format.SuccessCode.ToString("X2") + " 表示成功。"));
+            string expected = format.ExpectedReplyCommand((byte)command).ToString("X2");
+            string xorText = format.ReplyCommandXor != 0
+                ? Loc.F("（请求 {0} XOR 0x{1}）", command.ToString("X2"), format.ReplyCommandXor.ToString("X2"))
+                : "";
+            string statusText = format.SuccessCode < 0
+                ? Loc.T("不检查状态码。")
+                : Loc.F("应答数据区第一个字节为 {0} 表示成功。", format.SuccessCode.ToString("X2"));
+            sb.AppendLine(Loc.F("应答的命令字应为 {0}{1}；{2}", expected, xorText, statusText));
 
             CommandOutput = sb.ToString().TrimEnd();
         }
@@ -988,7 +1051,7 @@ namespace RFIDPostPro.App.ViewModels
             byte[] bytes;
             if (!HexTemplate.TryParseBytes(_frameInput, out bytes) || bytes.Length == 0)
             {
-                FrameOutput = "请先贴一帧十六进制数据，如 A0 04 01 74 10 D7（空格可有可无，一次一帧）。";
+                FrameOutput = Loc.T("请先贴一帧十六进制数据，如 A0 04 01 74 10 D7（空格可有可无，一次一帧）。");
                 return;
             }
 
@@ -996,22 +1059,22 @@ namespace RFIDPostPro.App.ViewModels
 
             if (bytes.Length > ReaderFrame.MaxFrameLength)
             {
-                FrameOutput = "贴了 " + bytes.Length + " 字节，超过单帧上限。一次只贴一帧。";
+                FrameOutput = Loc.F("贴了 {0} 字节，超过单帧上限。一次只贴一帧。", bytes.Length);
                 return;
             }
 
             if (bytes.Length < format.MinFrameLength)
             {
-                FrameOutput = "只有 " + bytes.Length + " 字节。按当前帧格式，一帧至少 "
-                    + format.MinFrameLength + " 字节（" + DescribeLayout(format) + "）。";
+                FrameOutput = Loc.F("只有 {0} 字节。按当前帧格式，一帧至少 {1} 字节（{2}）。",
+                    bytes.Length, format.MinFrameLength, DescribeLayout(format));
                 return;
             }
 
             if (format.HasHeader && !format.HeaderSet.Contains(bytes[0]))
             {
-                sb.AppendLine("帧头 " + bytes[0].ToString("X2") + " 不在当前帧格式认的帧头里。");
-                sb.AppendLine("认的帧头：" + ReaderFrame.ToHex(new List<byte>(format.HeaderSet).ToArray())
-                    + "（请求帧头 + 应答帧头）。");
+                sb.AppendLine(Loc.F("帧头 {0} 不在当前帧格式认的帧头里。", bytes[0].ToString("X2")));
+                sb.AppendLine(Loc.F("认的帧头：{0}（请求帧头 + 应答帧头）。",
+                    ReaderFrame.ToHex(new List<byte>(format.HeaderSet).ToArray())));
                 sb.AppendLine(Loc.T("如果是另一种读写器的帧，改「帧格式」里的帧头 / 应答帧头。"));
                 FrameOutput = sb.ToString().TrimEnd();
                 return;
@@ -1020,11 +1083,11 @@ namespace RFIDPostPro.App.ViewModels
             int total = ReaderFrame.TotalLength(bytes[format.LengthIndex], format);
             if (total != bytes.Length)
             {
-                sb.AppendLine("长度对不上：LEN 字节是 " + bytes[format.LengthIndex] + "，按当前「长度口径 "
-                    + format.LengthOffset + "」整帧应为 " + total + " 字节，实际贴了 " + bytes.Length + " 字节。");
+                sb.AppendLine(Loc.F("长度对不上：LEN 字节是 {0}，按当前「长度口径 {1}」整帧应为 {2} 字节，实际贴了 {3} 字节。",
+                    bytes[format.LengthIndex], format.LengthOffset, total, bytes.Length));
                 if (total < 0 || total > bytes.Length)
                 {
-                    FrameOutput = sb.ToString().TrimEnd() + "\r\n多半是「长度口径」不对，或者这一帧不完整。";
+                    FrameOutput = sb.ToString().TrimEnd() + "\r\n" + Loc.T("多半是「长度口径」不对，或者这一帧不完整。");
                     return;
                 }
             }
@@ -1032,7 +1095,7 @@ namespace RFIDPostPro.App.ViewModels
             ReaderFrame frame = ReaderFrame.Parse(bytes, format);
             if (frame == null)
             {
-                FrameOutput = sb.ToString().TrimEnd() + "\r\n按当前帧格式拆不开这一帧，检查帧头、长度口径与「含设备地址」。";
+                FrameOutput = sb.ToString().TrimEnd() + "\r\n" + Loc.T("按当前帧格式拆不开这一帧，检查帧头、长度口径与「含设备地址」。");
                 return;
             }
 
@@ -1046,8 +1109,10 @@ namespace RFIDPostPro.App.ViewModels
             }
             else if (ok)
             {
-                sb.AppendLine("校验：正确（" + SettingLabels.Label(format.ChecksumAlgorithm)
-                    + (algo.Size == 2 ? "，两字节" : "") + "，从第 " + format.ChecksumStart + " 个字节起算）。");
+                sb.AppendLine(Loc.F("校验：正确（{0}{1}，从第 {2} 个字节起算）。",
+                    SettingLabels.Label(format.ChecksumAlgorithm),
+                    algo.Size == 2 ? Loc.T("，两字节") : "",
+                    format.ChecksumStart));
             }
             else
             {
@@ -1055,9 +1120,9 @@ namespace RFIDPostPro.App.ViewModels
                 byte[] expect = body >= 0
                     ? algo.Compute(bytes, format.ChecksumStart, body)
                     : new byte[0];
-                sb.AppendLine("校验：不对。帧里是 " + ReaderFrame.ToHex(frame.Checksum)
-                    + "，按「" + SettingLabels.Label(format.ChecksumAlgorithm) + "、从第 "
-                    + format.ChecksumStart + " 个字节起算」应为 " + ReaderFrame.ToHex(expect) + "。");
+                sb.AppendLine(Loc.F("校验：不对。帧里是 {0}，按「{1}、从第 {2} 个字节起算」应为 {3}。",
+                    ReaderFrame.ToHex(frame.Checksum), SettingLabels.Label(format.ChecksumAlgorithm),
+                    format.ChecksumStart, ReaderFrame.ToHex(expect)));
                 sb.AppendLine(Loc.T("换「校验算法」或「校验起始字节」再试，直到这里显示正确。"));
             }
 
@@ -1065,7 +1130,7 @@ namespace RFIDPostPro.App.ViewModels
             int fast = cmds.GetCommandCode(cmds.FastInventory);
             InventoryReplyKind kind = TagReplyParser.Classify(frame, format, _draft.Reader.TagReply, inventory, fast);
 
-            sb.AppendLine("应答类型：" + DescribeKind(kind, frame, format));
+            sb.AppendLine(Loc.F("应答类型：{0}", DescribeKind(kind, frame, format)));
 
             if (kind == InventoryReplyKind.Tag)
             {
@@ -1073,13 +1138,14 @@ namespace RFIDPostPro.App.ViewModels
                 string error;
                 if (TagReplyParser.TryParseTag(frame, _draft.Reader.TagReply, 0, out tag, out error))
                 {
-                    sb.AppendLine("EPC = " + tag.Epc + "（" + (tag.Epc.Length / 2) + " 字节）");
-                    sb.AppendLine("天线 = " + tag.Antenna);
-                    sb.AppendLine("信号 = " + (tag.RssiDbm == TagReply.RssiUnknown ? "（应答里没有）" : tag.RssiDbm + " dBm"));
+                    sb.AppendLine(Loc.F("EPC = {0}（{1} 字节）", tag.Epc, tag.Epc.Length / 2));
+                    sb.AppendLine(Loc.F("天线 = {0}", tag.Antenna));
+                    sb.AppendLine(Loc.F("信号 = {0}",
+                        tag.RssiDbm == TagReply.RssiUnknown ? Loc.T("（应答里没有）") : tag.RssiDbm + " dBm"));
                 }
                 else
                 {
-                    sb.AppendLine("标签解析失败：" + error);
+                    sb.AppendLine(Loc.F("标签解析失败：{0}", error));
                     sb.AppendLine(Loc.T("改「标签应答解析」组里的数字再试。"));
                 }
             }
@@ -1094,13 +1160,15 @@ namespace RFIDPostPro.App.ViewModels
                 case InventoryReplyKind.Tag: return Loc.T("标签帧");
                 case InventoryReplyKind.End: return Loc.T("盘存结束帧");
                 case InventoryReplyKind.Error:
-                    return "错误码帧 —— " + ReaderErrorCode.Describe(frame.StatusCode);
+                    return Loc.F("错误码帧 —— {0}", ReaderErrorCode.Describe(frame.StatusCode));
                 case InventoryReplyKind.NotInventory:
                     return Loc.T("普通命令应答 —— ")
-                        + (frame.IsSuccess(format) ? "成功" : "失败：" + ReaderErrorCode.Describe(frame.StatusCode));
+                        + (frame.IsSuccess(format) ? Loc.T("成功") : Loc.F("失败：{0}", ReaderErrorCode.Describe(frame.StatusCode)));
                 default:
                     return Loc.T("认不出（不是盘存命令的应答）—— ")
-                        + (frame.IsSuccess(format) ? "状态码 " + frame.StatusCode.ToString("X2") : "失败：" + ReaderErrorCode.Describe(frame.StatusCode));
+                        + (frame.IsSuccess(format)
+                            ? Loc.F("状态码 {0}", frame.StatusCode.ToString("X2"))
+                            : Loc.F("失败：{0}", ReaderErrorCode.Describe(frame.StatusCode)));
             }
         }
 
@@ -1108,41 +1176,37 @@ namespace RFIDPostPro.App.ViewModels
         private static string DescribeFrame(byte[] frame, FrameFormatSettings format)
         {
             List<string> parts = new List<string>();
-            int index = 0;
 
             if (format.HasHeader)
-            {
-                parts.Add("帧头 " + frame[0].ToString("X2"));
-                index = 1;
-            }
+                parts.Add(Loc.F("帧头 {0}", frame[0].ToString("X2")));
 
             int lengthIndex = format.LengthIndex;
             int total = ReaderFrame.TotalLength(frame[lengthIndex], format);
-            parts.Add("长度 " + frame[lengthIndex].ToString("X2") + "（" + total + " 字节）");
+            parts.Add(Loc.F("长度 {0}（{1} 字节）", frame[lengthIndex].ToString("X2"), total));
 
             if (format.HasAddress)
-                parts.Add("地址 " + frame[format.AddressIndex].ToString("X2"));
+                parts.Add(Loc.F("地址 {0}", frame[format.AddressIndex].ToString("X2")));
 
-            parts.Add("命令 " + frame[format.CommandIndex].ToString("X2"));
+            parts.Add(Loc.F("命令 {0}", frame[format.CommandIndex].ToString("X2")));
 
             int dataLength = frame.Length - format.PrefixLength - format.ChecksumSize;
             parts.Add(dataLength > 0
-                ? "数据 " + HexTemplate.ToCompactHex(frame, format.PrefixLength, dataLength)
-                : "数据 （无）");
+                ? Loc.F("数据 {0}", HexTemplate.ToCompactHex(frame, format.PrefixLength, dataLength))
+                : Loc.T("数据 （无）"));
 
             if (format.ChecksumSize > 0)
-                parts.Add("校验 " + HexTemplate.ToCompactHex(frame, frame.Length - format.ChecksumSize, format.ChecksumSize));
+                parts.Add(Loc.F("校验 {0}", HexTemplate.ToCompactHex(frame, frame.Length - format.ChecksumSize, format.ChecksumSize)));
 
             return string.Join(" | ", parts.ToArray());
         }
 
         private static string DescribeLayout(FrameFormatSettings format)
         {
-            string s = format.HasHeader ? "帧头 + " : "";
-            s += "长度";
-            if (format.HasAddress) s += " + 地址";
-            s += " + 命令";
-            if (format.ChecksumSize > 0) s += " + 校验";
+            string s = format.HasHeader ? Loc.T("帧头 + ") : "";
+            s += Loc.T("长度");
+            if (format.HasAddress) s += Loc.T(" + 地址");
+            s += Loc.T(" + 命令");
+            if (format.ChecksumSize > 0) s += Loc.T(" + 校验");
             return s;
         }
 
