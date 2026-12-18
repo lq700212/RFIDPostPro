@@ -218,9 +218,7 @@
            结论和原始字节）。给卡片封顶后，超出的对照卡在卡片内滚动，
            报文流始终保留可用高度。
            ============================================================ -->
-      <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
-              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-              CornerRadius="{DynamicResource CardCornerRadius}"
+      <Border Grid.Row="0" Style="{StaticResource AppCardPad0}"
               MaxHeight="470"
               Margin="0,0,0,14">
         <Grid>
@@ -695,10 +693,7 @@
       <!-- ============================================================
            报文流（抓包）
            ============================================================ -->
-      <Border Grid.Row="1" Background="{DynamicResource PanelBrush}"
-              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-              CornerRadius="{DynamicResource CardCornerRadius}"
-              ClipToBounds="True">
+      <Border Grid.Row="1" Style="{StaticResource AppCardPad0}">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

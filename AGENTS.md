@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.5**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.8**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -309,6 +309,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 默认主题改浅色后启动仍闪一帧深色 | `/App.xaml` 的合并字典写死深色，`UiSettings` 构造函数默认 `dark`，`ThemeService.IsDark` 默认 true | 三处同时改：`App.xaml` 合并 `ThemeLight.xaml` + `DialogShellLight.xaml`、`UiSettings.Theme="light"`（只有明确 `dark` 才深色）、`ThemeService.IsDark=false` |
 | 弹窗标题栏配色突兀、与主窗不像一个软件 | `DialogShell*.xaml` 的 `Brush.HeaderGrad` 写死紫→青渐变，与主窗顶栏 `BarBrush`（纯色）不是一套 | `Brush.HeaderGrad` 改成淡紫品牌调纯色（深 `#171334` / 浅 `#F1EDFD`），靠 `Brush.TopbarBorder` 底边线分隔；同时 `Brush.TopbarFg` 必须深浅两套（浅色底上白字看不见），并补 `Brush.Shell.TitleSubFg`（库 TitleBar 副题色，取不到就回落白字） |
 | 弹窗"上圆下方"、下两角是方的 | WPF 的 `Border.CornerRadius` **只裁自身背景、不裁子元素**；弹窗内容根是实底 `Grid`（`Background=PanelBrush`），把库骨架卡片下两角的圆弧填成了方角 | 复用库 `KxShellDefaults.UseContentClip = true`（`App.OnStartup` 设一次，全部弹窗生效）——库会给内容挂 `RectangleGeometry` 圆角 Clip，半径=外弧−1px 边框内缘弧。**不要自己写裁剪代码**，库里已有根治开关 |
+| 卡片四角"圆角残缺"：圆弧被内部方形底色盖住/溢出 | 同根因：卡片 `Border.CornerRadius="13"` 不裁子元素，`ClipToBounds="True"` 又只是矩形裁剪。卡头（`BandHeader`）/表头/底栏自带 `Panel2Brush` 方形背景，直接盖掉 1px 圆弧并溢出圆角外 | 卡片 `Border` 套 `AppCard` / `AppCardPad0` 样式（`Themes/Controls.xaml` 已在样式里挂 `ui:KxRoundedClip.ContentClip="True"`，库 V2.10.8 附加属性）：自动给 `Border.Child` 裁内缘圆角，半径 = 外圆角 − 边框 − 内边距（13 − 1 = 12），随主题/圆角/边框/内边距/换 Child 自动重算。**贴边卡片用 `AppCardPad0`（Padding=0）**；新卡片不要再逐子元素手写 `ui:KxRoundedClip.Radius="12"`（v0.0.52 已统一改套样式并清除手写）；**不要挂在卡片 Border 自身**（会裁掉 1px 边框圆弧）；整窗弹窗四角仍走 `KxShellDefaults.UseContentClip` |
 | 弹窗标题图标在浅色主题下糊成一团 / 挤占标题 | `TitleIconChar` 用字符渲染，各弹窗各自选符号，观感不统一 | 12 个弹窗统一**不设 `TitleIconChar`**，标题栏只留标题 + 副题 + 关闭钮 |
 | 登录弹窗塞满冗余文案、窗口过高 | 品牌区 + 说明 + 出厂账号提示 + "回车直接登录"脚注堆在一起 | 只留账号/密码/错误提示三块，窗口按内容收缩（440×330）；出厂账号提示不要写在屏幕上（现场屏幕会被拍到），由管理员当面交付 |
 | 给页面加了"仅 dev 可见"的入口后，截图工具截出来的还是旧页面 | `MainViewModel.SelectedPage` 里加了 `if (value == AppPage.Diagnostics && !IsDeveloper) return;` 拦截，UiShot harness 没登录 dev，跳转被静默吞掉，**截图不报错但内容是上一页** | 离屏截图 harness 必须真实登录：`host.Accounts.Verify("dev","dev123")` + `Reflect.Call(vm,"SetCurrentUser",acct)`。凡是"入口按权限隐藏"的页面，改完都要**重新截图核对图里是不是那一页** |
@@ -449,7 +450,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `KxLiquidGlassBar` | 顶栏 tab 切换动效（V0.0.34 起）：**只画选中胶囊，不画玻璃块**。玻璃填充 / 亮边 / 外圈 / 柔影全部不设（库纪律「空刷子＝不画对应层」），只设 `ActiveFill`（`PrimaryDimBrush`）、`PillCornerRadius`（`10`＝原 `BtnCornerRadius`）。三个 `RadioButton`（`TopNavItem`）直接做子项，`IsChecked` 与 `ui:KxLiquidGlassBar.IsActive` 绑同一份数据。**三条纪律**：① `TopNavItem` 的选中背景必须 `Transparent`，否则盖住胶囊；② 子项 `Margin` 归零、间距走 `ItemSpacing`（胶囊矩形含 Margin，留着会多出一截）；③ `ActiveFill` 与圆角必须与旧选中底色一致——这个控件只接管"底色滑动"，不接管文字/字重/悬停 |
 | `KxNavButton` | 未用（V0.0.34 试过整条玻璃导航，已回退：整条玻璃会改变按钮静态外观，需求只要切换动效）。库 V2.10.4 修复了「自定义内容（StackPanel/Grid）不跟随选中/悬停配色」，以后真要用时内容里的 TextBlock 不要显式设 `Foreground` |
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
-| `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `KxRoundedClip` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
+| `KxRoundedClip` | 卡片内缘圆角裁剪（库 V2.10.8 起走 `ContentClip`：挂在带 `CornerRadius` 的 `Border` 上自动裁 `Child`，半径按 外圆角 − 边框 − 内边距 算、主题/圆角/边框/内边距/Child 变化自动同步）。v0.0.52 起由 `Themes/Controls.xaml` 的 `AppCard` / `AppCardPad0` 样式 Setter 统一开启，14 处卡片已统一套 `AppCardPad0` 并删掉逐子元素 `Radius="12"`。单元素手动裁剪才用 `Radius`；不要挂在卡片 Border 自身（会裁掉边框圆弧）；整窗弹窗四角仍走 `KxShellDefaults.UseContentClip` |
+| `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
 
 ### tab / 页签切换动效（硬性，不要等用户提醒）
 
@@ -463,7 +465,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.50**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.52**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

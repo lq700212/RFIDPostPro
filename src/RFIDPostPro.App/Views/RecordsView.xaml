@@ -314,10 +314,7 @@
       </Grid>
 
       <!-- ======================== 结果表 ======================== -->
-      <Border Grid.Row="2" Background="{DynamicResource PanelBrush}"
-              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-              CornerRadius="{DynamicResource CardCornerRadius}"
-              ClipToBounds="True">
+      <Border Grid.Row="2" Style="{StaticResource AppCardPad0}">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

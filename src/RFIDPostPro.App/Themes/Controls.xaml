@@ -252,6 +252,17 @@
 
   <!-- ======================== 卡片 ======================== -->
 
+  <!--
+    卡片 = 圆角 + 自动内缘裁剪（V0.0.52 起统一在这里，不再逐卡片手写）：
+    WPF 的 Border.CornerRadius 只裁自身背景/边框、不裁子元素，卡头/表头/底栏的方底色会
+    盖掉四角圆弧（“卡片圆角残缺”）。样式统一挂库附加属性 ui:KxRoundedClip.ContentClip
+    （库 V2.10.8）：自动给 Border.Child 挂内缘圆角裁剪，半径 = 外圆角 − 边框 − 内边距
+    （CardCornerRadius 13 − 边框 1 = 12，切主题/改圆角/边框/内边距/换 Child 自动重算）。
+    新卡片：贴边卡片（内容贴四边，如带卡头/表头/底栏）直接 Style="{StaticResource AppCardPad0}"；
+    AppCard 默认 Padding=20，内容不贴边时半径自动为 0 不裁，不会误裁内部文字。
+    不要再手写 ui:KxRoundedClip.Radius="12"（逐卡片重复、漏一处就残缺；挂到 Border 自身
+    还会把 1px 边框圆弧一起裁掉）。
+  -->
   <Style x:Key="AppCard" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource CardLineBrush}" />
@@ -259,6 +270,7 @@
     <Setter Property="CornerRadius" Value="{DynamicResource CardCornerRadius}" />
     <Setter Property="Padding" Value="{DynamicResource Fn.PadThickness}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="ui:KxRoundedClip.ContentClip" Value="True" />
   </Style>
 
   <Style x:Key="AppCardPad0" TargetType="Border" BasedOn="{StaticResource AppCard}">

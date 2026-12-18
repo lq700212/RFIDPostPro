@@ -39,9 +39,8 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{DynamicResource Panel2Brush}"
-                BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}" ClipToBounds="True">
+        <Border Grid.Row="0" Style="{StaticResource AppCardPad0}"
+                Background="{DynamicResource Panel2Brush}">
           <Grid>
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />

@@ -6,6 +6,56 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.52] — 2026-12-18 「卡片圆角自动裁剪沉淀进库（KxRoundedClip.ContentClip）+ 卡片统一走样式」
+
+### 优化：卡片内缘圆角裁剪不再逐卡片手写
+
+- 痛点回看：0.0.51 用库已有 `ui:KxRoundedClip.Radius="12"` 救回了卡片四角残缺，但要
+  逐卡片找到直接子元素手写、半径 12 靠人工按「外圆角 13 − 边框 1px」算；14 处重复，
+  漏一处或挂到卡片 Border 自身（会连 1px 边框圆弧一起裁掉）就再次出问题。
+- 库侧沉淀（kaleidoscope 子模块 **V2.10.8**，WPF 线）：`KxRoundedClip` 新增附加属性
+  `ContentClip`（bool）。挂在带 `CornerRadius` 的 `Border` 上，自动给 `Border.Child`
+  挂内缘圆角裁剪；半径自动算 `CornerRadius − BorderThickness − Padding`（四角取最小，
+  ≤0 不裁），贴边卡片 13 − 1 = 12 自动得到。订阅 `CornerRadius` / `BorderThickness` /
+  `Padding` 变更与 Loaded/SizeChanged/LayoutUpdated：切主题、换样式、换 Child 自动重算；
+  关闭或 Child 被替换时先给旧 Child 摘裁。原 `Radius` 用法不变。
+- 宿主统一入口：`Themes/Controls.xaml` 的 `AppCard` 样式加
+  `<Setter Property="ui:KxRoundedClip.ContentClip" Value="True" />`（`AppCardPad0`
+  继承，Padding=0，带 `ClipToBounds=True`）。以后新卡片套 `AppCard` /
+  `AppCardPad0` 样式即自动裁子内容，不再手写 Radius。
+- 14 处卡片（总览 3 / 设备 2 / 工位映射 1 / 数据查询 1 / 调试助手 2 / 通用配置 1 /
+  用户管理、读取明细、设备详情、激活弹窗各 1）统一改套
+  `Style="{StaticResource AppCardPad0}"`：面板底色 / 边框 / 圆角不再逐卡片内联重复，
+  仅两张保留 `Panel2Brush` / `BorderBrush` 本地覆盖；全部移除直接子元素上的
+  `ui:KxRoundedClip.Radius="12"` 与解释注释。`DeviceDetailDialog` / `ReadDetailDialog`
+  原本已用 AppCardPad0，样式升级后自动生效。
+- 文档同步：库 `CHANGELOG.md`（V2.10.8）、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、
+  `GALLERY.md`、`agent-index/overrides.json`（`kx_ui_index.py --build` + `--check` 全绿）；
+  宿主 `AGENTS.md`（复用矩阵 / 已知 UI 坑位）、`CHANGELOG.md`、`README.md` 版本徽章。
+- 验证：库 `dotnet build -f net472` 0 error；宿主 `dotnet build` 0 error；UiShot 重拍
+  01~07 深浅主题截图并放大目检各卡片四角（圆角完整、无方形底色溢出）。
+
+## [0.0.51] — 2026-12-18 「修卡片圆角残缺：子内容改按内缘圆角裁剪」
+
+### 修复：卡片四角被内部方形背景盖掉（圆角残缺）
+
+- 根因：WPF 的 `Border.CornerRadius` 只裁自身背景/边框，**不裁子元素**；
+  `ClipToBounds="True"` 也只是矩形裁剪。卡片里的卡头（`BandHeader`）/表头/
+  底栏自带方形底色，盖住卡片的 1px 圆弧并溢出到圆角外——总览（工位实时状态 /
+  读写器 / 实时日志）、设备与通讯（读写器 / 通讯参数）、工位映射（映射表）、
+  数据查询（查询结果）、调试助手（通信体检 / 报文流）、通用配置（右内容）以及
+  用户管理、读取明细、设备详情弹窗、激活弹窗均有此问题。
+- 修法：库已有 `ui:KxRoundedClip.Radius`（V2.3.1 附加属性，按元素实际尺寸做
+  圆角矩形裁剪）。把卡片 `Border` 的直接子元素（Grid / StackPanel / LogFeedView /
+  ScrollViewer）挂上 `ui:KxRoundedClip.Radius="12"`（= 卡片外圆角 13 − 边框 1px，
+  与边框内缘同心），删掉误导性的 `ClipToBounds="True"`。裁剪挂在子元素而不是
+  卡片 Border 上，才不会连卡片 1px 边框的圆弧一起裁掉。
+- `DevicesView` / `ProtocolView` 原先没有 `xmlns:ui`，本轮补上。
+- 验证：`dotnet build` 0 error；UiShot 01~07 重拍，放大目检深/浅主题各卡片四角
+  （上/下圆角与边框弧线完整、无方形色块溢出）。
+- （v0.0.52 起本做法已沉淀为库 `KxRoundedClip.ContentClip` 并统一由卡片样式开启，
+  逐子元素手写 `Radius="12"` 已全部移除。）
+
 ## [0.0.50] — 2026-12-18 「动态文案全量接入 Loc + 多语言防溢出 + 顶栏重排」
 
 ### 国际化：动态文案补齐与切换残留学修复

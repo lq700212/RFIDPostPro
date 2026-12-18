@@ -134,10 +134,7 @@
       </Grid.RowDefinitions>
 
       <!-- ======================== 读写器清单 ======================== -->
-      <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
-              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-              CornerRadius="{DynamicResource CardCornerRadius}"
-              ClipToBounds="True">
+      <Border Grid.Row="0" Style="{StaticResource AppCardPad0}">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -411,11 +408,7 @@
       </Border>
 
       <!-- ======================== 通讯参数（折叠，低频） ======================== -->
-      <Border Grid.Row="1" Margin="0,14,0,0"
-              Background="{DynamicResource PanelBrush}"
-              BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-              CornerRadius="{DynamicResource CardCornerRadius}"
-              ClipToBounds="True">
+      <Border Grid.Row="1" Margin="0,14,0,0" Style="{StaticResource AppCardPad0}">
         <StackPanel>
           <Button x:Name="CommHeaderButton" Click="OnToggleCommParams"
                   AutomationProperties.Name="{DynamicResource '通讯参数'}"
