@@ -149,6 +149,33 @@
                                   ChipFontSize="13"
                                   DotSize="7" />
             </Button>
+
+            <!-- MES 连接状态：已连接=Ok（绿）/ 未连接=Ng（红）/ 不上报=Plain（灰）；
+                 颜色由 ChipPresenter 按 Tone 走主题键，换肤自动跟随。
+                 点击打开 MES 服务器弹窗（与设置菜单同一入口）。 -->
+            <Button Margin="6,0,0,0"
+                    Command="{Binding OpenMesCommand}"
+                    ToolTip="{Binding MesStateToolTip}"
+                    Cursor="Hand"
+                    AutomationProperties.Name="{Binding MesStateText}"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <ContentPresenter x:Name="Host" />
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Host" Property="Opacity" Value="0.86" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+              <ctrl:ChipPresenter Text="{Binding MesStateText}"
+                                  Tone="{Binding MesStateTone}"
+                                  ChipHeight="30"
+                                  ChipPadding="12,0"
+                                  ChipFontSize="13"
+                                  DotSize="7" />
+            </Button>
           </StackPanel>
 
           <StackPanel x:Name="AccountArea" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">

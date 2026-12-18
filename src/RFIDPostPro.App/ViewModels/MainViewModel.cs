@@ -50,12 +50,15 @@ namespace RFIDPostPro.App.ViewModels
         private string _collectingToolTip = "采集已停止";
         private int _abnormalDeviceCount;
         private string _abnormalDeviceText;
+        private string _mesStateText = "MES 未连接";
+        private string _mesStateTone = "Ng";
+        private string _mesStateToolTip = "";
         private UserAccount _currentUser;
 
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.45";
+        private string _footVersionText = "v0.0.46";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -446,7 +449,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.45";
+                    return "v0.0.46";
                 }
             }
         }
@@ -523,6 +526,27 @@ namespace RFIDPostPro.App.ViewModels
         {
             get { return _abnormalDeviceText; }
             private set { Set(ref _abnormalDeviceText, value); }
+        }
+
+        /// <summary>顶栏 MES 状态胶囊文字：MES 已连接 / MES 未连接 / MES 不上报。</summary>
+        public string MesStateText
+        {
+            get { return _mesStateText; }
+            private set { Set(ref _mesStateText, value); }
+        }
+
+        /// <summary>顶栏 MES 胶囊语义色（ChipPresenter.Tone）：已连接=Ok（绿）、未连接=Ng（红）、不上报=Plain（灰）。</summary>
+        public string MesStateTone
+        {
+            get { return _mesStateTone; }
+            private set { Set(ref _mesStateTone, value); }
+        }
+
+        /// <summary>顶栏 MES 胶囊悬停提示（地址 + 当前状态）。</summary>
+        public string MesStateToolTip
+        {
+            get { return _mesStateToolTip; }
+            private set { Set(ref _mesStateToolTip, value); }
         }
 
         /// <summary>
@@ -622,6 +646,71 @@ namespace RFIDPostPro.App.ViewModels
                 : (abnormal > 1 ? abnormal + " 台设备断线" : "");
 
             RaiseAll(nameof(HasAbnormalDevice), nameof(AbnormalDeviceText));
+
+            RefreshMesState();
+        }
+
+        /// <summary>
+        /// 刷新顶栏 MES 状态胶囊（MesStateChanged / 配置热更 / 启动时调用）。
+        /// <para>
+        /// 判定顺序：传输方式=不上报 → 闸门关闭 → 已连接（绿）→ 未连接（红）。
+        /// 闸门关闭时即使 TCP 连着也只显示"不上报"，避免现场误以为数据正在发往 MES。
+        /// </para>
+        /// <para>
+        /// 配置热更（设置弹窗保存、通用配置保存、项目档案导入）会重建 MesClient，
+        /// 这些路径由调用方主动调本方法，不等下一次 MesStateChanged。
+        /// </para>
+        /// </summary>
+        public void RefreshMesState()
+        {
+            MesSettings mes = _host.Settings == null ? null : _host.Settings.Mes;
+
+            string text;
+            string tone;
+            string tip;
+
+            if (mes == null || mes.TransportValue == MesTransport.None)
+            {
+                text = "MES 不上报";
+                tone = "Plain";
+                tip = "MES 传输方式为「不上报」";
+            }
+            else if (!_host.ReportingEnabled)
+            {
+                text = "MES 不上报";
+                tone = "Plain";
+                tip = "MES 上报闸门已关闭（只采集不上报），到「通用配置 → MES 对接」打开";
+            }
+            else if (_host.MesClient != null && _host.MesClient.IsConnected)
+            {
+                text = "MES 已连接";
+                tone = "Ok";
+                tip = "MES " + DescribeMesTarget(mes) + " · 已连接（点击查看 MES 设置）";
+            }
+            else
+            {
+                text = "MES 未连接";
+                tone = "Ng";
+                tip = "MES " + DescribeMesTarget(mes) + " · 未连接，后台自动重连中（点击查看 MES 设置）";
+            }
+
+            MesStateText = text;
+            MesStateTone = tone;
+            MesStateToolTip = tip;
+        }
+
+        /// <summary>MES 目标地址一句话描述（悬停提示用）。</summary>
+        private static string DescribeMesTarget(MesSettings mes)
+        {
+            if (mes == null) return "";
+            switch (mes.TransportValue)
+            {
+                case MesTransport.TcpClient: return mes.Ip + " : " + mes.Port;
+                case MesTransport.TcpServer: return "监听端口 " + mes.Port;
+                case MesTransport.Serial: return mes.SerialPort + " @ " + mes.BaudRate;
+                case MesTransport.Http: return mes.Url;
+                default: return mes.TransportValue.ToString();
+            }
         }
 
         private void RefreshFoot()
@@ -641,7 +730,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.45";
+                FootVersionText = "v0.0.46";
             }
         }
 
@@ -700,6 +789,9 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(CompanyName), nameof(LineNameText),
                      nameof(DeviceSummaryText), nameof(StationSummaryText));
+
+            // 品牌刷新与设置保存同一条路径：顺手把顶栏 MES 状态按热更后的配置重算
+            RefreshMesState();
         }
 
         /// <summary>

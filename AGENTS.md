@@ -297,6 +297,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | MES 自测弹窗在 1366×768 / 1024×768 工控机上顶出屏幕、底部「开始自测」点不到 | 弹窗 `MaxHeight="780"` 写死：1920×1080 上没事，768 高工控机工作区只有约 728，窗口居中后上下被任务栏/屏幕边缘裁掉 | 内容高度会变的弹窗用 `Width` 固定 + `SizeToContent="Height"` + `ScrollViewer`，构造里再把 `MaxHeight` 夹到 `SystemParameters.WorkArea.Height - 24`；不要写死 `Height` 或只靠滚动条（`MesSelfTestDialog.xaml.cs`，v0.0.45） |
 | MES 自测跑完后某一步偶尔又变回「自测中」/被旧进度覆盖 | `UiInvoke` 是 `DispatcherPriority.Background`，后台步进回调可能晚于 `await` 续体（Normal 优先级）到达，`Finish` 写完最终态后迟到的 `Running` 又盖回去 | 进度回调闭包带运行序号 + 校验 `IsRunning`，`Finish` 放在 `finally` 置 `IsRunning = false` 之前（同一 UI 线程同步连续，迟到回调必被拦）；`OnStep` 不碰结论条（`MesSelfTestViewModel`，v0.0.45） |
 | MES 自测连的是生产连接、跑一次把采集应答抢走 / 写脏队列 | 若图省事复用 `MesClient`：自测帧混进生产事务，还会进待上报队列 | 自测走独立 TCP 连接（`MesSelfTest.Run`），不经过 `MesClient`、不写队列、不改 `appsettings`；但组帧/编码/行结束符全部复用 `MesMessageCodec` 生产口径，结论分支只看固定 Tag（`closed-no-reply` / `timeout-no-reply` / `reply-err` …），不判中文文案（v0.0.45） |
+| 顶栏看不出 MES 上报通不通，只有采集状态与设备断线 | 顶栏状态区没放 MES 状态，MES 断开 / 闸门关闭要进设置或翻日志才知道 | 顶栏状态区新增 MES 胶囊：已连接=Ok（绿）/ 未连接=Ng（红）/ 不上报（`Transport=None` 或上报闸门关闭）=Plain（灰）；悬停带目标地址，点击打开「MES 服务器」弹窗；由 `MainViewModel.RefreshMesState` 刷新（`MesStateChanged` 已订阅），颜色走 `ChipPresenter.Tone` 主题键，不取画刷快照（v0.0.46） |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -370,7 +371,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.45**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.46**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

@@ -705,6 +705,9 @@ namespace RFIDPostPro.App.ViewModels
             HasUnsavedChanges = false;
             SetStatus("已保存并生效。设备与 MES 已按新配置重连。", "Ok");
 
+            // 通用配置页管 MES 传输方式 / 目标 / 上报闸门：热更后顶栏 MES 胶囊立刻按新配置重算
+            _main.RefreshMesState();
+
             // 设备页底部"通讯参数"卡是只读回显，值变了要跟着换；不要调 Reload；
             // 设备列表与工位映射本页没动，热更也没有换掉配置对象，它们手里的引用仍然有效
             try { _main.Devices.RefreshCommParams(); } catch { }

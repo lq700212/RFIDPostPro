@@ -6,6 +6,32 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.46] — 2026-12-18 顶栏 MES 状态胶囊（已连接 / 未连接 / 不上报）
+
+> 现场要一眼看出 MES 上报通不通：之前顶栏只有「采集中」和「N 台设备断线」，
+> MES 断开 / 闸门关闭要进设置或翻日志才能发现（现场正遇 MES 连接被对端 RST 断开）。
+
+### 新增
+
+- `MainViewModel`：`MesStateText` / `MesStateTone` / `MesStateToolTip` + `RefreshMesState()`；
+  判定顺序：传输方式=不上报 → 上报闸门关闭 → 已连接=Ok（绿）→ 未连接=Ng（红）→ 不上报=Plain（灰）。
+  悬停提示带 MES 目标地址；点击胶囊打开「MES 服务器」弹窗（复用 `OpenMesCommand`）。
+- `MainWindow.xaml` 顶栏状态区（采集状态、异常设备之后）加 MES 胶囊，复用 `ChipPresenter`
+  与同一套可点按钮模板；刷新沿已订阅的 `MesStateChanged` → `RefreshTopBar`，
+  配置热更（设置弹窗保存 / 通用配置保存 / 项目档案导入）后由调用方主动调 `RefreshMesState`
+  立刻同步，不等下一次连接事件（`MainViewModel.RefreshBranding` / `ProtocolViewModel.OnSaved`）。
+
+### 验证
+
+- 真机三态目检：绿「MES 已连接」（本地假 MES 连接成功）、红「MES 未连接」（无 MES）、
+  灰「MES 不上报」（上报闸门关闭）；1180 最小宽度下三颗胶囊不重叠。
+- README 截图由 UiShot 重拍（01~07 均带新胶囊）。
+
+### 文档
+
+- `AGENTS.md` 已知 UI 坑位补记 MES 胶囊口径、版本号 `v0.0.46`；
+  `Docs/00_项目总纲.md` 版本基线 `v0.0.46` 并补说明；README 徽章同步 `0.0.46`。
+
 ## [0.0.45] — 2026-12-18 MES 自测弹窗（发一帧 · 看回包）
 
 > 背景：现场「MES 上报失败」只凭日志分不清是本机没带换行符、连接被对端断开 0 回包、
