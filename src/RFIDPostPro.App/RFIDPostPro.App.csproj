@@ -32,7 +32,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
     <Product>RFIDPostPro</Product>
-    <Version>0.0.46</Version>
+    <Version>0.0.47</Version>
     <Company>华际光电</Company>
     <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
     <OutputPath>..\..\00_ExeBuild\</OutputPath>
@@ -61,6 +61,13 @@
     <!-- 界面里的品牌徽标（顶栏 26px）用同源 64px PNG：比直接显示 .ico 清晰 -->
     <None Remove="Assets\app-64.png" />
     <Resource Include="Assets\app-64.png" />
+    <!--
+      多语言语言包（8 种语言）：嵌入程序集，随 exe 走。
+      现场绿色部署是整目录拷走，语言包放在 exe 里不会漏；同时 Loc 也支持
+      运行目录 i18n/*.json 覆盖（现场临时改词用），见 Services/Localization/Loc.cs。
+    -->
+    <None Remove="Assets\i18n\*.json" />
+    <Resource Include="Assets\i18n\*.json" />
   </ItemGroup>
 
   <ItemGroup>

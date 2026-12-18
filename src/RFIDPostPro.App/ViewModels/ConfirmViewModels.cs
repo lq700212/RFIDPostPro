@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.App.Services;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -114,7 +115,7 @@ namespace RFIDPostPro.App.ViewModels
         public ExportDialogViewModel(int recordCount)
         {
             _rangeText = "当前查询结果（" + recordCount.ToString("N0") + " 条）";
-            _formatText = "CSV (.csv，Excel 可直接打开)";
+            _formatText = Loc.T("CSV (.csv，Excel 可直接打开)");
             _targetPath = "data/exports/读取记录_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
 
             ConfirmCommand = new RelayCommand(() => { DialogResult = true; RaiseClose(); });

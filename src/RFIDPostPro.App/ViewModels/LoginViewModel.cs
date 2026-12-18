@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Security;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -101,19 +102,19 @@ namespace RFIDPostPro.App.ViewModels
             string name = (_userName ?? "").Trim();
             if (name.Length == 0)
             {
-                ErrorText = "请输入账号。";
+                ErrorText = Loc.T("请输入账号。");
                 return false;
             }
             if (string.IsNullOrEmpty(password))
             {
-                ErrorText = "请输入密码。";
+                ErrorText = Loc.T("请输入密码。");
                 return false;
             }
 
             UserAccount user = _store.Verify(name, password);
             if (user == null)
             {
-                ErrorText = "账号或密码不正确。";
+                ErrorText = Loc.T("账号或密码不正确。");
                 return false;
             }
 

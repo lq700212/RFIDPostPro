@@ -10,6 +10,7 @@ using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Tcp;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -59,10 +60,10 @@ namespace RFIDPostPro.App.ViewModels
         private string _failureKeywords = "";
 
         // ---------- 结论区 ----------
-        private string _summaryText = "还没开始：点「开始自测」向 MES 发一帧真实报文，或先点「本地回环自测」只验证本机发送字节。";
+        private string _summaryText = Loc.T("还没开始：点「开始自测」向 MES 发一帧真实报文，或先点「本地回环自测」只验证本机发送字节。");
         private string _summaryTone = "Plain";
         private string _nextActionText = "";
-        private string _statusNote = "「开始自测」会向 MES 真实发送一帧，不写待上报队列、不改配置";
+        private string _statusNote = Loc.T("「开始自测」会向 MES 真实发送一帧，不写待上报队列、不改配置");
 
         /// <summary>五步结果行（组装 → 连接 → 发送 → 等回包 → 判定）。</summary>
         public ObservableCollection<SelfTestStepRowViewModel> Rows { get; private set; }
@@ -183,7 +184,7 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 byte[] bytes = MesSelfTest.BuildPayloadBytes(BuildOptions());
-                return bytes.Length + " 字节 · 编码 " + CurrentEncodingDisplay();
+                return Loc.F("{0} 字节 · 编码 {1}", bytes.Length, CurrentEncodingDisplay());
             }
         }
 
@@ -279,7 +280,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
 
                 // Finish 必须在 IsRunning 仍为 true 时执行，随后 finally 置 false 拦截迟到回调
-                if (result != null) Finish(result, "真 MES");
+                if (result != null) Finish(result, Loc.T("真 MES"));
             }
             finally
             {
@@ -313,7 +314,7 @@ namespace RFIDPostPro.App.ViewModels
                     ShowUnexpectedError(ex);
                 }
 
-                if (result != null) Finish(result, "本地回环");
+                if (result != null) Finish(result, Loc.T("本地回环"));
             }
             finally
             {
@@ -338,10 +339,10 @@ namespace RFIDPostPro.App.ViewModels
 
             _lastMode = null;
             ResetRows();
-            SummaryText = "还没开始：点「开始自测」向 MES 发一帧真实报文，或先点「本地回环自测」只验证本机发送字节。";
+            SummaryText = Loc.T("还没开始：点「开始自测」向 MES 发一帧真实报文，或先点「本地回环自测」只验证本机发送字节。");
             SummaryTone = "Plain";
             NextActionText = "";
-            StatusNote = "「开始自测」会向 MES 真实发送一帧，不写待上报队列、不改配置";
+            StatusNote = Loc.T("「开始自测」会向 MES 真实发送一帧，不写待上报队列、不改配置");
 
             RaiseAll(
                 nameof(MesHostText), nameof(MesPortText), nameof(MessageText),
@@ -357,17 +358,17 @@ namespace RFIDPostPro.App.ViewModels
             string error;
             if (ClipboardService.TrySetText(BuildReportText(), out error))
             {
-                StatusNote = "报告已复制到剪贴板";
+                StatusNote = Loc.T("报告已复制到剪贴板");
                 try
                 {
                     if (_host != null && _host.Logger != null)
-                        _host.Logger.Info("MES 自测报告已复制到剪贴板");
+                        _host.Logger.Info(Loc.T("MES 自测报告已复制到剪贴板"));
                 }
                 catch { }
             }
             else
             {
-                StatusNote = "复制报告失败（剪贴板被占用）：" + error;
+                StatusNote = Loc.F("复制报告失败（剪贴板被占用）：{0}", error);
             }
         }
 
@@ -381,10 +382,10 @@ namespace RFIDPostPro.App.ViewModels
             IsRunning = true;
             ResetRows();
 
-            SummaryText = "正在自测，请稍候…";
+            SummaryText = Loc.T("正在自测，请稍候…");
             SummaryTone = "Info";
             NextActionText = "";
-            StatusNote = "正在自测，请稍候…";
+            StatusNote = Loc.T("正在自测，请稍候…");
         }
 
         /// <summary>
@@ -417,7 +418,7 @@ namespace RFIDPostPro.App.ViewModels
             SummaryText = result.Summary ?? "";
             SummaryTone = SelfTestStepRowViewModel.ToneOf(result.Level);
             NextActionText = result.NextAction ?? "";
-            StatusNote = result.Success ? "自测完成：通过" : "自测完成，请按结论条处理";
+            StatusNote = result.Success ? Loc.T("自测完成：通过") : Loc.T("自测完成，请按结论条处理");
 
             try
             {
@@ -432,10 +433,10 @@ namespace RFIDPostPro.App.ViewModels
 
         private void ShowUnexpectedError(Exception ex)
         {
-            SummaryText = "自测过程出错：" + (ex == null ? "未知错误" : ex.Message);
+            SummaryText = Loc.F("自测过程出错：{0}", ex == null ? Loc.T("未知错误") : ex.Message);
             SummaryTone = "Ng";
-            NextActionText = "重试一次；仍失败则点「复制报告」发给开发者。";
-            StatusNote = "自测出错";
+            NextActionText = Loc.T("重试一次；仍失败则点「复制报告」发给开发者。");
+            StatusNote = Loc.T("自测出错");
         }
 
         // =====================================================================
@@ -493,16 +494,16 @@ namespace RFIDPostPro.App.ViewModels
         private void ResetRows()
         {
             Rows.Clear();
-            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyPayload, "1", "组装发送字节",
-                "按当前配置拼出发送字节（含行结束符与编码）"));
-            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyConnect, "2", "连接 MES",
-                "用独立连接连到上面的 IP : 端口，不碰生产连接"));
-            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeySend, "3", "发送测试报文",
-                "发出一帧，确认字节真的写入连接"));
-            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyReply, "4", "等待服务器回包",
-                "等服务器回复；对端断开或超时都会说明"));
-            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyVerdict, "5", "应答判定",
-                "按成功 / 失败关键字判定结果"));
+            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyPayload, "1", Loc.T("组装发送字节"),
+                Loc.T("按当前配置拼出发送字节（含行结束符与编码）")));
+            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyConnect, "2", Loc.T("连接 MES"),
+                Loc.T("用独立连接连到上面的 IP : 端口，不碰生产连接")));
+            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeySend, "3", Loc.T("发送测试报文"),
+                Loc.T("发出一帧，确认字节真的写入连接")));
+            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyReply, "4", Loc.T("等待服务器回包"),
+                Loc.T("等服务器回复；对端断开或超时都会说明")));
+            Rows.Add(new SelfTestStepRowViewModel(MesSelfTest.KeyVerdict, "5", Loc.T("应答判定"),
+                Loc.T("按成功 / 失败关键字判定结果")));
         }
 
         private SelfTestStepRowViewModel FindRow(string key)
@@ -563,14 +564,14 @@ namespace RFIDPostPro.App.ViewModels
             byte[] payload = MesSelfTest.BuildPayloadBytes(options);
 
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("MES 自测报告");
-            sb.AppendLine("时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            sb.AppendLine("运行模式：" + (_lastMode ?? "尚未运行（以下为当前参数与步骤）"));
-            sb.AppendLine("目标：" + (MesHostText ?? "") + " : " + (MesPortText ?? ""));
-            sb.AppendLine("测试报文：" + TextTemplate.LineEndingToDisplay(MesSelfTest.BuildPayloadText(options)));
-            sb.AppendLine("发送 HEX：" + MesSelfTest.FormatHex(payload));
-            sb.AppendLine("行结束符：" + EndingPreview);
-            sb.AppendLine("编码：" + CurrentEncodingDisplay());
+            sb.AppendLine(Loc.T("MES 自测报告"));
+            sb.AppendLine(Loc.F("时间：{0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            sb.AppendLine(Loc.F("运行模式：{0}", _lastMode ?? Loc.T("尚未运行（以下为当前参数与步骤）")));
+            sb.AppendLine(Loc.F("目标：{0} : {1}", MesHostText ?? "", MesPortText ?? ""));
+            sb.AppendLine(Loc.F("测试报文：{0}", TextTemplate.LineEndingToDisplay(MesSelfTest.BuildPayloadText(options))));
+            sb.AppendLine(Loc.F("发送 HEX：{0}", MesSelfTest.FormatHex(payload)));
+            sb.AppendLine(Loc.F("行结束符：{0}", EndingPreview));
+            sb.AppendLine(Loc.F("编码：{0}", CurrentEncodingDisplay()));
             sb.AppendLine("超时：连接 " + (ConnectTimeoutText ?? "") + " ms / 等待回包 "
                           + (ReplyTimeoutText ?? "") + " ms");
             sb.AppendLine("成功关键字：" + (string.IsNullOrWhiteSpace(SuccessKeywords)
@@ -588,11 +589,11 @@ namespace RFIDPostPro.App.ViewModels
                     sb.AppendLine("   " + r.Detail);
 
                 if (!string.IsNullOrWhiteSpace(r.Advice))
-                    sb.AppendLine("   建议：" + r.Advice);
+                    sb.AppendLine(Loc.F("   建议：{0}", r.Advice));
 
                 if (!string.IsNullOrWhiteSpace(r.Evidence))
                 {
-                    sb.AppendLine("   报文：");
+                    sb.AppendLine(Loc.T("   报文："));
                     string[] lines = r.Evidence.Replace("\r\n", "\n").Split('\n');
                     for (int k = 0; k < lines.Length; k++)
                         sb.AppendLine("     " + lines[k]);
@@ -601,9 +602,9 @@ namespace RFIDPostPro.App.ViewModels
                 sb.AppendLine();
             }
 
-            sb.AppendLine("结论：" + (SummaryText ?? ""));
+            sb.AppendLine(Loc.F("结论：{0}", SummaryText ?? ""));
             if (HasNextAction)
-                sb.AppendLine("下一步：" + NextActionText);
+                sb.AppendLine(Loc.F("下一步：{0}", NextActionText));
 
             return sb.ToString();
         }
@@ -637,7 +638,7 @@ namespace RFIDPostPro.App.ViewModels
             IndexText = indexText;
             _stepTitle = title;
             _level = MesSelfTestLevel.Pending;
-            _statusText = "待自测";
+            _statusText = Loc.T("待自测");
             _tone = "Plain";
             _iconText = "○";
             _detail = hint ?? "";
@@ -759,12 +760,12 @@ namespace RFIDPostPro.App.ViewModels
         {
             switch (level)
             {
-                case MesSelfTestLevel.Pass: return "通过";
-                case MesSelfTestLevel.Warn: return "注意";
-                case MesSelfTestLevel.Fail: return "失败";
-                case MesSelfTestLevel.Running: return "自测中";
-                case MesSelfTestLevel.Skip: return "跳过";
-                default: return "待自测";
+                case MesSelfTestLevel.Pass: return Loc.T("通过");
+                case MesSelfTestLevel.Warn: return Loc.T("注意");
+                case MesSelfTestLevel.Fail: return Loc.T("失败");
+                case MesSelfTestLevel.Running: return Loc.T("自测中");
+                case MesSelfTestLevel.Skip: return Loc.T("跳过");
+                default: return Loc.T("待自测");
             }
         }
 

@@ -4,8 +4,10 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows.Input;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Business;
 using RFIDPostPro.Infrastructure.Storage;
 
@@ -42,23 +44,23 @@ namespace RFIDPostPro.App.ViewModels
         private readonly DateTime _startedAt = DateTime.Now;
 
         // ---------- 顶栏状态 ----------
-        private string _appTitle = "RFID 数据采集";
+        private string _appTitle = Loc.T("RFID 数据采集");
         private string _lineNameText = "";
-        private string _companyName = "华际光电";
-        private string _collectingText = "已停止";
+        private string _companyName = Loc.T("华际光电");
+        private string _collectingText = Loc.T("已停止");
         private string _collectingTone = "Plain";
-        private string _collectingToolTip = "采集已停止";
+        private string _collectingToolTip = Loc.T("采集已停止");
         private int _abnormalDeviceCount;
         private string _abnormalDeviceText;
-        private string _mesStateText = "MES 未连接";
+        private string _mesStateText = Loc.T("MES 未连接");
         private string _mesStateTone = "Ng";
         private string _mesStateToolTip = "";
         private UserAccount _currentUser;
 
         // ---------- 页脚 ----------
         private string _footRunText = "";
-        private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.46";
+        private string _footQueueText = Loc.T("队列 0");
+        private string _footVersionText = "v0.0.47";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -83,6 +85,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand OpenMesCommand { get; private set; }
         public ICommand OpenMesSelfTestCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
+        public ICommand OpenAppearanceCommand { get; private set; }
         public ICommand OpenAboutCommand { get; private set; }
         public ICommand ExportProjectCommand { get; private set; }
         public ICommand ImportProjectCommand { get; private set; }
@@ -133,6 +136,10 @@ namespace RFIDPostPro.App.ViewModels
             {
                 Settings.RefreshFromHost();
                 DialogService.ShowLogsData(Settings);
+            });
+            OpenAppearanceCommand = new RelayCommand(() =>
+            {
+                DialogService.ShowAppearance(Settings);
             });
             OpenAboutCommand = new RelayCommand(() => DialogService.ShowAbout(this));
             ExportProjectCommand = new RelayCommand(ExportProject);
@@ -342,8 +349,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_currentUser == null) return "登录（账号管理）";
-                return "账号：" + AccountNameText + "（" + AccountRoleText + "）";
+                if (_currentUser == null) return Loc.T("登录（账号管理）");
+                return Loc.F("账号：{0}（{1}）", AccountNameText, AccountRoleText);
             }
         }
 
@@ -358,7 +365,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_host.Accounts == null)
             {
-                DialogService.ShowMessage("账号", "账号仓储未初始化，请重启程序。");
+                DialogService.ShowMessage(Loc.T("账号"), Loc.T("账号仓储未初始化，请重启程序。"));
                 return;
             }
 
@@ -371,9 +378,9 @@ namespace RFIDPostPro.App.ViewModels
             SetCurrentUser(user);
 
             if (string.IsNullOrEmpty(previous))
-                Logs?.AppendNotice("已登录：" + AccountNameText + "（" + AccountRoleText + "）");
+                Logs?.AppendNotice(Loc.F("已登录：{0}（{1}）", AccountNameText, AccountRoleText));
             else
-                Logs?.AppendNotice("已切换账号：" + previous + " → " + AccountNameText + "（" + AccountRoleText + "）");
+                Logs?.AppendNotice(Loc.F("已切换账号：{0} → {1}（{2}）", previous, AccountNameText, AccountRoleText));
         }
 
         /// <summary>修改当前账号密码（顶栏账号菜单 → 修改密码）。</summary>
@@ -397,7 +404,7 @@ namespace RFIDPostPro.App.ViewModels
 
             string name = AccountNameText;
             SetCurrentUser(null);
-            Logs?.AppendNotice("已退出登录：" + name);
+            Logs?.AppendNotice(Loc.F("已退出登录：{0}", name));
         }
 
         /// <summary>更新当前登录账号并通知所有相关属性。</summary>
@@ -449,7 +456,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.46";
+                    return "v0.0.47";
                 }
             }
         }
@@ -470,7 +477,7 @@ namespace RFIDPostPro.App.ViewModels
                         antennas += cfg.Antennas == null ? 0 : cfg.Antennas.Count;
                     }
                 }
-                return devices + " 台读写器 · " + antennas + " 个天线口";
+                return Loc.F("{0} 台读写器 · {1} 个天线口", devices, antennas);
             }
         }
 
@@ -492,8 +499,8 @@ namespace RFIDPostPro.App.ViewModels
                         count++;
                     }
                 }
-                if (count == 0) return "未配置";
-                return count + " 个（" + first + "~" + last + "）";
+                if (count == 0) return Loc.T("未配置");
+                return Loc.F("{0} 个（{1}~{2}）", count, first, last);
             }
         }
 
@@ -615,8 +622,8 @@ namespace RFIDPostPro.App.ViewModels
         private void RefreshTopBar()
         {
             bool running = _host.IsRunning;
-            CollectingText = running ? "采集中" : "已停止";
-            CollectingToolTip = running ? "点击暂停采集" : "点击开始采集";
+            CollectingText = running ? Loc.T("采集中") : Loc.T("已停止");
+            CollectingToolTip = running ? Loc.T("点击暂停采集") : Loc.T("点击开始采集");
 
             CollectingTone = running ? "Ok" : "Plain";
 
@@ -642,8 +649,8 @@ namespace RFIDPostPro.App.ViewModels
 
             _abnormalDeviceCount = abnormal;
             AbnormalDeviceText = abnormal == 1
-                ? firstName + " 断线"
-                : (abnormal > 1 ? abnormal + " 台设备断线" : "");
+                ? Loc.F("{0} 断线", firstName)
+                : (abnormal > 1 ? Loc.F("{0} 台设备断线", abnormal) : "");
 
             RaiseAll(nameof(HasAbnormalDevice), nameof(AbnormalDeviceText));
 
@@ -671,27 +678,27 @@ namespace RFIDPostPro.App.ViewModels
 
             if (mes == null || mes.TransportValue == MesTransport.None)
             {
-                text = "MES 不上报";
+                text = Loc.T("MES 不上报");
                 tone = "Plain";
-                tip = "MES 传输方式为「不上报」";
+                tip = Loc.T("MES 传输方式为「不上报」");
             }
             else if (!_host.ReportingEnabled)
             {
-                text = "MES 不上报";
+                text = Loc.T("MES 不上报");
                 tone = "Plain";
-                tip = "MES 上报闸门已关闭（只采集不上报），到「通用配置 → MES 对接」打开";
+                tip = Loc.T("MES 上报闸门已关闭（只采集不上报），到「通用配置 → MES 对接」打开");
             }
             else if (_host.MesClient != null && _host.MesClient.IsConnected)
             {
-                text = "MES 已连接";
+                text = Loc.T("MES 已连接");
                 tone = "Ok";
-                tip = "MES " + DescribeMesTarget(mes) + " · 已连接（点击查看 MES 设置）";
+                tip = Loc.F("MES {0} · 已连接（点击查看 MES 设置）", DescribeMesTarget(mes));
             }
             else
             {
-                text = "MES 未连接";
+                text = Loc.T("MES 未连接");
                 tone = "Ng";
-                tip = "MES " + DescribeMesTarget(mes) + " · 未连接，后台自动重连中（点击查看 MES 设置）";
+                tip = Loc.F("MES {0} · 未连接，后台自动重连中（点击查看 MES 设置）", DescribeMesTarget(mes));
             }
 
             MesStateText = text;
@@ -706,7 +713,7 @@ namespace RFIDPostPro.App.ViewModels
             switch (mes.TransportValue)
             {
                 case MesTransport.TcpClient: return mes.Ip + " : " + mes.Port;
-                case MesTransport.TcpServer: return "监听端口 " + mes.Port;
+                case MesTransport.TcpServer: return Loc.F("监听端口 {0}", mes.Port);
                 case MesTransport.Serial: return mes.SerialPort + " @ " + mes.BaudRate;
                 case MesTransport.Http: return mes.Url;
                 default: return mes.TransportValue.ToString();
@@ -716,13 +723,13 @@ namespace RFIDPostPro.App.ViewModels
         private void RefreshFoot()
         {
             TimeSpan span = DateTime.Now - _startedAt;
-            FootRunText = string.Format("运行中 · {0}h {1:D2}m", (int)span.TotalHours, span.Minutes);
+            FootRunText = Loc.F("运行中 · {0}h {1:D2}m", (int)span.TotalHours, span.Minutes);
 
             int queue = _host.Pending == null ? 0 : _host.Pending.Count;
             long dropped = _host.Pending == null ? 0 : _host.Pending.DroppedCount;
             FootQueueText = dropped > 0
-                ? string.Format("队列 {0}（丢 {1}）", queue, dropped)
-                : "队列 " + queue;
+                ? Loc.F("队列 {0}（丢 {1}）", queue, dropped)
+                : Loc.F("队列 {0}", queue);
 
             try
             {
@@ -730,7 +737,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.46";
+                FootVersionText = "v0.0.47";
             }
         }
 
@@ -745,17 +752,17 @@ namespace RFIDPostPro.App.ViewModels
                 if (_host.IsRunning)
                 {
                     _host.Stop();
-                    Logs?.AppendNotice("已暂停采集");
+                    Logs?.AppendNotice(Loc.T("已暂停采集"));
                 }
                 else
                 {
                     _host.Start();
-                    Logs?.AppendNotice("已恢复采集");
+                    Logs?.AppendNotice(Loc.T("已恢复采集"));
                 }
             }
             catch (Exception ex)
             {
-                DialogService.ShowMessage("采集开关", "切换采集状态失败：" + ex.Message);
+                DialogService.ShowMessage(Loc.T("采集开关"), Loc.F("切换采集状态失败：{0}", ex.Message));
             }
 
             RefreshTopBar();
@@ -764,7 +771,7 @@ namespace RFIDPostPro.App.ViewModels
 
         private void RefreshThemeText()
         {
-            ThemeToolTip = ThemeService.IsDark ? "切换到浅色主题 (Ctrl+D)" : "切换到深色主题 (Ctrl+D)";
+            ThemeToolTip = ThemeService.IsDark ? Loc.T("切换到浅色主题 (Ctrl+D)") : Loc.T("切换到深色主题 (Ctrl+D)");
             RaiseAll(nameof(IsDarkTheme), nameof(ThemeToolTip));
             RefreshTopBar();     // 主题变了，语义色画刷要重取
         }
@@ -782,7 +789,7 @@ namespace RFIDPostPro.App.ViewModels
             if (_host.Settings != null && _host.Settings.Ui != null)
             {
                 CompanyName = string.IsNullOrWhiteSpace(_host.Settings.Ui.CompanyName)
-                    ? "华际光电"
+                    ? Loc.T("华际光电")
                     : _host.Settings.Ui.CompanyName;
                 LineNameText = _host.Settings.Ui.LineName ?? "";
             }
@@ -802,7 +809,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (!IsDeveloper)
             {
-                DialogService.ShowMessage("需要开发者权限", "导出/导入项目配置属于建线操作，请用开发者账号登录。",
+                DialogService.ShowMessage(Loc.T("需要开发者权限"), Loc.T("导出/导入项目配置属于建线操作，请用开发者账号登录。"),
                     System.Windows.MessageBoxImage.Warning);
                 return;
             }
@@ -810,14 +817,14 @@ namespace RFIDPostPro.App.ViewModels
             string line = _host.Settings != null && _host.Settings.Ui != null
                 ? (_host.Settings.Ui.LineName ?? "").Trim()
                 : "";
-            if (line.Length == 0) line = "项目";
+            if (line.Length == 0) line = Loc.T("项目");
 
-            string defaultName = SanitizeFileName(line) + "-项目配置" + ProjectArchive.FileExtension;
+            string defaultName = SanitizeFileName(line) + "-" + Loc.T("项目配置") + ProjectArchive.FileExtension;
 
             string path = DialogService.ShowSaveFile(
-                "导出项目配置",
-                "RFID 项目档案 (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
-                    + "|JSON 文件 (*.json)|*.json",
+                Loc.T("导出项目配置"),
+                Loc.T("RFID 项目档案") + " (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
+                    + "|" + Loc.T("JSON 文件") + " (*.json)|*.json",
                 defaultName);
             if (string.IsNullOrEmpty(path)) return;
 
@@ -829,14 +836,14 @@ namespace RFIDPostPro.App.ViewModels
 
                 ProjectArchive.Save(_host.Settings, path, version);
 
-                Logs.AppendNotice("项目配置已导出：" + path);
-                DialogService.ShowMessage("导出成功",
-                    "已导出到：\n" + path + "\n\n" + ProjectArchive.Describe(_host.Settings));
+                Logs.AppendNotice(Loc.F("项目配置已导出：{0}", path));
+                DialogService.ShowMessage(Loc.T("导出成功"),
+                    Loc.F("已导出到：{0}", path) + "\n\n" + ProjectArchive.Describe(_host.Settings));
             }
             catch (Exception ex)
             {
-                Logs.AppendNotice("项目配置导出失败：" + ex.Message);
-                DialogService.ShowMessage("导出失败", ex.Message, System.Windows.MessageBoxImage.Error);
+                Logs.AppendNotice(Loc.F("项目配置导出失败：{0}", ex.Message));
+                DialogService.ShowMessage(Loc.T("导出失败"), ex.Message, System.Windows.MessageBoxImage.Error);
             }
         }
 
@@ -851,23 +858,23 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (!IsDeveloper)
             {
-                DialogService.ShowMessage("需要开发者权限", "导出/导入项目配置属于建线操作，请用开发者账号登录。",
+                DialogService.ShowMessage(Loc.T("需要开发者权限"), Loc.T("导出/导入项目配置属于建线操作，请用开发者账号登录。"),
                     System.Windows.MessageBoxImage.Warning);
                 return;
             }
 
             if (Stations != null && Stations.HasUnsavedChanges)
             {
-                DialogService.ShowMessage("请先保存工位映射",
+                DialogService.ShowMessage(Loc.T("请先保存工位映射"),
                     "映射页还有未保存的修改。导入会整份替换配置，先保存或还原后再导入。",
                     System.Windows.MessageBoxImage.Warning);
                 return;
             }
 
             string path = DialogService.ShowOpenFile(
-                "导入项目配置",
-                "RFID 项目档案 (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
-                    + "|所有文件 (*.*)|*.*");
+                Loc.T("导入项目配置"),
+                Loc.T("RFID 项目档案") + " (*" + ProjectArchive.FileExtension + ")|*" + ProjectArchive.FileExtension
+                    + "|" + Loc.T("所有文件") + " (*.*)|*.*");
             if (string.IsNullOrEmpty(path)) return;
 
             AppSettings imported;
@@ -876,7 +883,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (!ProjectArchive.TryLoad(path, out imported, out summary, out error))
             {
-                DialogService.ShowMessage("导入失败", error, System.Windows.MessageBoxImage.Error);
+                DialogService.ShowMessage(Loc.T("导入失败"), error, System.Windows.MessageBoxImage.Error);
                 return;
             }
 
@@ -885,15 +892,15 @@ namespace RFIDPostPro.App.ViewModels
                 + summary
                 + "\n\n导入后设备与 MES 会按新配置重新连接。继续吗？";
 
-            if (DialogService.ShowConfirmClear("导入项目配置", message) != true) return;
+            if (DialogService.ShowConfirmClear(Loc.T("导入项目配置"), message) != true) return;
 
             // 热更：校验 → 停采集 → 重建组件 → 恢复运行状态；失败时旧配置继续跑
             string applyError = _host.TryApplySettings(imported, true);
 
             if (applyError != null)
             {
-                Logs.AppendNotice("项目配置导入未生效：" + applyError);
-                DialogService.ShowMessage("导入未生效", applyError, System.Windows.MessageBoxImage.Error);
+                Logs.AppendNotice(Loc.F("项目配置导入未生效：{0}", applyError));
+                DialogService.ShowMessage(Loc.T("导入未生效"), applyError, System.Windows.MessageBoxImage.Error);
                 return;
             }
 
@@ -911,15 +918,15 @@ namespace RFIDPostPro.App.ViewModels
                 || !string.Equals(_host.Settings.Ui.Theme, "light", StringComparison.OrdinalIgnoreCase);
             if (dark != ThemeService.IsDark) ApplyTheme(dark);
 
-            Logs.AppendNotice("项目配置已导入：" + path);
-            DialogService.ShowMessage("导入成功",
-                "已按档案替换配置并重新连接设备。\n\n" + ProjectArchive.Describe(_host.Settings));
+            Logs.AppendNotice(Loc.F("项目配置已导入：{0}", path));
+            DialogService.ShowMessage(Loc.T("导入成功"),
+                Loc.T("已按档案替换配置并重新连接设备。") + "\n\n" + ProjectArchive.Describe(_host.Settings));
         }
 
         /// <summary>把产线名等用户文本变成合法文件名（去掉 \ / : * ? " &lt; &gt; | 等）。</summary>
         private static string SanitizeFileName(string text)
         {
-            if (string.IsNullOrWhiteSpace(text)) return "项目";
+            if (string.IsNullOrWhiteSpace(text)) return Loc.T("项目");
 
             char[] invalid = Path.GetInvalidFileNameChars();
             System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
@@ -938,7 +945,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             string result = sb.ToString().Trim();
-            return result.Length == 0 ? "项目" : result;
+            return result.Length == 0 ? Loc.T("项目") : result;
         }
 
         /// <summary>
@@ -963,6 +970,42 @@ namespace RFIDPostPro.App.ViewModels
             // 这里不要再调一次 RefreshThemeText()，避免同一拍重复刷新顶栏。
             // 也不要顺手 Settings.RefreshFromHost()——主题不在设置弹窗里编辑，
             // 那个调用会连带刷新 MES/日志/许可证（含读文件/验签），与换肤无关却占换肤帧。
+        }
+
+        /// <summary>
+        /// 语言切换后的界面刷新（设置页切换语言时调）。
+        /// <para>
+        /// 【为什么还要手动调一次】<see cref="ViewModelBase"/> 已经订阅了
+        /// <c>LocCore.LanguageChanged</c> 并会对所有公开属性发变更通知，
+        /// 但顶栏/页脚里有几处文案是<b>方法里现算</b>的（不是属性 getter），
+        /// 以及"异常设备数"这类缓存字段，必须重新走一遍计算流程。
+        /// 这里做的是"重算 + 通知"，不重复翻译（翻译由 Loc 统一负责）。
+        /// </para>
+        /// </summary>
+        public void OnLanguageChanged()
+        {
+            RefreshTopBar();
+            RefreshFoot();
+            RefreshBranding();
+            RefreshThemeText();
+
+            // 工位状态是缓存字段，必须主动重算一次（否则要等下一秒 Tick 才变）
+            try { Overview.RefreshAllStateText(); } catch { }
+
+            // 下拉项（日志级别 / 设备 / 方向 / 工位 / 结果）是 LocalizedOption，
+            // Display 是计算属性，必须逐个发通知才会换语言
+            try { Logs.RefreshLanguage(); } catch { }
+            try { Diagnostics.RefreshLanguage(); } catch { }
+            try { Records.RefreshLanguage(); } catch { }
+        }
+
+        /// <summary>触发属性变更通知。</summary>
+        private void RefreshThemeTextForLanguage()
+        {
+            ThemeToolTip = ThemeService.IsDark
+                ? Loc.T("切换到浅色主题 (Ctrl+D)")
+                : Loc.T("切换到深色主题 (Ctrl+D)");
+            Raise(nameof(ThemeToolTip));
         }
 
         private void OnHostNotice(object sender, string message)

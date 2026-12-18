@@ -1,6 +1,7 @@
 <ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.UserManagerDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
@@ -8,8 +9,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:UserManagerViewModel}"
-        Title="用户管理"
-        Subtitle="账号 · 权限"
+        Title="{loc:Loc '用户管理'}"
+        Subtitle="{loc:Loc '账号 · 权限'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
         Width="860" Height="640"
         WindowStartupLocation="CenterOwner"
@@ -51,9 +52,9 @@
                     BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1"
                     Padding="14,10">
               <Grid>
-                <TextBlock Text="账号列表" FontSize="14" FontWeight="Bold"
+                <TextBlock Text="{loc:Loc '账号列表'}" FontSize="14" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
-                <TextBlock Text="dev 不可删除" FontSize="12"
+                <TextBlock Text="{loc:Loc 'dev 不可删除'}" FontSize="12"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Grid>
@@ -65,7 +66,7 @@
                      Background="Transparent" BorderThickness="0" Padding="0,4"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      Focusable="False"
-                     AutomationProperties.Name="账号列表">
+                     AutomationProperties.Name="{loc:Loc '账号列表'}">
               <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
                   <Setter Property="Focusable" Value="False" />
@@ -112,7 +113,7 @@
                                  FontWeight="SemiBold"
                                  Foreground="{DynamicResource FgBrush}"
                                  VerticalAlignment="Center" />
-                      <TextBlock Text="内置" FontSize="10.5"
+                      <TextBlock Text="{loc:Loc '内置'}" FontSize="10.5"
                                  Foreground="{DynamicResource MutedBrush}"
                                  Margin="8,0,0,0" VerticalAlignment="Center"
                                  Visibility="{Binding BuiltIn, Converter={StaticResource BoolToVis}}" />
@@ -131,7 +132,7 @@
             </ListBox>
 
             <!-- 空态（正常至少有一个 dev，这里只是兜底） -->
-            <TextBlock Grid.Row="1" Text="暂无账号"
+            <TextBlock Grid.Row="1" Text="{loc:Loc '暂无账号'}"
                        FontSize="13" Foreground="{DynamicResource MutedBrush}"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        IsHitTestVisible="False">
@@ -155,7 +156,7 @@
                 CornerRadius="{DynamicResource CardCornerRadius}"
                 Padding="14,12" Margin="0,12,0,0">
           <StackPanel>
-            <TextBlock Text="新增账号" FontSize="12" FontWeight="Bold"
+            <TextBlock Text="{loc:Loc '新增账号'}" FontSize="12" FontWeight="Bold"
                        Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,8" />
 
             <Grid>
@@ -166,21 +167,21 @@
               </Grid.ColumnDefinitions>
 
               <StackPanel Grid.Column="0">
-                <TextBlock Text="账号名" FontSize="12"
+                <TextBlock Text="{loc:Loc '账号名'}" FontSize="12"
                            Foreground="{DynamicResource FgBrush}" Margin="0,0,0,5" />
                 <TextBox Style="{StaticResource AppTextBox}" Height="34"
                          Text="{Binding NewUserName, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="新账号名"
-                         ToolTip="1~32 位，仅限字母、数字、下划线、点、减号" />
+                         AutomationProperties.Name="{loc:Loc '新账号名'}"
+                         ToolTip="{loc:Loc '1~32 位，仅限字母、数字、下划线、点、减号'}" />
               </StackPanel>
 
               <StackPanel Grid.Column="2">
-                <TextBlock Text="角色" FontSize="12"
+                <TextBlock Text="{loc:Loc '角色'}" FontSize="12"
                            Foreground="{DynamicResource FgBrush}" Margin="0,0,0,5" />
                 <ComboBox Style="{StaticResource AppComboBox}" Height="34"
                           ItemsSource="{Binding RoleOptions}"
                           SelectedItem="{Binding SelectedRoleOption, Mode=TwoWay}"
-                          AutomationProperties.Name="新账号角色" />
+                          AutomationProperties.Name="{loc:Loc '新账号角色'}" />
               </StackPanel>
             </Grid>
 
@@ -191,19 +192,19 @@
               </Grid.ColumnDefinitions>
 
               <StackPanel Grid.Column="0">
-                <TextBlock Text="密码（至少 6 位）" FontSize="12"
+                <TextBlock Text="{loc:Loc '密码（至少 6 位）'}" FontSize="12"
                            Foreground="{DynamicResource FgBrush}" Margin="0,0,0,5" />
                 <PasswordBox x:Name="NewPasswordInput" Style="{StaticResource AppPasswordBox}"
                              Height="34"
-                             AutomationProperties.Name="新账号密码" />
+                             AutomationProperties.Name="{loc:Loc '新账号密码'}" />
               </StackPanel>
 
-              <Button Grid.Column="1" Content="创建账号"
+              <Button Grid.Column="1" Content="{loc:Loc '创建账号'}"
                       Style="{StaticResource AppPrimaryButton}"
                       Height="34" Padding="16,0" FontSize="13.5"
                       VerticalAlignment="Bottom" Margin="10,0,0,0"
                       Click="OnAddUserClick"
-                      AutomationProperties.Name="创建账号" />
+                      AutomationProperties.Name="{loc:Loc '创建账号'}" />
             </Grid>
           </StackPanel>
         </Border>
@@ -215,7 +216,7 @@
               CornerRadius="{DynamicResource CardCornerRadius}"
               Padding="16,14" VerticalAlignment="Top">
         <StackPanel>
-          <TextBlock Text="选中账号" FontSize="12" FontWeight="Bold"
+          <TextBlock Text="{loc:Loc '选中账号'}" FontSize="12" FontWeight="Bold"
                      Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,8" />
           <TextBlock FontSize="15" FontWeight="Bold"
                      Foreground="{DynamicResource FgBrush}"
@@ -225,7 +226,7 @@
                 <Setter Property="Text" Value="{Binding SelectedName}" />
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding HasSelection}" Value="False">
-                    <Setter Property="Text" Value="未选择账号" />
+                    <Setter Property="Text" Value="{loc:Loc '未选择账号'}" />
                     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                     <Setter Property="FontWeight" Value="Normal" />
                   </DataTrigger>
@@ -234,28 +235,28 @@
             </TextBlock.Style>
           </TextBlock>
 
-          <TextBlock Text="重置密码（立即生效，不需要重启）" FontSize="12.5"
+          <TextBlock Text="{loc:Loc '重置密码（立即生效，不需要重启）'}" FontSize="12.5"
                      Foreground="{DynamicResource MutedBrush}" Margin="0,14,0,6" />
           <PasswordBox x:Name="ResetPasswordInput" Style="{StaticResource AppPasswordBox}"
                        IsEnabled="{Binding HasSelection}"
-                       AutomationProperties.Name="新密码" />
-          <Button Content="重置选中账号密码" Style="{StaticResource AppSmallButton}"
+                       AutomationProperties.Name="{loc:Loc '新密码'}" />
+          <Button Content="{loc:Loc '重置选中账号密码'}" Style="{StaticResource AppSmallButton}"
                   HorizontalAlignment="Left" Margin="0,9,0,0"
                   IsEnabled="{Binding CanResetPassword}"
                   Click="OnResetPasswordClick"
-                  AutomationProperties.Name="重置选中账号密码" />
+                  AutomationProperties.Name="{loc:Loc '重置选中账号密码'}" />
 
           <Border Style="{StaticResource AppSeparator}" Margin="0,16,0,14" />
 
-          <Button Content="删除选中账号" Style="{StaticResource AppDangerButton}"
+          <Button Content="{loc:Loc '删除选中账号'}" Style="{StaticResource AppDangerButton}"
                   HorizontalAlignment="Left" Height="32" Padding="13,0"
                   FontSize="13.5"
                   IsEnabled="{Binding CanDeleteSelected}"
                   Click="OnDeleteClick"
-                  AutomationProperties.Name="删除选中账号" />
+                  AutomationProperties.Name="{loc:Loc '删除选中账号'}" />
           <TextBlock FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
                      TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="17"
-                     Text="dev 为最高权限内置账号，不能删除；其他账号删除后不可恢复。" />
+                     Text="{loc:Loc 'dev 为最高权限内置账号，不能删除；其他账号删除后不可恢复。'}" />
         </StackPanel>
       </Border>
     </Grid>
@@ -282,9 +283,9 @@
         </TextBlock>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Content="刷新列表" Style="{StaticResource AppSmallButton}"
+          <Button Content="{loc:Loc '刷新列表'}" Style="{StaticResource AppSmallButton}"
                   Margin="0,0,9,0" Command="{Binding RefreshCommand}" />
-          <Button Content="关闭" Style="{StaticResource AppGhostButton}"
+          <Button Content="{loc:Loc '关闭'}" Style="{StaticResource AppGhostButton}"
                   IsCancel="True" Click="OnCloseClick" />
         </StackPanel>
       </Grid>

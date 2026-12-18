@@ -1,6 +1,7 @@
 <ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.MesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
@@ -8,8 +9,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
-        Title="MES 服务器"
-        Subtitle="地址 · 协议"
+        Title="{loc:Loc 'MES 服务器'}"
+        Subtitle="{loc:Loc '地址 · 协议'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
         Width="560" Height="520"
         WindowStartupLocation="CenterOwner"
@@ -48,7 +49,7 @@
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="12,0,0,0" />
 
-          <Button Grid.Column="3" Content="测试连接" Style="{StaticResource AppSmallButton}"
+          <Button Grid.Column="3" Content="{loc:Loc '测试连接'}" Style="{StaticResource AppSmallButton}"
                   Command="{Binding TestMesCommand}" />
         </Grid>
 
@@ -58,19 +59,19 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="100" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="IP : 端口" FontSize="14"
+          <TextBlock Grid.Column="0" Text="{loc:Loc 'IP : 端口'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
                      Margin="0,0,12,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
                    FontFamily="{DynamicResource Fn.MonoFont}"
                    Text="{Binding MesIp, UpdateSourceTrigger=PropertyChanged}"
-                   ToolTip="MES 服务器 IPv4 地址，例如 10.254.0.12" />
+                   ToolTip="{loc:Loc 'MES 服务器 IPv4 地址，例如 10.254.0.12'}" />
           <TextBox Grid.Column="2" Style="{StaticResource AppTextBox}"
                    FontFamily="{DynamicResource Fn.MonoFont}"
                    Margin="10,0,0,0"
                    Text="{Binding MesPortText, UpdateSourceTrigger=PropertyChanged}"
-                   ToolTip="MES 服务器端口，默认 6001" />
+                   ToolTip="{loc:Loc 'MES 服务器端口，默认 6001'}" />
         </Grid>
 
         <Grid Margin="0,0,0,14">
@@ -78,7 +79,7 @@
             <ColumnDefinition Width="104" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="传输方式" FontSize="14"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '传输方式'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
                      Margin="0,0,12,0" />
@@ -98,7 +99,7 @@
             <ColumnDefinition Width="104" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="上报超时" FontSize="14"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '上报超时'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
                      Margin="0,0,12,0" />
@@ -137,7 +138,7 @@
 
         <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" LineHeight="21" Margin="116,0,0,0"
-                   Text="传输方式、报文模板、应答关键字属于工程配置，在「通用配置」页（需最高权限账号）里改；这里只改地址与超时。" />
+                   Text="{loc:Loc '传输方式、报文模板、应答关键字属于工程配置，在「通用配置」页（需最高权限账号）里改；这里只改地址与超时。'}" />
       </StackPanel>
     </ScrollViewer>
 
@@ -145,12 +146,12 @@
             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
             Padding="24,14">
       <Grid>
-        <TextBlock Text="先测试连接，再保存" FontSize="13"
+        <TextBlock Text="{loc:Loc '先测试连接，再保存'}" FontSize="13"
                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Content="取消" Style="{StaticResource AppGhostButton}"
+          <Button Content="{loc:Loc '取消'}" Style="{StaticResource AppGhostButton}"
                   IsCancel="True" Margin="0,0,9,0" Click="OnCancelClick" />
-          <Button Content="保存" Style="{StaticResource AppPrimaryButton}"
+          <Button Content="{loc:Loc '保存'}" Style="{StaticResource AppPrimaryButton}"
                   IsDefault="True" Click="OnSaveClick" />
         </StackPanel>
       </Grid>

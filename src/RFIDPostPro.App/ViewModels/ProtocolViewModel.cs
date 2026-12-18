@@ -10,6 +10,7 @@ using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Storage;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -401,7 +402,7 @@ namespace RFIDPostPro.App.ViewModels
             // 配置自检有问题（命令模板非法、正则无效等）先报出来，别等保存时才发现
             string error = host.Settings.Validate();
             if (error != null) SetStatus("当前配置有一处不合理：" + error, "Warn");
-            else SetStatus("改动先落在草稿上，点「保存并生效」才写入配置并重连设备。右下角「试算工具」可用真实数据验证解析规则。", "Plain");
+            else SetStatus(Loc.T("改动先落在草稿上，点「保存并生效」才写入配置并重连设备。右下角「试算工具」可用真实数据验证解析规则。"), "Plain");
         }
 
         public ObservableCollection<GroupViewModel> Groups { get; private set; }
@@ -651,12 +652,12 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_main.Devices != null && _main.Devices.HasUnsavedChanges)
                 {
-                    SetStatus("还没保存。「设备与通讯」页有未保存的修改，请先在那边点「保存修改」或「还原」。", "Warn");
+                    SetStatus(Loc.T("还没保存。「设备与通讯」页有未保存的修改，请先在那边点「保存修改」或「还原」。"), "Warn");
                     return;
                 }
                 if (_main.Stations != null && _main.Stations.HasUnsavedChanges)
                 {
-                    SetStatus("还没保存。「工位映射」页有未保存的修改，请先在那边点「保存修改」或「还原」。", "Warn");
+                    SetStatus(Loc.T("还没保存。「工位映射」页有未保存的修改，请先在那边点「保存修改」或「还原」。"), "Warn");
                     return;
                 }
             }
@@ -683,7 +684,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             IsSaving = true;
-            SetStatus("正在保存并按新配置重连设备……", "Plain");
+            SetStatus(Loc.T("正在保存并按新配置重连设备……"), "Plain");
 
             System.Threading.Tasks.Task.Run(() =>
             {
@@ -703,7 +704,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             HasUnsavedChanges = false;
-            SetStatus("已保存并生效。设备与 MES 已按新配置重连。", "Ok");
+            SetStatus(Loc.T("已保存并生效。设备与 MES 已按新配置重连。"), "Ok");
 
             // 通用配置页管 MES 传输方式 / 目标 / 上报闸门：热更后顶栏 MES 胶囊立刻按新配置重算
             _main.RefreshMesState();
@@ -711,14 +712,14 @@ namespace RFIDPostPro.App.ViewModels
             // 设备页底部"通讯参数"卡是只读回显，值变了要跟着换；不要调 Reload；
             // 设备列表与工位映射本页没动，热更也没有换掉配置对象，它们手里的引用仍然有效
             try { _main.Devices.RefreshCommParams(); } catch { }
-            _main.Logs.AppendNotice("通用配置已保存并生效");
+            _main.Logs.AppendNotice(Loc.T("通用配置已保存并生效"));
         }
 
         /// <summary>放弃没保存的修改，回到当前生效值。</summary>
         private void Revert()
         {
             LoadAll();
-            SetStatus("已还原为当前生效的配置", "Plain");
+            SetStatus(Loc.T("已还原为当前生效的配置"), "Plain");
         }
 
         /// <summary>把当前组里显示着的项恢复出厂默认（其它组不动）。</summary>
@@ -735,7 +736,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             for (int i = 0; i < _all.Count; i++) _all[i].ResetToDefault();
 
-            SetStatus("全部配置项已恢复出厂默认（还没保存，确认后点「保存并生效」）", "Warn");
+            SetStatus(Loc.T("全部配置项已恢复出厂默认（还没保存，确认后点「保存并生效」）"), "Warn");
         }
 
         /// <summary>从当前生效的配置重新读一遍全部字段。</summary>
@@ -864,7 +865,7 @@ namespace RFIDPostPro.App.ViewModels
             record.StationId = (_msgStation ?? "").Trim();
             record.StationName = FindStationName(record.StationId);
             record.ReaderId = "R1";
-            record.ReaderName = "设备一";
+            record.ReaderName = Loc.T("设备一");
             record.Antenna = 0;
             record.ReadAt = DateTime.Now;
             record.RawEpc = (_epcInput ?? "").Trim();
@@ -880,15 +881,15 @@ namespace RFIDPostPro.App.ViewModels
 
             if (mes.TransportValue == RFIDPostPro.Domain.Configuration.MesTransport.None)
             {
-                sb.AppendLine("当前传输方式是「不上报」，这条报文不会发给任何服务器。");
+                sb.AppendLine(Loc.T("当前传输方式是「不上报」，这条报文不会发给任何服务器。"));
             }
             else if (mes.NoReply)
             {
-                sb.AppendLine("应答方式是「不等应答」：发出去就算成功，不判应答。");
+                sb.AppendLine(Loc.T("应答方式是「不等应答」：发出去就算成功，不判应答。"));
             }
             else if (string.IsNullOrWhiteSpace(_msgReply))
             {
-                sb.AppendLine("在「MES 应答」里贴一行服务器回复，这里会显示判定结果。");
+                sb.AppendLine(Loc.T("在「MES 应答」里贴一行服务器回复，这里会显示判定结果。"));
             }
             else
             {
@@ -917,8 +918,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             switch (mode)
             {
-                case RFIDPostPro.Domain.Configuration.EchoMode.Sequence: return "本条报文的流水号";
-                default: return "本条记录的载体号和工位号";
+                case RFIDPostPro.Domain.Configuration.EchoMode.Sequence: return Loc.T("本条报文的流水号");
+                default: return Loc.T("本条记录的载体号和工位号");
             }
         }
 
@@ -1011,7 +1012,7 @@ namespace RFIDPostPro.App.ViewModels
                 sb.AppendLine("帧头 " + bytes[0].ToString("X2") + " 不在当前帧格式认的帧头里。");
                 sb.AppendLine("认的帧头：" + ReaderFrame.ToHex(new List<byte>(format.HeaderSet).ToArray())
                     + "（请求帧头 + 应答帧头）。");
-                sb.AppendLine("如果是另一种读写器的帧，改「帧格式」里的帧头 / 应答帧头。");
+                sb.AppendLine(Loc.T("如果是另一种读写器的帧，改「帧格式」里的帧头 / 应答帧头。"));
                 FrameOutput = sb.ToString().TrimEnd();
                 return;
             }
@@ -1041,7 +1042,7 @@ namespace RFIDPostPro.App.ViewModels
             bool ok = frame.VerifyChecksum(format, algo);
             if (algo.IsNone)
             {
-                sb.AppendLine("校验：当前算法是「不校验」，没有验。");
+                sb.AppendLine(Loc.T("校验：当前算法是「不校验」，没有验。"));
             }
             else if (ok)
             {
@@ -1057,7 +1058,7 @@ namespace RFIDPostPro.App.ViewModels
                 sb.AppendLine("校验：不对。帧里是 " + ReaderFrame.ToHex(frame.Checksum)
                     + "，按「" + SettingLabels.Label(format.ChecksumAlgorithm) + "、从第 "
                     + format.ChecksumStart + " 个字节起算」应为 " + ReaderFrame.ToHex(expect) + "。");
-                sb.AppendLine("换「校验算法」或「校验起始字节」再试，直到这里显示正确。");
+                sb.AppendLine(Loc.T("换「校验算法」或「校验起始字节」再试，直到这里显示正确。"));
             }
 
             int inventory = cmds.GetCommandCode(cmds.Inventory);
@@ -1079,7 +1080,7 @@ namespace RFIDPostPro.App.ViewModels
                 else
                 {
                     sb.AppendLine("标签解析失败：" + error);
-                    sb.AppendLine("改「标签应答解析」组里的数字再试。");
+                    sb.AppendLine(Loc.T("改「标签应答解析」组里的数字再试。"));
                 }
             }
 
@@ -1090,15 +1091,15 @@ namespace RFIDPostPro.App.ViewModels
         {
             switch (kind)
             {
-                case InventoryReplyKind.Tag: return "标签帧";
-                case InventoryReplyKind.End: return "盘存结束帧";
+                case InventoryReplyKind.Tag: return Loc.T("标签帧");
+                case InventoryReplyKind.End: return Loc.T("盘存结束帧");
                 case InventoryReplyKind.Error:
                     return "错误码帧 —— " + ReaderErrorCode.Describe(frame.StatusCode);
                 case InventoryReplyKind.NotInventory:
-                    return "普通命令应答 —— "
+                    return Loc.T("普通命令应答 —— ")
                         + (frame.IsSuccess(format) ? "成功" : "失败：" + ReaderErrorCode.Describe(frame.StatusCode));
                 default:
-                    return "认不出（不是盘存命令的应答）—— "
+                    return Loc.T("认不出（不是盘存命令的应答）—— ")
                         + (frame.IsSuccess(format) ? "状态码 " + frame.StatusCode.ToString("X2") : "失败：" + ReaderErrorCode.Describe(frame.StatusCode));
             }
         }

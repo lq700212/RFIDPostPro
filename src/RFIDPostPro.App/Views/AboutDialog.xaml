@@ -1,14 +1,15 @@
 <ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.AboutDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="关于软件"
-        Subtitle="RFID 产线数据采集系统"
+        Title="{loc:Loc '关于软件'}"
+        Subtitle="{loc:Loc 'RFID 产线数据采集系统'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
         Width="560" Height="456"
         WindowStartupLocation="CenterOwner"
@@ -33,10 +34,10 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
-            <TextBlock Text="RFID 产线数据采集系统" FontSize="18" FontWeight="Bold"
+            <TextBlock Text="{loc:Loc 'RFID 产线数据采集系统'}" FontSize="18" FontWeight="Bold"
                        Foreground="{DynamicResource FgBrush}" />
             <TextBlock FontSize="12.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0">
-              <Run Text="版本 " />
+              <Run Text="{loc:Loc '版本 '}" />
               <Run Text="{Binding FootVersionText, Mode=OneWay}" />
             </TextBlock>
           </StackPanel>
@@ -55,25 +56,25 @@
           </Grid.RowDefinitions>
 
           <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,16,10">
-            <TextBlock Text="研发厂商" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="{loc:Loc '研发厂商'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding CompanyName}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,10">
-            <TextBlock Text="应用产线" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="{loc:Loc '应用产线'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding LineNameText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,16,0">
-            <TextBlock Text="接入设备" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="{loc:Loc '接入设备'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding DeviceSummaryText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
           <StackPanel Grid.Row="1" Grid.Column="1">
-            <TextBlock Text="接入工位" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="{loc:Loc '接入工位'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding StationSummaryText}" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
           </StackPanel>
@@ -83,9 +84,9 @@
 
         <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" LineHeight="21">
-          <Run Text="本软件为商业授权软件，著作权归" /><Run Text="{Binding CompanyName, Mode=OneWay}" /><Run Text="所有。未经权利人书面许可，不得复制、传播、修改、反向工程或用于授权范围以外的用途。" />
+          <Run Text="{loc:Loc '本软件为商业授权软件，著作权归'}" /><Run Text="{Binding CompanyName, Mode=OneWay}" /><Run Text="{loc:Loc '所有。未经权利人书面许可，不得复制、传播、修改、反向工程或用于授权范围以外的用途。'}" />
           <LineBreak />
-          <Run Text="授权与激活信息请在「软件授权」中查看。" />
+          <Run Text="{loc:Loc '授权与激活信息请在「软件授权」中查看。'}" />
         </TextBlock>
       </StackPanel>
     </ScrollViewer>
@@ -98,9 +99,9 @@
                    VerticalAlignment="Center">
           <Run Text="© 2026 " />
           <Run Text="{Binding CompanyName, Mode=OneWay}" />
-          <Run Text=" 保留所有权利" />
+          <Run Text="{loc:Loc ' 保留所有权利'}" />
         </TextBlock>
-        <Button Content="关闭" Style="{StaticResource AppGhostButton}"
+        <Button Content="{loc:Loc '关闭'}" Style="{StaticResource AppGhostButton}"
                 HorizontalAlignment="Right" IsCancel="True" IsDefault="True"
                 Click="OnCloseClick" />
       </Grid>

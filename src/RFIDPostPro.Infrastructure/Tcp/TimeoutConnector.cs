@@ -1,5 +1,6 @@
 using System;
 using System.Net.Sockets;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -44,7 +45,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             error = null;
             if (tcp == null)
             {
-                error = "TcpClient 未初始化";
+                error = LocCore.T("TcpClient 未初始化");
                 return false;
             }
 
@@ -54,7 +55,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 IAsyncResult ar = tcp.BeginConnect(ip, port, null, null);
                 if (ar == null)
                 {
-                    error = "连接请求发起失败";
+            error = LocCore.T("连接器已释放");
                     return false;
                 }
 
@@ -63,7 +64,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     // 关键 2：手动超时（不受系统 SYN 重传策略影响）
                     if (!ar.AsyncWaitHandle.WaitOne(Math.Max(100, timeoutMs)))
                     {
-                        error = "连接超时（" + timeoutMs + "ms）";
+            error = LocCore.F("连接超时（{0}ms）", timeoutMs);
                         return false;
                     }
                 }
@@ -75,7 +76,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 // 关键 3：并发清理可能已把内部 socket 置 null，此时绝不能调 EndConnect
                 if (tcp.Client == null)
                 {
-                    error = "连接已被并发释放";
+            error = LocCore.T("连接已被主动释放");
                     return false;
                 }
 

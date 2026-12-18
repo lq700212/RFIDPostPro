@@ -6,6 +6,7 @@ using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -225,7 +226,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// </summary>
         private void ReadLoop(int generation)
         {
-            string reason = "对端关闭连接";
+                    string reason = LocCore.T("对端关闭连接");
             long linkGeneration = LinkGeneration();
 
             try
@@ -245,7 +246,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             }
             catch (Exception ex)
             {
-                reason = "接收失败：" + ex.Message;
+                        reason = LocCore.F("接收失败：{0}", ex.Message);
             }
 
             // ---- 线程退出后的收尾（C# 不允许在 finally 里 return，所以放在这里）----
@@ -293,12 +294,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 if (frame == null)
                 {
-                    RaiseIssue(raw, "帧结构不合法（已丢弃）", false);
+                RaiseIssue(raw, LocCore.T("帧结构不合法（已丢弃）"), false);
                 }
                 else
                 {
-                    _lastError = "校验失败（算法 " + _checksum.Name + "）：" + HexTemplate.ToHex(raw);
-                    RaiseIssue(raw, "校验失败（算法 " + _checksum.Name + "）", true);
+                    _lastError = LocCore.F("校验失败（算法 {0}）：{1}", _checksum.Name, HexTemplate.ToHex(raw));
+                RaiseIssue(raw, LocCore.F("校验失败（算法 {0}）", _checksum.Name), true);
                 }
 
                 // 没有帧头的协议靠 LEN 同步，错位后只能退一个字节重新找，
@@ -408,7 +409,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         int remain = unchecked((int)(deadline - Environment.TickCount));
                         if (remain <= 0)
                         {
-                            if (list.Count == 0) _lastError = "等待应答超时（" + timeoutMs + "ms）";
+                            if (list.Count == 0) _lastError = LocCore.F("等待应答超时（{0}ms）", timeoutMs);
                             return list;
                         }
 
@@ -417,7 +418,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 }
                 catch (Exception ex)
                 {
-                    _lastError = "发送失败：" + ex.Message;
+                    _lastError = LocCore.F("发送失败：{0}", ex.Message);
                     DisconnectAfterFailure();
                     return list;
                 }
@@ -445,7 +446,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 }
                 catch (Exception ex)
                 {
-                    _lastError = "发送失败：" + ex.Message;
+                    _lastError = LocCore.F("发送失败：{0}", ex.Message);
                     DisconnectAfterFailure();
                     return false;
                 }
@@ -475,7 +476,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     int remain = unchecked((int)(deadline - Environment.TickCount));
                     if (remain <= 0)
                     {
-                        _lastError = "等待应答超时（" + timeoutMs + "ms）";
+                    _lastError = LocCore.F("等待应答超时（{0}ms）", timeoutMs);
                         return null;            // 非致命
                     }
 
@@ -484,7 +485,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             }
             catch (Exception ex)
             {
-                _lastError = "发送失败：" + ex.Message;
+                    _lastError = LocCore.F("接收失败：{0}", ex.Message);
                 fatal = true;
                 DisconnectAfterFailure();
                 return null;
@@ -531,7 +532,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             // 外部主动断开（停止采集 / 配置热更 / 换绑）：原因明确写上，
             // 避免把上一次轮询超时的 LastError 误当成这次断开的原因。
-            DisconnectCore("主动断开（停止采集/配置热更）", true);
+            DisconnectCore(LocCore.T("主动断开（停止采集/重新配置）"), true);
         }
 
         /// <summary>
@@ -639,8 +640,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 int miss = Interlocked.Increment(ref _heartbeatMiss);
                 if (miss >= HeartbeatMissLimit)
                 {
-                    _lastError = "心跳连续 " + HeartbeatMissLimit + " 次无应答，已断开等待重连";
-                    RaiseNotice("设备[" + (Config.Name ?? Config.Id) + "] " + _lastError);
+                    _lastError = LocCore.F("心跳连续 {0} 次无应答，已断开等待重连", HeartbeatMissLimit);
+                RaiseNotice(LocCore.F("设备[{0}] {1}", Config.Name ?? Config.Id, _lastError));
                     DisconnectAfterFailure();
                 }
             }
@@ -678,7 +679,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         byte[] frame = ReaderCommandSet.BuildFrame(template, vars, _format, _checksum, out error);
                         if (frame == null)
                         {
-                            RaiseNotice("初始化命令「" + template + "」无效：" + error);
+                    RaiseNotice(LocCore.F("启动命令「{0}」无效：{1}", template, error));
                             continue;
                         }
 
@@ -692,9 +693,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                         if (fatal) return;
                         if (reply == null)
-                            RaiseNotice("初始化命令「" + template + "」没有收到应答");
+                    RaiseNotice(LocCore.F("启动命令「{0}」没有收到应答", template));
                         else if (!reply.IsSuccess(_format))
-                            RaiseNotice("初始化命令「" + template + "」设备返回：" + ReaderErrorCode.Describe(reply.StatusCode));
+                    RaiseNotice(LocCore.F("启动命令「{0}」设备返回：{1}", template, ReaderErrorCode.Describe(reply.StatusCode)));
                     }
                 });
             }

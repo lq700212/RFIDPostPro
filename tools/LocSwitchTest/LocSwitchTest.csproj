@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- =========================================================================
+    LocSwitchTest — 多语言界面离屏渲染工具（验证 8 种语言的排版 / 字体 / RTL）
+
+    【为什么单独一个工程】
+    国际化改造必须逐个语言目检：字有没有变方框、RTL 有没有翻对、长词有没有被裁。
+    人工开程序逐个切太慢且不可重复，所以离屏渲染成 PNG 供逐张核对。
+
+    【产物】docs/images/i18n/main_<语言代码>.png + appearance_<语言代码>.png
+
+    【用法】
+    dotnet build tools\LocSwitchTest\LocSwitchTest.csproj
+    tools\LocSwitchTest\bin\Debug\net472\LocSwitchTest.exe
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>LocSwitchTest</AssemblyName>
+    <RootNamespace>LocSwitchTest</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RFIDPostPro.App\RFIDPostPro.App.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      MainWindow.xaml 的 Icon="/Assets/app.ico" 与品牌图 "/Assets/app-64.png"
+      是站点根相对 URI，BAML 加载时按「入口程序集」解析。正常运行时入口是
+      RFIDPostPro.exe；本 harness 的入口是 LocSwitchTest.exe，所以要把两张图以同一路径
+      链接进本程序集，否则构造窗口时会报「找不到资源」。只链接资源、不改主程序 XAML。
+    -->
+    <Resource Include="..\..\src\RFIDPostPro.App\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\..\src\RFIDPostPro.App\Assets\app-64.png" Link="Assets\app-64.png" />
+  </ItemGroup>
+
+</Project>

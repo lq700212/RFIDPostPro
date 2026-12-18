@@ -1,6 +1,7 @@
 <UserControl x:Class="RFIDPostPro.App.Views.DiagnosticsView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
@@ -177,24 +178,24 @@
               </Border>
 
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="通信体检" FontSize="15.5" FontWeight="Bold"
+                <TextBlock Text="{loc:Loc '通信体检'}" FontSize="15.5" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0" />
-                <TextBlock Text="选设备 → 点开始 → 按提示做" FontSize="12.5"
+                <TextBlock Text="{loc:Loc '选设备 → 点开始 → 按提示做'}" FontSize="12.5"
                            Foreground="{DynamicResource MutedBrush}"
                            Margin="10,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
 
-              <Button Grid.Column="2" Content="复制报告"
+              <Button Grid.Column="2" Content="{loc:Loc '复制报告'}"
                       Style="{StaticResource AppGhostButton}"
                       Height="28" Padding="10,0" FontSize="12.5"
                       Margin="0,0,6,0"
-                      AutomationProperties.Name="复制体检报告"
+                      AutomationProperties.Name="{loc:Loc '复制体检报告'}"
                       Command="{Binding CopyProbeReportCommand}" />
 
               <Button Grid.Column="3" Content="{Binding ProbePanelToggleText}"
                       Style="{StaticResource AppGhostButton}"
                       Height="28" Padding="10,0" FontSize="12.5"
-                      AutomationProperties.Name="展开或收起体检面板"
+                      AutomationProperties.Name="{loc:Loc '展开或收起体检面板'}"
                       Command="{Binding ToggleProbePanelCommand}" />
             </Grid>
           </Border>
@@ -213,7 +214,7 @@
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
 
-              <TextBlock Grid.Column="0" Text="检测对象" FontSize="12.5"
+              <TextBlock Grid.Column="0" Text="{loc:Loc '检测对象'}" FontSize="12.5"
                          Foreground="{DynamicResource MutedBrush}"
                          VerticalAlignment="Center" Margin="0,0,8,0" />
 
@@ -222,7 +223,7 @@
                         DisplayMemberPath="Display"
                         SelectedItem="{Binding SelectedProbeTarget, Mode=TwoWay}"
                         IsEnabled="{Binding CanEditProbeTarget}"
-                        ToolTip="选择要检测的读写器；右边的 IP 可以直接改，不必和配置一致" />
+                        ToolTip="{loc:Loc '选择要检测的读写器；右边的 IP 可以直接改，不必和配置一致'}" />
 
               <TextBlock Grid.Column="2" Text="IP" FontSize="12.5"
                          Foreground="{DynamicResource MutedBrush}"
@@ -232,9 +233,9 @@
                        FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
                        Text="{Binding ProbeIp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        IsEnabled="{Binding CanEditProbeTarget}"
-                       AutomationProperties.Name="要检测的设备 IP" />
+                       AutomationProperties.Name="{loc:Loc '要检测的设备 IP'}" />
 
-              <TextBlock Grid.Column="4" Text="端口" FontSize="12.5"
+              <TextBlock Grid.Column="4" Text="{loc:Loc '端口'}" FontSize="12.5"
                          Foreground="{DynamicResource MutedBrush}"
                          VerticalAlignment="Center" Margin="12,0,8,0" />
 
@@ -242,13 +243,13 @@
                        FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
                        Text="{Binding ProbePortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        IsEnabled="{Binding CanEditProbeTarget}"
-                       AutomationProperties.Name="要检测的设备端口" />
+                       AutomationProperties.Name="{loc:Loc '要检测的设备端口'}" />
 
               <Button Grid.Column="6" Content="{Binding ProbeButtonText}"
                       Style="{StaticResource AppPrimaryButton}"
                       Height="32" Padding="16,0" FontSize="13.5"
                       Margin="16,0,0,0"
-                      AutomationProperties.Name="开始通信检测"
+                      AutomationProperties.Name="{loc:Loc '开始通信检测'}"
                       Command="{Binding RunProbeCommand}" />
             </Grid>
           </Border>
@@ -264,7 +265,7 @@
               </Grid.ColumnDefinitions>
 
               <ctrl:ChipPresenter Grid.Column="0"
-                                  Text="体检结论"
+                                  Text="{loc:Loc '体检结论'}"
                                   Tone="{Binding ProbeSummaryTone}"
                                   ChipHeight="24" ChipPadding="9,0" ChipFontSize="12"
                                   DotSize="7" VerticalAlignment="Top" />
@@ -381,10 +382,10 @@
                   <TextBlock Text="⌁" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-                <TextBlock Text="报文流" FontSize="15.5" FontWeight="Bold"
+                <TextBlock Text="{loc:Loc '报文流'}" FontSize="15.5" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                            VerticalAlignment="Center" />
-                <ctrl:ChipPresenter Text="抓包中"
+                <ctrl:ChipPresenter Text="{loc:Loc '抓包中'}"
                                     Tone="Info"
                                     ChipHeight="22" ChipPadding="8,0" ChipFontSize="11.5"
                                     DotSize="6"
@@ -394,13 +395,13 @@
 
               <TextBlock Grid.Column="1" FontSize="12.5" VerticalAlignment="Center"
                          Foreground="{DynamicResource MutedBrush}" Margin="16,0,0,0">
-                <Run Text="发送 " /><Run Text="{Binding SentFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="  ·  接收 " /><Run Text="{Binding ReceivedFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="  ·  校验失败 " /><Run Text="{Binding ChecksumFailuresText, Mode=OneWay}" Foreground="{DynamicResource WarnBrush}" /><Run Text="  ·  平均 " /><Run Text="{Binding AverageRoundTripText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text=" ms" />
+                <Run Text="{loc:Loc '发送 '}" /><Run Text="{Binding SentFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="{loc:Loc '  ·  接收 '}" /><Run Text="{Binding ReceivedFramesText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text="{loc:Loc '  ·  校验失败 '}" /><Run Text="{Binding ChecksumFailuresText, Mode=OneWay}" Foreground="{DynamicResource WarnBrush}" /><Run Text="{loc:Loc '  ·  平均 '}" /><Run Text="{Binding AverageRoundTripText, Mode=OneWay}" Foreground="{DynamicResource FgBrush}" /><Run Text=" ms" />
               </TextBlock>
 
               <Button Grid.Column="2" Content="{Binding CaptureButtonText}"
                       Style="{StaticResource AppPrimaryButton}"
                       Height="30" Padding="14,0" FontSize="13"
-                      AutomationProperties.Name="开始或停止抓包"
+                      AutomationProperties.Name="{loc:Loc '开始或停止抓包'}"
                       Command="{Binding ToggleCaptureCommand}" />
             </Grid>
           </Border>
@@ -420,17 +421,30 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
 
+              <!-- 下拉项是 LocalizedOption：显示 Display（跟随语言），比较用 Key（永不翻译） -->
               <ComboBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150" Height="30"
                         ItemsSource="{Binding DeviceOptions}"
-                        SelectedItem="{Binding DeviceFilter, Mode=TwoWay}" />
+                        SelectedItem="{Binding DeviceFilter, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
 
               <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="128" Height="30"
                         Margin="9,0,0,0"
                         ItemsSource="{Binding DirectionOptions}"
-                        SelectedItem="{Binding DirectionFilter, Mode=TwoWay}" />
+                        SelectedItem="{Binding DirectionFilter, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
 
               <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="只显示异常" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                <TextBlock Text="{loc:Loc '只显示异常'}" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                            VerticalAlignment="Center" />
                 <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
                           IsChecked="{Binding OnlyAbnormal, Mode=TwoWay}" />
@@ -438,19 +452,19 @@
 
               <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
                           Margin="18,0,0,0">
-                <TextBlock Text="十六进制" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                <TextBlock Text="{loc:Loc '十六进制'}" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                            VerticalAlignment="Center" />
                 <CheckBox Style="{StaticResource AppSwitch}" Margin="8,0,0,0"
                           IsChecked="{Binding ShowHex, Mode=TwoWay}" />
               </StackPanel>
 
-              <Button Grid.Column="5" Content="导出报文" Style="{StaticResource AppSmallButton}"
+              <Button Grid.Column="5" Content="{loc:Loc '导出报文'}" Style="{StaticResource AppSmallButton}"
                       Height="30" Margin="18,0,0,0" Padding="12,0"
-                      AutomationProperties.Name="导出报文流"
-                      ToolTip="把抓到的报文流（含时间、方向、十六进制与备注）导出成 .log 文件"
+                      AutomationProperties.Name="{loc:Loc '导出报文流'}"
+                      ToolTip="{loc:Loc '把抓到的报文流（含时间、方向、十六进制与备注）导出成 .log 文件'}"
                       Command="{Binding ExportTraceCommand}" />
 
-              <Button Grid.Column="6" Content="清空" Style="{StaticResource AppSmallButton}"
+              <Button Grid.Column="6" Content="{loc:Loc '清空'}" Style="{StaticResource AppSmallButton}"
                       Height="30" Margin="9,0,0,0" Command="{Binding ClearCommand}" />
             </Grid>
           </Border>

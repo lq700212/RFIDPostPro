@@ -5,6 +5,7 @@ using System.Windows.Input;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Security;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -41,7 +42,8 @@ namespace RFIDPostPro.App.ViewModels
 
             _store = store;
             Rows = new ObservableCollection<UserRowViewModel>();
-            RoleOptions = new List<string> { "普通账号", "管理员" };
+            // 角色选项：显示文本本地化，比较仍用固定中文常量（见下方 RoleAdminText）
+            RoleOptions = new List<string> { Loc.T("普通账号"), Loc.T("管理员") };
             SelectedRoleOption = RoleOptions[0];
 
             RefreshCommand = new RelayCommand(Reload);
@@ -57,6 +59,24 @@ namespace RFIDPostPro.App.ViewModels
         public List<string> RoleOptions { get; private set; }
 
         public string SelectedRoleOption { get; set; }
+
+        /// <summary>
+        /// 当前选中角色的索引（0 = 普通账号，1 = 管理员）。
+        /// <para>
+        /// 【为什么用索引判角色】<see cref="RoleOptions"/> 里是<b>翻译后</b>的显示文本，
+        /// 拿它跟中文比会在切语言后失效（"管理员" → "Administrator"）。
+        /// 索引是稳定的，判断角色一律用这个属性。
+        /// </para>
+        /// </summary>
+        public int SelectedRoleIndex
+        {
+            get
+            {
+                if (RoleOptions == null) return 0;
+                int index = RoleOptions.IndexOf(SelectedRoleOption);
+                return index < 0 ? 0 : index;
+            }
+        }
 
         /// <summary>新增账号的账号名（密码在 View 的 PasswordBox 里）。</summary>
         public string NewUserName
@@ -137,7 +157,9 @@ namespace RFIDPostPro.App.ViewModels
         /// </summary>
         public bool AddUser(string password)
         {
-            UserRole role = (SelectedRoleOption == "管理员") ? UserRole.Admin : UserRole.User;
+            // 【为什么按索引判角色而不是比中文】选项文本会随语言变（"管理员"→"Administrator"），
+            // 拿翻译后的文本比较会在切语言后失效。索引是稳定的：0=普通账号，1=管理员。
+            UserRole role = (SelectedRoleIndex == 1) ? UserRole.Admin : UserRole.User;
 
             string error;
             bool ok = _store.AddUser(NewUserName, password, role, out error);
@@ -149,7 +171,7 @@ namespace RFIDPostPro.App.ViewModels
 
             string created = (NewUserName ?? "").Trim();
             NewUserName = "";
-            SetStatus("已创建账号「" + created + "」（" + UserAccountStore.RoleText(role) + "）。", false);
+            SetStatus(Loc.F("已创建账号「{0}」（{1}）。", created, UserAccountStore.RoleText(role)), false);
             Reload();
             SelectByName(created);
             return true;
@@ -160,7 +182,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_selectedRow == null)
             {
-                SetStatus("请先在左侧选择一个账号。", true);
+                SetStatus(Loc.T("请先在左侧选择一个账号。"), true);
                 return false;
             }
 
@@ -171,7 +193,7 @@ namespace RFIDPostPro.App.ViewModels
                 return false;
             }
 
-            SetStatus("已重置「" + _selectedRow.Name + "」的密码，立即生效。", false);
+            SetStatus(Loc.F("已重置「{0}」的密码，立即生效。", _selectedRow.Name), false);
             return true;
         }
 
@@ -180,7 +202,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_selectedRow == null)
             {
-                SetStatus("请先在左侧选择一个账号。", true);
+                SetStatus(Loc.T("请先在左侧选择一个账号。"), true);
                 return;
             }
 
@@ -192,7 +214,7 @@ namespace RFIDPostPro.App.ViewModels
                 return;
             }
 
-            SetStatus("已删除账号「" + name + "」。", false);
+            SetStatus(Loc.F("已删除账号「{0}」。", name), false);
             SelectedRow = null;
             Reload();
         }

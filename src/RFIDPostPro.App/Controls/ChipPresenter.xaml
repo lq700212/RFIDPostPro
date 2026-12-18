@@ -1,6 +1,7 @@
 <UserControl x:Class="RFIDPostPro.App.Controls.ChipPresenter"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
              xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
              x:Name="Self"
              VerticalAlignment="Center"
@@ -21,9 +22,9 @@
       · 高度/字号/内边距/圆点尺寸可调，但默认值就是设计稿口径，常规场景不用写。
 
     用法（XAML）：
-      <ctrl:ChipPresenter Text="全部启用" Tone="Ok" />
+      <ctrl:ChipPresenter Text="{loc:Loc '全部启用'}" Tone="Ok" />
       <ctrl:ChipPresenter Text="{Binding StatusText}" Tone="{Binding StatusTone}" />
-      <ctrl:ChipPresenter Text="未连接" Tone="Ng" ShowDot="True" />
+      <ctrl:ChipPresenter Text="{loc:Loc '未连接'}" Tone="Ng" ShowDot="True" />
     需要自定义圆点色（例如 MES 在线状态画刷）时，用 Tone 表达语义，不要再传画刷——
     VM 算出来的画刷是主题快照，切深浅色不会跟着变（本项目血泪坑位）。
   -->

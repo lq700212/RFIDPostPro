@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows.Input;
 using RFIDPostPro.Domain.Entities;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -56,20 +57,19 @@ namespace RFIDPostPro.App.ViewModels
                 }
             }
 
-            _subtitleText = date.ToString("yyyy-MM-dd") + " · " + scopeText
-                          + " · 共 " + Rows.Count.ToString("N0") + " 条";
+            _subtitleText = Loc.F("{0} · {1} · 共 {2} 条",
+                date.ToString("yyyy-MM-dd"), scopeText, Rows.Count.ToString("N0"));
 
             // 统计只覆盖"当前明细可见范围"。四个数固定显示（哪怕是 0），
             // 现场一眼看到"失败 0"比"没有这一项"更安心，也避免摘要行宽度跳动。
-            _summaryText = "REC " + rec.ToString("N0")
-                         + " · ERR " + err.ToString("N0")
-                         + " · 待确认 " + pending.ToString("N0")
-                         + " · 未上报 " + skipped.ToString("N0");
+            _summaryText = Loc.F("REC {0} · ERR {1} · 待确认 {2} · 未上报 {3}",
+                rec.ToString("N0"), err.ToString("N0"),
+                pending.ToString("N0"), skipped.ToString("N0"));
 
-            _emptyTitle = isAllStations ? "今天还没有读到任何载体" : "这个工位今天还没有读取记录";
+            _emptyTitle = isAllStations ? Loc.T("今天还没有读到任何载体") : Loc.T("这个工位今天还没有读取记录");
             _emptyHint = isAllStations
-                ? "采集运行后，每次读到载体都会在这里按时间倒序列出。"
-                : "该工位的读点读到载体后，明细会出现在这里。";
+                ? Loc.T("采集运行后，每次读到载体都会在这里按时间倒序列出。")
+                : Loc.T("该工位的读点读到载体后，明细会出现在这里。");
 
             _showTruncation = truncated;
             if (!truncated)
@@ -78,16 +78,16 @@ namespace RFIDPostPro.App.ViewModels
             }
             else if (isAllStations)
             {
-                _truncationText = "今日累计 " + todayTotal.ToString("N0") + " 条，明细只保留最近 "
-                                + MainOverviewViewModel.MaxTodayRecords.ToString("N0") + " 条";
+                _truncationText = Loc.F("今日累计 {0} 条，明细只保留最近 {1} 条",
+                    todayTotal.ToString("N0"),
+                    MainOverviewViewModel.MaxTodayRecords.ToString("N0"));
             }
             else
             {
                 // 工位弹窗：缓存是全局的，截断后无法知道该工位真实总数，
                 // 不要拿全局 todayTotal 冒充该工位条数（会被现场当成"这个工位读了 5 万条"）。
-                _truncationText = "明细只保留最近 "
-                                + MainOverviewViewModel.MaxTodayRecords.ToString("N0")
-                                + " 条读取，该工位早期记录可能未显示";
+                _truncationText = Loc.F("明细只保留最近 {0} 条读取，该工位早期记录可能未显示",
+                    MainOverviewViewModel.MaxTodayRecords.ToString("N0"));
             }
 
             CloseCommand = new RelayCommand(() =>
@@ -224,9 +224,9 @@ namespace RFIDPostPro.App.ViewModels
                 switch (OutcomeKind)
                 {
                     case "Rec": return "REC";
-                    case "Err": return _record.MesResult == MesResult.Err ? "ERR" : "失败";
-                    case "Skip": return "未上报";
-                    default: return _record.ResendCount > 0 ? "重发中" : "待确认";
+                    case "Err": return _record.MesResult == MesResult.Err ? "ERR" : Loc.T("失败");
+                    case "Skip": return Loc.T("未上报");
+                    default: return _record.ResendCount > 0 ? Loc.T("重发中") : Loc.T("待确认");
                 }
             }
         }

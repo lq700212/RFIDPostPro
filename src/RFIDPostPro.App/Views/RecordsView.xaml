@@ -1,6 +1,7 @@
 <UserControl x:Class="RFIDPostPro.App.Views.RecordsView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
@@ -189,8 +190,8 @@
           <Grid Grid.Column="0" Width="150">
             <TextBox Style="{StaticResource AppTextBox}"
                      Text="{Binding CarrierFilter, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="载体号，如 1351（可只输后 4 位）" />
-            <TextBlock Text="载体号，如 1351" FontSize="14"
+                     ToolTip="{loc:Loc '载体号，如 1351（可只输后 4 位）'}" />
+            <TextBlock Text="{loc:Loc '载体号，如 1351'}" FontSize="14"
                        Foreground="{DynamicResource MutedBrush}" Opacity="0.75"
                        VerticalAlignment="Center" Margin="13,0,0,0"
                        IsHitTestVisible="False"
@@ -198,10 +199,17 @@
                                     ConverterParameter=empty}" />
           </Grid>
 
+          <!-- 下拉值内部用哨兵（__all_stations__），显示经 FilterValue 转成当前语言 -->
           <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="132"
                     Margin="9,0,0,0"
                     ItemsSource="{Binding StationOptions}"
-                    SelectedItem="{Binding StationFilter, Mode=TwoWay}" />
+                    SelectedItem="{Binding StationFilter, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="9,0,0,0"
                       VerticalAlignment="Center">
@@ -220,7 +228,7 @@
                                  DialFaceBrush="{DynamicResource PanelBrush}"
                                  DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
                                  DialTrackBrush="{DynamicResource CardLineBrush}"
-                                 AutomationProperties.Name="起始时间" />
+                                 AutomationProperties.Name="{loc:Loc '起始时间'}" />
             <TextBlock Text="~" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                        VerticalAlignment="Center" Margin="6,0,6,0" />
             <ui:KxDateTimePicker Value="{Binding DateTo, Mode=TwoWay}"
@@ -235,18 +243,24 @@
                                  DialFaceBrush="{DynamicResource PanelBrush}"
                                  DialFaceEdgeBrush="{DynamicResource CardWellBrush}"
                                  DialTrackBrush="{DynamicResource CardLineBrush}"
-                                 AutomationProperties.Name="结束时间" />
+                                 AutomationProperties.Name="{loc:Loc '结束时间'}" />
           </StackPanel>
 
           <ComboBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="110"
                     Margin="9,0,0,0"
                     ItemsSource="{Binding ResultOptions}"
-                    SelectedItem="{Binding ResultFilter, Mode=TwoWay}" />
+                    SelectedItem="{Binding ResultFilter, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
 
-          <Button Grid.Column="5" Content="查询" Style="{StaticResource AppPrimaryButton}"
+          <Button Grid.Column="5" Content="{loc:Loc '查询'}" Style="{StaticResource AppPrimaryButton}"
                   Height="32" Padding="14,0" FontSize="13.5"
                   Command="{Binding QueryCommand}" />
-          <Button Grid.Column="6" Content="重置" Style="{StaticResource AppSmallButton}"
+          <Button Grid.Column="6" Content="{loc:Loc '重置'}" Style="{StaticResource AppSmallButton}"
                   Margin="9,0,0,0" Command="{Binding ResetCommand}" />
         </Grid>
       </Border>
@@ -262,7 +276,7 @@
 
         <Border Grid.Column="0" Style="{StaticResource KpiBox}" Margin="0,0,14,0">
           <StackPanel>
-            <TextBlock Text="命中记录" Style="{StaticResource KpiLabel}" />
+            <TextBlock Text="{loc:Loc '命中记录'}" Style="{StaticResource KpiLabel}" />
             <TextBlock Text="{Binding HitCountText}" Style="{StaticResource KpiValue}" />
           </StackPanel>
         </Border>
@@ -292,7 +306,7 @@
         </Border>
         <Border Grid.Column="3" Style="{StaticResource KpiBox}">
           <StackPanel>
-            <TextBlock Text="涉及载体" Style="{StaticResource KpiLabel}" />
+            <TextBlock Text="{loc:Loc '涉及载体'}" Style="{StaticResource KpiLabel}" />
             <TextBlock Text="{Binding CarrierCountText}" Style="{StaticResource KpiValue}" />
           </StackPanel>
         </Border>
@@ -318,15 +332,15 @@
                   <TextBlock Text="▦" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-                <TextBlock Text="查询结果" FontSize="15.5" FontWeight="Bold"
+                <TextBlock Text="{loc:Loc '查询结果'}" FontSize="15.5" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                            VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" Margin="9,0,0,0" VerticalAlignment="Center">
-                  <TextBlock Text="按时间倒序 · 第 " FontSize="12.5"
+                  <TextBlock Text="{loc:Loc '按时间倒序 · 第 '}" FontSize="12.5"
                              Foreground="{DynamicResource MutedBrush}" />
                   <TextBlock Text="{Binding PageText}" FontSize="12.5"
                              Foreground="{DynamicResource MutedBrush}" />
-                  <TextBlock Text=" 页" FontSize="12.5"
+                  <TextBlock Text="{loc:Loc ' 页'}" FontSize="12.5"
                              Foreground="{DynamicResource MutedBrush}" />
                 </StackPanel>
               </StackPanel>
@@ -335,9 +349,9 @@
                       Style="{StaticResource AppSmallButton}"
                       Command="{Binding ExportCommand}">
                 <TextBlock FontSize="13">
-                  <Run Text="导出这 " />
+                  <Run Text="{loc:Loc '导出这 '}" />
                   <Run Text="{Binding HitCountText, Mode=OneWay}" />
-                  <Run Text=" 条" />
+                  <Run Text="{loc:Loc ' 条'}" />
                 </TextBlock>
               </Button>
             </Grid>
@@ -379,11 +393,11 @@
                     CellStyle="{StaticResource RecordCell}"
                     RowStyle="{StaticResource RecordRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="时间" Width="180" MinWidth="150"
+              <DataGridTextColumn Header="{loc:Loc '时间'}" Width="180" MinWidth="150"
                                   Binding="{Binding TimeText}"
                                   ElementStyle="{StaticResource RecordMonoCellText}" />
 
-              <DataGridTextColumn Header="载体" Width="440" MinWidth="160"
+              <DataGridTextColumn Header="{loc:Loc '载体'}" Width="440" MinWidth="160"
                                   Binding="{Binding CarrierText}">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource RecordMonoCellText}">
@@ -392,7 +406,7 @@
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
 
-              <DataGridTextColumn Header="工位" Width="190" MinWidth="140"
+              <DataGridTextColumn Header="{loc:Loc '工位'}" Width="190" MinWidth="140"
                                   Binding="{Binding StationText}">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource RecordCellText}">
@@ -402,7 +416,7 @@
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
 
-              <DataGridTextColumn Header="来源" Width="*" MinWidth="160"
+              <DataGridTextColumn Header="{loc:Loc '来源'}" Width="*" MinWidth="160"
                                   Binding="{Binding SourceText}">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource RecordSourceCellText}">
@@ -411,12 +425,12 @@
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
 
-              <DataGridTextColumn Header="重发" Width="80" MinWidth="64"
+              <DataGridTextColumn Header="{loc:Loc '重发'}" Width="80" MinWidth="64"
                                   HeaderStyle="{StaticResource RecordColumnHeaderRight}"
                                   Binding="{Binding ResendText}"
                                   ElementStyle="{StaticResource RecordNumberCellText}" />
 
-              <DataGridTemplateColumn Header="结果" Width="120" MinWidth="100">
+              <DataGridTemplateColumn Header="{loc:Loc '结果'}" Width="120" MinWidth="100">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate DataType="{x:Type vm:RecordRowViewModel}">
                     <ctrl:ChipPresenter Text="{Binding ResultText}"
@@ -443,14 +457,14 @@
                          Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                           VerticalAlignment="Center">
-                <Button Content="‹ 上一页" Style="{StaticResource AppSmallButton}"
+                <Button Content="{loc:Loc '‹ 上一页'}" Style="{StaticResource AppSmallButton}"
                         Height="28" Padding="10,0" FontSize="12.5"
                         Command="{Binding PrevPageCommand}" />
                 <TextBlock Text="{Binding PageText}" FontSize="12.5"
                            FontFamily="{DynamicResource Fn.MonoFont}"
                            Foreground="{DynamicResource MutedBrush}"
                            VerticalAlignment="Center" Margin="12,0" />
-                <Button Content="下一页 ›" Style="{StaticResource AppSmallButton}"
+                <Button Content="{loc:Loc '下一页 ›'}" Style="{StaticResource AppSmallButton}"
                         Height="28" Padding="10,0" FontSize="12.5"
                         Command="{Binding NextPageCommand}" />
               </StackPanel>
@@ -465,13 +479,13 @@
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
           <TextBlock Text="▦" FontSize="38" Opacity="0.35"
                      Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
-          <TextBlock Text="没有符合条件的记录" FontSize="19" FontWeight="SemiBold"
+          <TextBlock Text="{loc:Loc '没有符合条件的记录'}" FontSize="19" FontWeight="SemiBold"
                      Foreground="{DynamicResource FgBrush}" HorizontalAlignment="Center"
                      Margin="0,10,0,0" />
-          <TextBlock Text="放宽时间范围，或清空载体号再查" FontSize="13"
+          <TextBlock Text="{loc:Loc '放宽时间范围，或清空载体号再查'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"
                      Margin="0,6,0,0" />
-          <Button Content="重置筛选" Style="{StaticResource AppSmallButton}"
+          <Button Content="{loc:Loc '重置筛选'}" Style="{StaticResource AppSmallButton}"
                   HorizontalAlignment="Center" Margin="0,16,0,0"
                   Command="{Binding ResetCommand}" />
         </StackPanel>
@@ -481,7 +495,7 @@
       <Border Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource OverlayBrush}"
               Visibility="{Binding IsQuerying, Converter={StaticResource BoolToVis}}">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-          <TextBlock Text="查询中…" FontSize="15" FontWeight="SemiBold"
+          <TextBlock Text="{loc:Loc '查询中…'}" FontSize="15" FontWeight="SemiBold"
                      Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>

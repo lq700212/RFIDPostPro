@@ -6,6 +6,7 @@ using RFIDPostPro.App.Services;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -132,7 +133,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string RecentMinuteText
         {
-            get { return "最近 1 分钟 " + _recentReadTimes.Count + " 条"; }
+            get { return Loc.F("最近 1 分钟 {0} 条", _recentReadTimes.Count); }
         }
 
         /// <summary>
@@ -188,7 +189,7 @@ namespace RFIDPostPro.App.ViewModels
             {
                 int pending = _host.Pending == null ? 0 : _host.Pending.Count;
                 string ack = _lastAckAt.HasValue ? _lastAckAt.Value.ToString("HH:mm:ss") : "—";
-                return "待重发 " + pending + " 条 · 最近回包 " + ack;
+                return Loc.F("待重发 {0} 条 · 最近回包 {1}", pending, ack);
             }
         }
 
@@ -239,9 +240,9 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_totalDevices == 0) return "尚未配置读写器";
-                if (_onlineDevices == _totalDevices) return "全部在线";
-                if (_onlineDevices == 0) return "设备全部断线 · 自动重连中";
+                if (_totalDevices == 0) return Loc.T("尚未配置读写器");
+                if (_onlineDevices == _totalDevices) return Loc.T("全部在线");
+                if (_onlineDevices == 0) return Loc.T("设备全部断线 · 自动重连中");
 
                 string first = null;
                 for (int i = 0; i < Readers.Count; i++)
@@ -252,13 +253,13 @@ namespace RFIDPostPro.App.ViewModels
                         break;
                     }
                 }
-                return (first ?? "部分设备") + "断线 · 自动重连中";
+                return Loc.F("{0}断线 · 自动重连中", first ?? Loc.T("部分设备"));
             }
         }
 
         public string CollectingHintText
         {
-            get { return _todayStartAt.ToString("HH:mm") + " 起算 · 实时刷新"; }
+            get { return Loc.F("{0} 起算 · 实时刷新", _todayStartAt.ToString("HH:mm")); }
         }
 
         public bool IsEmpty
@@ -273,7 +274,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string OfflineBannerTitle
         {
-            get { return _totalDevices + " 台设备全部断线"; }
+            get { return Loc.F("{0} 台设备全部断线", _totalDevices); }
         }
 
         /// <summary>工位表脚统计（在读 / 空闲 / 停滞 / 断线 / 未接入）。</summary>
@@ -296,9 +297,9 @@ namespace RFIDPostPro.App.ViewModels
                     }
                 }
 
-                string text = "在读 " + active + " · 空闲 " + idle + " · 停滞 " + stalled + " · 断线 " + offline;
+                string text = Loc.F("在读 {0} · 空闲 {1} · 停滞 {2} · 断线 {3}", active, idle, stalled, offline);
                 // 只有真的存在未接线工位时才追加，避免正常产线多一段无意义文案
-                return unmapped > 0 ? text + " · 未接入 " + unmapped : text;
+                return unmapped > 0 ? text + Loc.F(" · 未接入 {0}", unmapped) : text;
             }
         }
 
@@ -340,21 +341,21 @@ namespace RFIDPostPro.App.ViewModels
                 // 现场会去查不存在的接线错误；应报"46 / 48 个天线口启用"。
                 string points;
                 if (antennas == 0)
-                    points = "未配置天线";
+                    points = Loc.T("未配置天线");
                 else if (mapped == antennas)
                     points = enabled == antennas
-                        ? antennas + " 个天线口"
-                        : enabled + " / " + antennas + " 个天线口启用";
+                        ? Loc.F("{0} 个天线口", antennas)
+                        : Loc.F("{0} / {1} 个天线口启用", enabled, antennas);
                 else
-                    points = mapped + " / " + antennas + " 个天线口已映射";
+                    points = Loc.F("{0} / {1} 个天线口已映射", mapped, antennas);
 
-                return Stations.Count + " 个工位 · " + points;
+                return Loc.F("{0} 个工位 · {1}", Stations.Count, points);
             }
         }
 
         public string ReaderOnlineText
         {
-            get { return _onlineDevices + "/" + _totalDevices + " 在线"; }
+            get { return Loc.F("{0}/{1} 在线", _onlineDevices, _totalDevices); }
         }
 
         /// <summary>
@@ -438,7 +439,7 @@ namespace RFIDPostPro.App.ViewModels
                 string list = string.Join("、", names.ToArray());
                 if (hidden > names.Count) list += " …";
 
-                return "还有 " + hidden + " 台未显示：" + list;
+                return Loc.F("还有 {0} 台未显示：{1}", hidden, list);
             }
         }
 
@@ -516,6 +517,18 @@ namespace RFIDPostPro.App.ViewModels
             });
         }
 
+        /// <summary>
+        /// 语言切换后立即重算所有工位状态文字（不等下一秒 Tick）。
+        /// <para>
+        /// 【为什么需要】工位状态（在读/空闲/停滞/断线/未接入）是<b>缓存的字段值</b>，
+        /// 语言切换后不会自动变。不主动刷一次，切完语言会看到"一半译文、一半旧中文"。
+        /// </para>
+        /// </summary>
+        public void RefreshAllStateText()
+        {
+            Tick();
+        }
+
         private void Tick()
         {
             DateTime now = DateTime.Now;
@@ -586,7 +599,7 @@ namespace RFIDPostPro.App.ViewModels
             string scope;
             if (stationId == null)
             {
-                scope = "全部工位";
+                scope = Loc.T("全部工位");
             }
             else
             {
@@ -762,7 +775,7 @@ namespace RFIDPostPro.App.ViewModels
         private DateTime? _lastReadAt;
         private string _lastCarrierId;
         private string _statusKind = "Idle";
-        private string _statusText = "空闲";
+        private string _statusText = Loc.T("空闲");
 
         public StationRowViewModel(Station station, int antennaCount, AppHost host, int index,
                                    Action<StationRowViewModel> openReads)
@@ -787,7 +800,7 @@ namespace RFIDPostPro.App.ViewModels
         /// </summary>
         public string OpenReadsAutomationName
         {
-            get { return "查看工位 " + _station.StationId + " 的今日读取明细"; }
+            get { return Loc.F("查看工位 {0} 的今日读取明细", _station.StationId); }
         }
 
         /// <summary>斑马纹：奇数行淡底（设计稿 .tbl tbody tr:nth-child(even)）。</summary>
@@ -800,7 +813,7 @@ namespace RFIDPostPro.App.ViewModels
             get { return string.IsNullOrWhiteSpace(_station.DisplayName) ? "—" : _station.DisplayName; }
         }
 
-        public string AntennaCountText { get { return _antennaCount + " 个读取点"; } }
+        public string AntennaCountText { get { return Loc.F("{0} 个读取点", _antennaCount); } }
 
         /// <summary>是否有启用的读点（未接线的工位不能按"断线"标红）。</summary>
         public bool HasAntennas { get { return _antennaCount > 0; } }
@@ -899,17 +912,17 @@ namespace RFIDPostPro.App.ViewModels
                 // 第 6 站起尚未接线（0 个启用读点）不是故障：显示"未接入"灰色。
                 // 按"断线"标红会让现场以为设备坏了去排查，白白浪费工时。
                 kind = "Idle";
-                text = "未接入";
+                text = Loc.T("未接入");
             }
             else if (IsStationOffline())
             {
                 kind = "Ng";
-                text = "断线";
+                text = Loc.T("断线");
             }
             else if (!_lastReadAt.HasValue)
             {
                 kind = "Idle";
-                text = "空闲";
+                text = Loc.T("空闲");
             }
             else
             {
@@ -917,22 +930,22 @@ namespace RFIDPostPro.App.ViewModels
                 if (age < activeSeconds)
                 {
                     kind = "Ok";
-                    text = "在读";
+                    text = Loc.T("在读");
                 }
                 else if (age < idleSeconds)
                 {
                     kind = "Idle";
-                    text = "空闲";
+                    text = Loc.T("空闲");
                 }
                 else if (age < timeoutSeconds)
                 {
                     kind = "Warn";
-                    text = "停滞";
+                    text = Loc.T("停滞");
                 }
                 else
                 {
                     kind = "Warn";
-                    text = "超时";
+                    text = Loc.T("超时");
                 }
             }
 
@@ -1014,8 +1027,8 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 // 停用优先：配置里主动关掉的设备显示"停用"，不是"断线"
-                if (!_config.Enabled) return "停用";
-                if (!_isConnected) return "断线";
+                if (!_config.Enabled) return Loc.T("停用");
+                if (!_isConnected) return Loc.T("断线");
 
                 int enabled = 0;
                 if (_config.Antennas != null)
@@ -1136,11 +1149,11 @@ namespace RFIDPostPro.App.ViewModels
             }
             else if (record.Status == ReadStatus.Failed)
             {
-                ResultText = "失败";
+                ResultText = Loc.T("失败");
             }
             else if (record.Status == ReadStatus.Sent || record.Status == ReadStatus.Pending)
             {
-                ResultText = record.ResendCount > 0 ? "重发中" : "待确认";
+                ResultText = record.ResendCount > 0 ? Loc.T("重发中") : Loc.T("待确认");
             }
 
             Raise(nameof(IsError));

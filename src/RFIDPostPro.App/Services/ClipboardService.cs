@@ -31,7 +31,7 @@ namespace RFIDPostPro.App.Services
             error = null;
             if (string.IsNullOrEmpty(text))
             {
-                error = "没有可复制的文本";
+                error = Localization.Loc.T("没有可复制的文本");
                 return false;
             }
 
@@ -51,7 +51,7 @@ namespace RFIDPostPro.App.Services
                 }
             }
 
-            error = last == null ? "剪贴板被占用" : last.Message;
+            error = last == null ? Localization.Loc.T("剪贴板被占用") : last.Message;
             return false;
         }
 
@@ -80,7 +80,7 @@ namespace RFIDPostPro.App.Services
                 }
             }
 
-            error = last == null ? "剪贴板被占用" : last.Message;
+            error = last == null ? Localization.Loc.T("剪贴板被占用") : last.Message;
             return false;
         }
     }

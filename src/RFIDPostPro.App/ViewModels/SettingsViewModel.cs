@@ -1,11 +1,13 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using System.Windows.Media;
 using Kaleidoscope.Security;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Business;
 
 namespace RFIDPostPro.App.ViewModels
@@ -45,6 +47,75 @@ namespace RFIDPostPro.App.ViewModels
         private string _licenseDeviceCode;
 
         public ObservableCollection<string> LevelOptions { get; private set; }
+
+        /// <summary>可选语言清单（设置页「界面与语言」下拉的数据源）。</summary>
+        public System.Collections.Generic.IReadOnlyList<LanguageOption> LanguageOptions
+        {
+            get { return LanguageCatalog.All; }
+        }
+
+        /// <summary>
+        /// 当前语言（双向绑定下拉）。
+        /// <para>
+        /// 【为什么 setter 直接切语言】语言是"即时生效"的（与深浅主题同口径），
+        /// 点选立刻换全界面文案，不需要点保存；这里同时把值写回配置对象，
+        /// 退出时随 SaveConfigOnly 落盘。切换失败（语言包缺失）时保持原值不动。
+        /// </para>
+        /// </summary>
+        public LanguageOption SelectedLanguage
+        {
+            get
+            {
+                string code = _host.Settings != null && _host.Settings.Ui != null
+                    ? _host.Settings.Ui.Language
+                    : null;
+                return LanguageCatalog.Find(code)
+                    ?? LanguageCatalog.Find(LocCore.DefaultLanguage);
+            }
+            set
+            {
+                if (value == null) return;
+
+                string current = _host.Settings != null && _host.Settings.Ui != null
+                    ? _host.Settings.Ui.Language
+                    : null;
+                if (string.Equals(current, value.Code, StringComparison.OrdinalIgnoreCase)) return;
+
+                if (!Loc.SetLanguage(value.Code))
+                {
+                    DialogService.ShowMessage(
+                        Loc.T("语言切换失败"),
+                        Loc.F("语言包「{0}」不可用，已保持当前语言。", value.NativeName),
+                        System.Windows.MessageBoxImage.Warning);
+                    return;
+                }
+
+                // 写回配置（退出时随 SaveConfigOnly 落盘；语言不在"保存"按钮管辖范围内）
+                if (_host.Settings != null && _host.Settings.Ui != null)
+                    _host.Settings.Ui.Language = value.Code;
+
+                // 维吾尔文要整界面镜像：把已打开窗口的方向一起翻过来
+                UiDirection.ApplyToOpenWindows();
+
+                Raise(nameof(SelectedLanguage));
+                _main.OnLanguageChanged();
+            }
+        }
+
+        /// <summary>
+        /// 当前是否深色主题（设置页开关，与顶栏日夜开关共用同一份状态）。
+        /// <para>getter 直接读 ThemeService，不缓存第二份——避免两处状态不同步。</para>
+        /// </summary>
+        public bool IsDarkTheme
+        {
+            get { return ThemeService.IsDark; }
+            set
+            {
+                if (value == ThemeService.IsDark) return;
+                _main.IsDarkTheme = value;   // 由主 VM 统一换肤 + 落盘
+                Raise(nameof(IsDarkTheme));
+            }
+        }
 
         public ICommand SaveCommand { get; private set; }
         public ICommand OpenDataFolderCommand { get; private set; }
@@ -111,10 +182,10 @@ namespace RFIDPostPro.App.ViewModels
                 switch (mes.TransportValue)
                 {
                     case MesTransport.TcpClient: where = (mes.Ip ?? "") + " : " + mes.Port; break;
-                    case MesTransport.TcpServer: where = "监听 : " + mes.Port; break;
+                    case MesTransport.TcpServer: where = Loc.F("监听 : {0}", mes.Port); break;
                     case MesTransport.Serial: where = (mes.SerialPort ?? "") + " @ " + mes.BaudRate; break;
                     case MesTransport.Http: where = mes.Url ?? ""; break;
-                    default: where = "不连接任何服务器"; break;
+                    default: where = Loc.T("不连接任何服务器"); break;
                 }
 
                 return SettingLabels.Label(mes.TransportValue) + " · " + where;
@@ -128,8 +199,8 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_host.Settings == null || _host.Settings.Mes == null) return "";
                 return _host.ReportingEnabled
-                    ? "上报闸门：已打开，新记录会发给 MES"
-                    : "上报闸门：已关闭，新记录只采集不上报";
+                    ? Loc.T("上报闸门：已打开，新记录会发给 MES")
+                    : Loc.T("上报闸门：已关闭，新记录只采集不上报");
             }
         }
 
@@ -144,8 +215,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_host.MesClient == null) return "未初始化";
-                return _host.MesClient.IsConnected ? "已连接" : "未连接";
+                if (_host.MesClient == null) return Loc.T("未初始化");
+                return _host.MesClient.IsConnected ? Loc.T("已连接") : Loc.T("未连接");
             }
         }
 
@@ -155,7 +226,7 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 int pending = _host.Pending == null ? 0 : _host.Pending.Count;
-                return "待重发 " + pending + " 条";
+                return Loc.F("待重发 {0} 条", pending);
             }
         }
 
@@ -248,38 +319,38 @@ namespace RFIDPostPro.App.ViewModels
             switch (LicenseGate.CurrentState)
             {
                 case LicenseState.Permanent:
-                    LicenseStateText = "永久授权 · 已激活";
-                    LicenseMetaText = "本机已永久授权，重装软件不用重新激活；换机需重新提供设备码。";
-                    LicenseBadgeText = "已激活";
+                    LicenseStateText = Loc.T("永久授权 · 已激活");
+                    LicenseMetaText = Loc.T("本机已永久授权，重装软件不用重新激活；换机需重新提供设备码。");
+                    LicenseBadgeText = Loc.T("已激活");
                     LicenseBadgeKind = "ok";
                     break;
 
                 case LicenseState.Trial:
                     int days = Math.Max(0, (LicenseGate.TrialExpiry.Date - DateTime.Now.Date).Days);
-                    LicenseStateText = "试用授权 · 剩余 " + days + " 天";
-                    LicenseMetaText = "到期后停止采集，已存数据不丢；激活后立即生效，不用重启。";
-                    LicenseBadgeText = "试用中";
+                    LicenseStateText = Loc.F("试用授权 · 剩余 {0} 天", days);
+                    LicenseMetaText = Loc.T("到期后停止采集，已存数据不丢；激活后立即生效，不用重启。");
+                    LicenseBadgeText = Loc.T("试用中");
                     LicenseBadgeKind = "warn";
                     break;
 
                 case LicenseState.Expired:
-                    LicenseStateText = "试用已到期 · 采集已停止";
-                    LicenseMetaText = "输入新的激活码后立即恢复采集，历史数据不受影响。";
-                    LicenseBadgeText = "已过期";
+                    LicenseStateText = Loc.T("试用已到期 · 采集已停止");
+                    LicenseMetaText = Loc.T("输入新的激活码后立即恢复采集，历史数据不受影响。");
+                    LicenseBadgeText = Loc.T("已过期");
                     LicenseBadgeKind = "ng";
                     break;
 
                 case LicenseState.FingerprintError:
-                    LicenseStateText = "设备指纹不符 · 需要重新激活";
-                    LicenseMetaText = "换主板 / 换系统盘会触发；用本机新设备码重新签发激活码即可。";
-                    LicenseBadgeText = "指纹异常";
+                    LicenseStateText = Loc.T("设备指纹不符 · 需要重新激活");
+                    LicenseMetaText = Loc.T("换主板 / 换系统盘会触发；用本机新设备码重新签发激活码即可。");
+                    LicenseBadgeText = Loc.T("指纹异常");
                     LicenseBadgeKind = "ng";
                     break;
 
                 default:
-                    LicenseStateText = "未激活";
-                    LicenseMetaText = "输入厂商签发的激活码后即可开始采集。";
-                    LicenseBadgeText = "未激活";
+                    LicenseStateText = Loc.T("未激活");
+                    LicenseMetaText = Loc.T("输入厂商签发的激活码后即可开始采集。");
+                    LicenseBadgeText = Loc.T("未激活");
                     LicenseBadgeKind = "idle";
                     break;
             }
@@ -293,7 +364,7 @@ namespace RFIDPostPro.App.ViewModels
             else
             {
                 // 空设备码发给厂商等于白跑一趟，直接把原因写在卡片上
-                LicenseDeviceCode = "无法获取本机设备指纹：" + error;
+                LicenseDeviceCode = Loc.F("无法获取本机设备指纹：{0}", error);
             }
         }
 
@@ -399,14 +470,14 @@ namespace RFIDPostPro.App.ViewModels
 
                 if (transport == MesTransport.TcpClient && ip.Length == 0)
                 {
-                    DialogService.ShowMessage("保存失败", "MES 服务器 IP 不能为空。");
+                    DialogService.ShowMessage(Loc.T("保存失败"), Loc.T("MES 服务器 IP 不能为空。"));
                     return false;
                 }
 
                 int port;
                 if (!int.TryParse((_mesPortText ?? "").Trim(), out port) || port <= 0 || port > 65535)
                 {
-                    DialogService.ShowMessage("保存失败", "MES 端口必须是 1~65535 的数字。");
+                    DialogService.ShowMessage(Loc.T("保存失败"), Loc.T("MES 端口必须是 1~65535 的数字。"));
                     return false;
                 }
 
@@ -417,7 +488,7 @@ namespace RFIDPostPro.App.ViewModels
             int sendTimeout;
             if (!int.TryParse((_mesSendTimeoutText ?? "").Trim(), out sendTimeout) || sendTimeout < 100 || sendTimeout > 60000)
             {
-                DialogService.ShowMessage("保存失败", "上报超时必须是 100~60000 毫秒。");
+                DialogService.ShowMessage(Loc.T("保存失败"), Loc.T("上报超时必须是 100~60000 毫秒。"));
                 return false;
             }
 
@@ -428,7 +499,7 @@ namespace RFIDPostPro.App.ViewModels
                 _host.Settings.Logging.RetainDays = retain;
             else
             {
-                DialogService.ShowMessage("保存失败", "日志保留天数必须是 1~3650 的数字。");
+                DialogService.ShowMessage(Loc.T("保存失败"), Loc.T("日志保留天数必须是 1~3650 的数字。"));
                 return false;
             }
 
@@ -444,7 +515,7 @@ namespace RFIDPostPro.App.ViewModels
             // 顶栏品牌与产线名即时刷新（设计稿：切换即时生效，不用重启）
             _main.RefreshBranding();
 
-            _main.Logs.AppendNotice("系统设置已保存");
+            _main.Logs.AppendNotice(Loc.T("系统设置已保存"));
             return true;
         }
 
@@ -458,7 +529,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch (Exception ex)
             {
-                DialogService.ShowMessage("打开目录失败", ex.Message);
+                DialogService.ShowMessage(Loc.T("打开目录失败"), ex.Message);
             }
         }
 
@@ -466,33 +537,29 @@ namespace RFIDPostPro.App.ViewModels
         {
             int n = _host.Pending == null ? 0 : _host.Pending.Count;
 
-            bool? ok = DialogService.ShowConfirmClear("确认清空待发队列",
-                "确定清空待发队列？\n\n当前队列有 " + n + " 条尚未上报成功的记录，"
-                + "清空后这些数据将永久丢失，且不可恢复。");
+            bool? ok = DialogService.ShowConfirmClear(Loc.T("确认清空待发队列"),
+                Loc.F("确定清空待发队列？\n\n当前队列有 {0} 条尚未上报成功的记录，清空后这些数据将永久丢失，且不可恢复。", n));
             if (ok != true) return;
 
             _host.ClearPendingQueue();
-            _main.Logs.AppendNotice("待发队列已清空（丢弃 " + n + " 条）");
-            DialogService.ShowMessage("已清空", "待发队列已清空，丢弃 " + n + " 条记录。");
+            _main.Logs.AppendNotice(Loc.F("待发队列已清空（丢弃 {0} 条）", n));
+            DialogService.ShowMessage(Loc.T("已清空"), Loc.F("待发队列已清空，丢弃 {0} 条记录。", n));
         }
 
         private void ClearDedup()
         {
-            bool? ok = DialogService.ShowConfirmClear("确认清空去重表",
-                "确定清空去重表？\n\n清空后，当前正在工位上的载体可能会被重复上报一次。");
+            bool? ok = DialogService.ShowConfirmClear(Loc.T("确认清空去重表"),
+                Loc.T("确定清空去重表？\n\n清空后，当前正在工位上的载体可能会被重复上报一次。"));
             if (ok != true) return;
 
             _host.ClearDedup();
-            _main.Logs.AppendNotice("去重表已清空");
+            _main.Logs.AppendNotice(Loc.T("去重表已清空"));
         }
 
         private void ResetAll()
         {
-            bool? ok = DialogService.ShowConfirmClear("确认重置全部配置",
-                "确定把全部配置重置为出厂默认值？\n\n"
-                + "· 设备列表、工位映射、MES 地址都会恢复默认\n"
-                + "· 原配置文件会备份为 appsettings.bad-时间戳.json\n"
-                + "· 此操作不可撤销");
+            bool? ok = DialogService.ShowConfirmClear(Loc.T("确认重置全部配置"),
+                Loc.T("确定把全部配置重置为出厂默认值？\n\n· 设备列表、工位映射、MES 地址都会恢复默认\n· 原配置文件会备份为 appsettings.bad-时间戳.json\n· 此操作不可撤销"));
             if (ok != true) return;
 
             _host.ApplySettings(Infrastructure.Storage.DefaultSettingsFactory.Create(), true);
@@ -500,8 +567,8 @@ namespace RFIDPostPro.App.ViewModels
             _main.Devices.Reload();
             _main.Stations.Reload();
 
-            _main.Logs.AppendNotice("全部配置已重置为默认值");
-            DialogService.ShowMessage("已重置", "配置已重置为默认值，设备正在按默认配置重连。");
+            _main.Logs.AppendNotice(Loc.T("全部配置已重置为默认值"));
+            DialogService.ShowMessage(Loc.T("已重置"), Loc.T("配置已重置为默认值，设备正在按默认配置重连。"));
         }
 
         private void TestMes()
@@ -527,13 +594,14 @@ namespace RFIDPostPro.App.ViewModels
                     RaiseAll(nameof(MesStatusText), nameof(MesStatusBrush));
 
                     if (ok)
-                        DialogService.ShowMessage("测试连接", "MES 服务器连接成功。");
+                        DialogService.ShowMessage(Loc.T("测试连接"), Loc.T("MES 服务器连接成功。"));
                     else
-                        DialogService.ShowMessage("测试连接失败",
-                            "无法连接 MES 服务器。\n\n原因：" + (err ?? "未知")
-                            + "\n\n请检查：\n· 服务器 IP 与端口是否正确\n· 本机与服务器是否在同一网段/可路由\n· 服务器程序是否已启动");
+                        DialogService.ShowMessage(Loc.T("测试连接失败"),
+                            Loc.F("无法连接 MES 服务器。\n\n原因：{0}\n\n请检查：\n· 服务器 IP 与端口是否正确\n· 本机与服务器是否在同一网段/可路由\n· 服务器程序是否已启动", err ?? Loc.T("未知")));
                 });
             });
         }
     }
 }
+
+

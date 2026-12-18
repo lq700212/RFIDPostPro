@@ -7,6 +7,7 @@ using RFIDPostPro.App.Services;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -53,8 +54,22 @@ namespace RFIDPostPro.App.ViewModels
         public ObservableCollection<string> ResultOptions { get; private set; }
 
         private string _carrierFilter = "";
-        private string _stationFilter = "全部工位";
-        private string _resultFilter = "全部结果";
+        /// <summary>
+        /// 「全部工位」的稳定哨兵值。
+        /// <para>
+        /// 【为什么用常量而不是中文字面量】筛选逻辑原来是
+        /// <c>_stationFilter != "全部工位"</c>——中文既当显示又当比较值，
+        /// 界面切英文后 <c>_stationFilter</c> 变成 "All stations"，比较永远成立，
+        /// <b>筛选静默失效</b>。这里用不可翻译的哨兵值，显示层单独翻译。
+        /// </para>
+        /// </summary>
+        private const string AllStationsKey = "__all_stations__";
+
+        /// <summary>「全部结果」的稳定哨兵值（同上，不可翻译）。</summary>
+        private const string AllResultsKey = "__all_results__";
+
+        private string _stationFilter = AllStationsKey;
+        private string _resultFilter = AllResultsKey;
         // 默认查「今天全天」：起点 00:00，终点 23:59（匹配时按含该整分钟处理）
         private DateTime _dateFrom = DateTime.Today;
         private DateTime _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
@@ -81,7 +96,7 @@ namespace RFIDPostPro.App.ViewModels
 
             PageRows = new ObservableCollection<RecordRowViewModel>();
             StationOptions = new ObservableCollection<string>();
-            ResultOptions = new ObservableCollection<string> { "全部结果", "REC", "ERR" };
+            ResultOptions = new ObservableCollection<string> { AllResultsKey, "REC", "ERR" };
 
             QueryCommand = new RelayCommand(DoQuery);
             ResetCommand = new RelayCommand(Reset);
@@ -171,7 +186,7 @@ namespace RFIDPostPro.App.ViewModels
 
         public string PageSummaryText
         {
-            get { return "共 " + _hitCount.ToString("N0") + " 条 · 每页 " + PageSize + " 条"; }
+            get { return Loc.F("共 {0} 条 · 每页 {1} 条", _hitCount.ToString("N0"), PageSize); }
         }
 
         public bool HasResult
@@ -282,7 +297,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             // 工位
-            if (!string.IsNullOrEmpty(_stationFilter) && _stationFilter != "全部工位")
+            if (!string.IsNullOrEmpty(_stationFilter) && _stationFilter != AllStationsKey)
             {
                 if (!string.Equals(r.StationId, _stationFilter, StringComparison.Ordinal)) return false;
             }
@@ -324,8 +339,8 @@ namespace RFIDPostPro.App.ViewModels
         private void Reset()
         {
             _carrierFilter = "";
-            _stationFilter = "全部工位";
-            _resultFilter = "全部结果";
+            _stationFilter = AllStationsKey;
+            _resultFilter = AllResultsKey;
             _dateFrom = DateTime.Today;
             _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
 
@@ -339,7 +354,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_filtered.Count == 0)
             {
-                DialogService.ShowMessage("导出数据", "当前没有查询结果，无法导出。");
+                DialogService.ShowMessage(Loc.T("导出数据"), Loc.T("当前没有查询结果，无法导出。"));
                 return;
             }
 
@@ -350,18 +365,30 @@ namespace RFIDPostPro.App.ViewModels
             string path = Infrastructure.Storage.CsvExporter.ExportRecords(_filtered, null);
             if (path == null)
             {
-                DialogService.ShowMessage("导出失败", "文件写入失败，请检查磁盘空间与目录权限。");
+                DialogService.ShowMessage(Loc.T("导出失败"), Loc.T("文件写入失败，请检查磁盘空间与目录权限。"));
                 return;
             }
 
-            _main.Logs.AppendNotice("已导出 " + _filtered.Count + " 条记录到 " + path);
-            DialogService.ShowMessage("导出完成", "已导出 " + _filtered.Count + " 条记录到：\n" + path);
+            _main.Logs.AppendNotice(Loc.F("已导出 {0} 条记录到 {1}", _filtered.Count, path));
+            DialogService.ShowMessage(Loc.T("导出完成"), Loc.F("已导出 {0} 条记录到：", _filtered.Count) + "\n" + path);
+        }
+
+        /// <summary>
+        /// 语言切换后刷新筛选下拉的显示文本。
+        /// <para>
+        /// 工位/结果是哨兵值 + FilterValue 转换器，转换器在取值时调 Loc.T，
+        /// 所以只要通知这两个属性重算即可；下拉项本身是字符串集合，不必逐个刷新。
+        /// </para>
+        /// </summary>
+        public void RefreshLanguage()
+        {
+            RaiseAll(nameof(StationFilter), nameof(ResultFilter));
         }
 
         private void ReloadStationOptions()
         {
             StationOptions.Clear();
-            StationOptions.Add("全部工位");
+            StationOptions.Add(AllStationsKey);
 
             if (_host.Settings == null || _host.Settings.Stations == null) return;
 
@@ -423,9 +450,9 @@ namespace RFIDPostPro.App.ViewModels
                     case MesResult.Err: return "ERR";
                     case MesResult.None:
                     default:
-                        if (_record.Status == ReadStatus.Failed) return "失败";
-                        if (_record.Status == ReadStatus.Skipped) return "未上报";
-                        return _record.ResendCount > 0 ? "重发中" : "待确认";
+                        if (_record.Status == ReadStatus.Failed) return Loc.T("失败");
+                        if (_record.Status == ReadStatus.Skipped) return Loc.T("未上报");
+                        return _record.ResendCount > 0 ? Loc.T("重发中") : Loc.T("待确认");
                 }
             }
         }
@@ -446,18 +473,20 @@ namespace RFIDPostPro.App.ViewModels
                 switch (_record.MesResult)
                 {
                     case MesResult.Rec:
-                        return "MES 已回 REC：服务器判定通过";
+                        return Loc.T("MES 已回 REC：服务器判定通过");
                     case MesResult.Err:
-                        return "MES 已回 ERR：服务器判定不通过";
+                        return Loc.T("MES 已回 ERR：服务器判定不通过");
                     case MesResult.None:
                     default:
                         if (_record.Status == ReadStatus.Failed)
-                            return "上报失败：已超过重发次数" + (_record.ResendCount > 0 ? "（重发 " + _record.ResendCount + " 次）" : "");
+                            return _record.ResendCount > 0
+                    ? Loc.F("上报失败：已超过重发次数（重发 {0} 次）", _record.ResendCount)
+                    : Loc.T("上报失败：已超过重发次数");
                         if (_record.Status == ReadStatus.Skipped)
-                            return "未上报：该读点的「上报」开关未打开，只采集不占去重窗口";
+                            return Loc.T("未上报：该读点的「上报」开关未打开，只采集不占去重窗口");
                         if (_record.ResendCount > 0)
-                            return "重发中：已重发 " + _record.ResendCount + " 次，尚未收到 MES 回执";
-                        return "待确认：已采集，尚未收到 MES 回执（检查「通用配置 → MES 对接」的上报闸门与 MES 连接）";
+                            return Loc.F("重发中：已重发 {0} 次，尚未收到 MES 回执", _record.ResendCount);
+                        return Loc.T("待确认：已采集，尚未收到 MES 回执（检查「通用配置 → MES 对接」的上报闸门与 MES 连接）");
                 }
             }
         }

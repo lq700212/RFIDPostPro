@@ -4,6 +4,7 @@ using System.Windows.Input;
 using Kaleidoscope.Security;
 using RFIDPostPro.App.Services;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -88,7 +89,7 @@ namespace RFIDPostPro.App.ViewModels
             CloseCommand = new RelayCommand(Close);
 
             _messageKind = "info";
-            _submitText = "立即激活";
+            _submitText = Loc.T("立即激活");
 
             LoadDeviceCode();
             RefreshState();
@@ -210,7 +211,7 @@ namespace RFIDPostPro.App.ViewModels
             string fp8, error;
             if (!LicenseGate.TryGetFingerprint(out fp8, out error))
             {
-                DeviceCode = "无法获取本机设备指纹：" + error;
+                DeviceCode = Loc.F("无法获取本机设备指纹：{0}", error);
                 _challenge = null;
                 return;
             }
@@ -229,38 +230,38 @@ namespace RFIDPostPro.App.ViewModels
             switch (LicenseGate.CurrentState)
             {
                 case LicenseState.Permanent:
-                    StateText = "已激活 · 永久授权";
-                    MetaText = "重装不用重新激活；换机需重新提供设备码。";
-                    BadgeText = "永久";
+                    StateText = Loc.T("已激活 · 永久授权");
+                    MetaText = Loc.T("重装不用重新激活；换机需重新提供设备码。");
+                    BadgeText = Loc.T("永久");
                     BadgeKind = "ok";
                     break;
 
                 case LicenseState.Trial:
                     int days = Math.Max(0, (LicenseGate.TrialExpiry.Date - DateTime.Now.Date).Days);
-                    StateText = "试用中 · 剩余 " + days + " 天";
-                    MetaText = "到期后停止采集，已存数据不丢；激活立即生效。";
-                    BadgeText = "试用";
+                    StateText = Loc.F("试用中 · 剩余 {0} 天", days);
+                    MetaText = Loc.T("到期后停止采集，已存数据不丢；激活立即生效。");
+                    BadgeText = Loc.T("试用");
                     BadgeKind = "warn";
                     break;
 
                 case LicenseState.Expired:
-                    StateText = "试用已到期 · 采集已停止";
-                    MetaText = "输入激活码后立即恢复采集。";
-                    BadgeText = "已过期";
+                    StateText = Loc.T("试用已到期 · 采集已停止");
+                    MetaText = Loc.T("输入激活码后立即恢复采集。");
+                    BadgeText = Loc.T("已过期");
                     BadgeKind = "ng";
                     break;
 
                 case LicenseState.FingerprintError:
-                    StateText = "设备指纹不符 · 需要重新激活";
-                    MetaText = "换主板或系统盘后需用新设备码重新签发。";
-                    BadgeText = "指纹异常";
+                    StateText = Loc.T("设备指纹不符 · 需要重新激活");
+                    MetaText = Loc.T("换主板或系统盘后需用新设备码重新签发。");
+                    BadgeText = Loc.T("指纹异常");
                     BadgeKind = "ng";
                     break;
 
                 default:
-                    StateText = "未激活";
-                    MetaText = "输入激活码后即可开始采集。";
-                    BadgeText = "未激活";
+                    StateText = Loc.T("未激活");
+                    MetaText = Loc.T("输入激活码后即可开始采集。");
+                    BadgeText = Loc.T("未激活");
                     BadgeKind = "idle";
                     break;
             }
@@ -275,12 +276,12 @@ namespace RFIDPostPro.App.ViewModels
             string error;
             if (ClipboardService.TrySetText(_deviceCode, out error))
             {
-                SetMessage("设备码已复制。", "ok");
+                SetMessage(Loc.T("设备码已复制。"), "ok");
                 return;
             }
 
             // 剪贴板被其他进程长期占用：不把原始 COM 异常糊满屏幕，选中输入框让用户 Ctrl+C
-            SetMessage("复制失败（剪贴板被占用），已选中设备码，请按 Ctrl+C 手动复制。", "ng");
+            SetMessage(Loc.T("复制失败（剪贴板被占用），已选中设备码，请按 Ctrl+C 手动复制。"), "ng");
             EventHandler handler = SelectDeviceCodeRequested;
             if (handler != null) handler(this, EventArgs.Empty);
         }
@@ -290,24 +291,24 @@ namespace RFIDPostPro.App.ViewModels
             string text, error;
             if (!ClipboardService.TryGetText(out text, out error))
             {
-                SetMessage("读取剪贴板失败（剪贴板被占用），请点输入框手动粘贴。", "ng");
+                SetMessage(Loc.T("读取剪贴板失败（剪贴板被占用），请点输入框手动粘贴。"), "ng");
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(text))
             {
-                SetMessage("剪贴板里没有文本。", "ng");
+                SetMessage(Loc.T("剪贴板里没有文本。"), "ng");
                 return;
             }
 
             CodeText = text.Trim();
-            SetMessage("已粘贴，点「立即激活」。", "info");
+            SetMessage(Loc.T("已粘贴，点「立即激活」。"), "info");
         }
 
         private void ClearCode()
         {
             CodeText = string.Empty;
-            SetMessage("已清空。", "info");
+            SetMessage(Loc.T("已清空。"), "info");
         }
 
         private void Submit()
@@ -323,7 +324,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (string.IsNullOrWhiteSpace(_codeText))
             {
-                SetMessage("请先粘贴激活码。", "ng");
+                SetMessage(Loc.T("请先粘贴激活码。"), "ng");
                 return;
             }
 
@@ -336,9 +337,9 @@ namespace RFIDPostPro.App.ViewModels
                 if (error == null)
                 {
                     _isActivated = true;
-                    SubmitText = "完成";
+                    SubmitText = Loc.T("完成");
                     RefreshState();
-                    SetMessage("激活成功，永久授权已生效。", "ok");
+                    SetMessage(Loc.T("激活成功，永久授权已生效。"), "ok");
 
                     Action cb = _onActivated;
                     if (cb != null) cb();
@@ -350,7 +351,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch (Exception ex)
             {
-                SetMessage("激活过程出错：" + ex.Message, "ng");
+                SetMessage(Loc.F("激活过程出错：{0}", ex.Message), "ng");
             }
             finally
             {
@@ -380,7 +381,7 @@ namespace RFIDPostPro.App.ViewModels
                 }
             }
 
-            CharCountText = n + " / 128 字符";
+            CharCountText = Loc.F("{0} / 128 字符", n);
         }
 
         private void SetMessage(string text, string kind)

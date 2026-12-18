@@ -8,6 +8,7 @@ using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 using RFIDPostPro.Infrastructure.Storage;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -218,7 +219,7 @@ namespace RFIDPostPro.App.ViewModels
             Raise(nameof(HasUnsavedChanges));
             Raise(nameof(CanSave));
 
-            SetStatus(dirty ? "有未保存的修改" : DefaultStatusText,
+            SetStatus(dirty ? Loc.T("有未保存的修改") : DefaultStatusText,
                       dirty ? "Warn" : "Plain");
         }
 
@@ -239,7 +240,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             UnmappedCount = total - mapped;
-            MappedText = "已映射 " + mapped + " / " + total;
+            MappedText = Loc.F("已映射 {0} / {1}", mapped, total);
         }
 
         private void SetStatus(string text, string tone)
@@ -311,9 +312,9 @@ namespace RFIDPostPro.App.ViewModels
                 _main.Overview.ReloadStations();
 
             if (_main != null && _main.Logs != null)
-                _main.Logs.AppendNotice("工位映射已保存");
+                _main.Logs.AppendNotice(Loc.T("工位映射已保存"));
 
-            SetStatus("已保存，映射已生效", "Ok");
+            SetStatus(Loc.T("已保存，映射已生效"), "Ok");
         }
 
         /// <summary>工位表缺号时补站级记录的默认名（<c>0001</c> → <c>1号站</c>）。</summary>
@@ -322,7 +323,7 @@ namespace RFIDPostPro.App.ViewModels
             if (string.IsNullOrEmpty(stationId)) return "";
             string trimmed = stationId.TrimStart('0');
             if (trimmed.Length == 0) trimmed = "0";
-            return trimmed + "号站";
+            return Loc.F("{0}号站", trimmed);
         }
 
         /// <summary>还原：丢弃所有草稿，重新按配置生成表格。</summary>
@@ -346,7 +347,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (HasUnsavedChanges)
             {
-                SetStatus("请先保存或还原当前映射修改，再批量建线", "Warn");
+                SetStatus(Loc.T("请先保存或还原当前映射修改，再批量建线"), "Warn");
                 return;
             }
 
@@ -359,13 +360,15 @@ namespace RFIDPostPro.App.ViewModels
             int stationCount = total / o.PointsPerStation;
             int readPointCount = stationCount * o.PointsPerStation;
 
-            string message =
-                "将按 " + o.DeviceCount + " 台 × " + o.AntennasPerDevice + " 口生成 "
-                + stationCount + " 个工位、" + readPointCount + " 个读点"
-                + (o.ReplaceExisting ? "，并清空现有工位表与映射" : "（只覆盖前 " + o.DeviceCount + " 台设备）")
-                + "。\n\n生成后仍可在表格里微调。继续吗？";
+            // 整句模板：不同语言语序不同，不能拆成多段拼接
+            string tail = o.ReplaceExisting
+                ? Loc.T("，并清空现有工位表与映射")
+                : Loc.F("（只覆盖前 {0} 台设备）", o.DeviceCount);
 
-            if (DialogService.ShowConfirmClear("批量建线", message) != true) return;
+            string message = Loc.F("将按 {0} 台 × {1} 口生成 {2} 个工位、{3} 个读点{4}。\n\n生成后仍可在表格里微调。继续吗？",
+                o.DeviceCount, o.AntennasPerDevice, stationCount, readPointCount, tail);
+
+            if (DialogService.ShowConfirmClear(Loc.T("批量建线"), message) != true) return;
 
             ApplyBatchBuild(o, stationCount, readPointCount, total);
         }
@@ -387,7 +390,7 @@ namespace RFIDPostPro.App.ViewModels
                 int n = readers.Count + 1;
                 ReaderConfig created = new ReaderConfig();
                 created.Id = "R" + n;
-                created.Name = "设备" + DefaultSettingsFactory.ChineseNumber(n);
+                created.Name = Loc.T("设备") + DefaultSettingsFactory.ChineseNumber(n);
                 created.Location = "";
                 created.Ip = "192.168.0." + (200 + n);
                 created.Port = 4001;
@@ -466,7 +469,7 @@ namespace RFIDPostPro.App.ViewModels
                 _main.Overview.ReloadStations();
 
             if (_main != null && _main.Logs != null)
-                _main.Logs.AppendNotice("批量建线：生成 " + stationCount + " 个工位 / " + readPointCount + " 个读点");
+                _main.Logs.AppendNotice(Loc.F("批量建线：生成 {0} 个工位 / {1} 个读点", stationCount, readPointCount));
 
             SetStatus("已生成并保存：" + stationCount + " 个工位、" + readPointCount + " 个读点、"
                     + total + " 个天线口", "Ok");
@@ -573,16 +576,16 @@ namespace RFIDPostPro.App.ViewModels
             if (unmapped == 0 && invalid == 0 && multiPoint == 0)
                 message = "映射校验通过：所有天线都已配置工位，一站多点也都填了读点名。";
             else
-                message = "映射校验结果：\n· 未映射天线 " + unmapped + " 个"
+                message = Loc.F("映射校验结果：\n· 未映射天线 {0} 个", unmapped)
                         + (invalid > 0 ? "\n· 工位号格式错误 " + invalid + " 处" + detail : "")
                         + (multiPoint > 0 && invalid == 0
                             ? "\n· 同一工位多读点但读点名为空 " + multiPoint + " 处" + detail
                             : "")
-                        + "\n\n未映射的天线读到标签也不会上报（没有工位号）；关闭「上报」的读点只采集、不生成记录。";
+                        + Loc.T("\n\n未映射的天线读到标签也不会上报（没有工位号）；关闭「上报」的读点只采集、不生成记录。");
 
-            DialogService.ShowMessage("映射校验", message);
+            DialogService.ShowMessage(Loc.T("映射校验"), message);
             if (_main != null && _main.Logs != null)
-                _main.Logs.AppendNotice("工位映射校验完成：未映射 " + unmapped + " 个");
+                _main.Logs.AppendNotice(Loc.F("工位映射校验完成：未映射 {0} 个", unmapped));
         }
 
         private Station FindStation(string stationId)

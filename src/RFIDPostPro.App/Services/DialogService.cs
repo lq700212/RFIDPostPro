@@ -253,6 +253,23 @@ namespace RFIDPostPro.App.Services
             return dialog.ShowDialog();
         }
 
+        /// <summary>
+        /// 界面与语言弹窗（显示语言 + 主题）。
+        /// <para>语言与主题都是即时生效项，所以这个弹窗没有"保存"按钮。</para>
+        /// </summary>
+        public static bool? ShowAppearance(SettingsViewModel vm)
+        {
+            if (vm == null) return false;
+
+            AppearanceDialog dialog = new AppearanceDialog();
+            dialog.DataContext = vm;
+
+            Window owner = GetOwner();
+            if (owner != null) dialog.Owner = owner;
+
+            return dialog.ShowDialog();
+        }
+
         /// <summary>关于软件弹窗（设计稿 dlg-about）。</summary>
         public static bool? ShowAbout(MainViewModel vm)
         {

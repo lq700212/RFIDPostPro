@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
@@ -46,7 +47,7 @@
             BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
             Padding="20,12">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button Content="确定"
+        <Button Content="{loc:Loc '确定'}"
                 Style="{StaticResource AppPrimaryButton}"
                 Command="{Binding CloseCommand}"
                 IsDefault="True"

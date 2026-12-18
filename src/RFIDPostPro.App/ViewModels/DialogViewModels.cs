@@ -9,6 +9,7 @@ using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Storage;
 using RFIDPostPro.Business;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -107,9 +108,9 @@ namespace RFIDPostPro.App.ViewModels
 
         public ReaderConfig Config { get; private set; }
 
-        public string TitleText { get { return _isNew ? "添加读写器" : "编辑读写器"; } }
+        public string TitleText { get { return _isNew ? Loc.T("添加读写器") : Loc.T("编辑读写器"); } }
 
-        public string SubtitleText { get { return _isNew ? "保存后自动尝试连接" : Config.AddressText; } }
+        public string SubtitleText { get { return _isNew ? Loc.T("保存后自动尝试连接") : Config.AddressText; } }
 
         public string Name
         {
@@ -167,16 +168,16 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>IP 输入框的标签随连接方式变：客户端填读写器 IP，服务端填"只接受这个来源 IP"。</summary>
         public string IpLabel
         {
-            get { return IsTcpClient ? "IP : 端口" : "来源 : 端口"; }
+            get { return IsTcpClient ? Loc.T("IP : 端口") : Loc.T("来源 : 端口"); }
         }
 
         public string TestHint
         {
             get
             {
-                if (IsSerialTransport) return "串口连接不做在线测试，保存后自动尝试打开串口";
-                if (IsTcpClient) return "保存前先测试连接";
-                return "服务端模式：保存后等待读写器主动接入";
+                if (IsSerialTransport) return Loc.T("串口连接不做在线测试，保存后自动尝试打开串口");
+                if (IsTcpClient) return Loc.T("保存前先测试连接");
+                return Loc.T("服务端模式：保存后等待读写器主动接入");
             }
         }
 
@@ -279,7 +280,7 @@ namespace RFIDPostPro.App.ViewModels
             if (!int.TryParse((_antennaCountText ?? "").Trim(), out antennaCount)
                 || antennaCount < 1 || antennaCount > 32)
             {
-                DialogService.ShowMessage("无法保存", "天线口数必须是 1~32 的整数，按设备实际物理口数填。");
+                DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("天线口数必须是 1~32 的整数，按设备实际物理口数填。"));
                 return;
             }
             cfg.AntennaCount = antennaCount;
@@ -311,14 +312,14 @@ namespace RFIDPostPro.App.ViewModels
 
             if (IsSerialTransport)
             {
-                TestResult = "串口模式不做在线测试：保存后会自动打开串口，连接状态在设备列表里看。";
+                TestResult = Loc.T("串口模式不做在线测试：保存后会自动打开串口，连接状态在设备列表里看。");
                 TestResultBrush = ThemeService.GetBrush("MutedBrush");
                 return;
             }
 
             if (!IsTcpClient)
             {
-                TestResult = "服务端模式不做在线测试：保存后本机监听端口，等读写器接入后状态会变成「已连接」。";
+                TestResult = Loc.T("服务端模式不做在线测试：保存后本机监听端口，等读写器接入后状态会变成「已连接」。");
                 TestResultBrush = ThemeService.GetBrush("MutedBrush");
                 return;
             }
@@ -328,7 +329,7 @@ namespace RFIDPostPro.App.ViewModels
             System.Net.IPAddress addr;
             if (!System.Net.IPAddress.TryParse(ip, out addr))
             {
-                TestResult = "IP 地址格式不正确";
+                TestResult = Loc.T("IP 地址格式不正确");
                 TestResultBrush = ThemeService.GetBrush("NgBrush");
                 return;
             }
@@ -336,13 +337,13 @@ namespace RFIDPostPro.App.ViewModels
             int port;
             if (!int.TryParse(_portText, out port) || port <= 0 || port > 65535)
             {
-                TestResult = "端口必须是 1~65535";
+                TestResult = Loc.T("端口必须是 1~65535");
                 TestResultBrush = ThemeService.GetBrush("NgBrush");
                 return;
             }
 
             IsTesting = true;
-            TestResult = "正在测试连接…";
+            TestResult = Loc.T("正在测试连接…");
             TestResultBrush = ThemeService.GetBrush("MutedBrush");
 
             // 后台线程测（绝不在 UI 线程连 TCP）
@@ -365,12 +366,12 @@ namespace RFIDPostPro.App.ViewModels
                     IsTesting = false;
                     if (ok)
                     {
-                        TestResult = "连接成功（" + ip + ":" + port + "）";
+                        TestResult = Loc.F("连接成功（{0}:{1}）", ip, port);
                         TestResultBrush = ThemeService.GetBrush("OkBrush");
                     }
                     else
                     {
-                        TestResult = "连接失败：" + (err ?? "未知原因");
+                        TestResult = Loc.F("连接失败：{0}", err ?? Loc.T("未知原因"));
                         TestResultBrush = ThemeService.GetBrush("NgBrush");
                     }
                 });
@@ -381,7 +382,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (string.IsNullOrWhiteSpace(_name))
             {
-                DialogService.ShowMessage("无法保存", "请填写设备名称。");
+                DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("请填写设备名称。"));
                 return;
             }
 
@@ -390,7 +391,7 @@ namespace RFIDPostPro.App.ViewModels
                 int port;
                 if (!int.TryParse(_portText, out port) || port <= 0 || port > 65535)
                 {
-                    DialogService.ShowMessage("无法保存", "端口必须是 1~65535 的数字，例如 4001。");
+                    DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("端口必须是 1~65535 的数字，例如 4001。"));
                     return;
                 }
 
@@ -399,7 +400,7 @@ namespace RFIDPostPro.App.ViewModels
                     System.Net.IPAddress addr;
                     if (!System.Net.IPAddress.TryParse((_ip ?? "").Trim(), out addr))
                     {
-                        DialogService.ShowMessage("无法保存", "IP 地址格式不正确，例如 192.168.0.171。");
+                        DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("IP 地址格式不正确，例如 192.168.0.171。"));
                         return;
                     }
                 }
@@ -412,8 +413,8 @@ namespace RFIDPostPro.App.ViewModels
                         System.Net.IPAddress addr;
                         if (!System.Net.IPAddress.TryParse(ip, out addr))
                         {
-                            DialogService.ShowMessage("无法保存",
-                                "来源 IP 格式不正确。留空表示接受任何来源，填写后只接受这个 IP 的接入。");
+                            DialogService.ShowMessage(Loc.T("无法保存"),
+                                Loc.T("来源 IP 格式不正确。留空表示接受任何来源，填写后只接受这个 IP 的接入。"));
                             return;
                         }
                     }
@@ -423,14 +424,14 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (string.IsNullOrWhiteSpace(_serialPort))
                 {
-                    DialogService.ShowMessage("无法保存", "请填写串口名，例如 COM3。");
+                    DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("请填写串口名，例如 COM3。"));
                     return;
                 }
 
                 int baud;
                 if (!int.TryParse(_baudRateText, out baud) || baud < 300)
                 {
-                    DialogService.ShowMessage("无法保存", "波特率必须是 300 以上的整数，例如 115200。");
+                    DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("波特率必须是 300 以上的整数，例如 115200。"));
                     return;
                 }
             }
@@ -441,8 +442,8 @@ namespace RFIDPostPro.App.ViewModels
                 int address;
                 if (!int.TryParse(addressText, out address) || address < 0 || address > 254)
                 {
-                    DialogService.ShowMessage("无法保存",
-                        "设备地址必须是 0~254 的整数。留空表示与全局地址一致（多台挂同一条 485 总线时每台必须不同）。");
+                    DialogService.ShowMessage(Loc.T("无法保存"),
+                        Loc.T("设备地址必须是 0~254 的整数。留空表示与全局地址一致（多台挂同一条 485 总线时每台必须不同）。"));
                     return;
                 }
             }
@@ -454,7 +455,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             if (!anyOn)
             {
-                DialogService.ShowMessage("无法保存", "至少要启用一个天线口，否则这台设备读不到任何标签。");
+                DialogService.ShowMessage(Loc.T("无法保存"), Loc.T("至少要启用一个天线口，否则这台设备读不到任何标签。"));
                 return;
             }
 
@@ -574,8 +575,8 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 var client = _host.FindReaderClient(_config.Id);
-                if (client == null) return "未初始化";
-                return client.IsConnected ? "已连接" : "断线重连中";
+                if (client == null) return Loc.T("未初始化");
+                return client.IsConnected ? Loc.T("已连接") : Loc.T("断线重连中");
             }
         }
 
@@ -676,7 +677,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (!_mapping.IsMapped) return "未映射";
+                if (!_mapping.IsMapped) return Loc.T("未映射");
                 return string.IsNullOrWhiteSpace(StationName)
                     ? _mapping.StationId
                     : _mapping.StationId + " " + StationName;
@@ -894,10 +895,12 @@ namespace RFIDPostPro.App.ViewModels
 
             int idWidth = (StartStationIdText ?? "").Trim().Length;
 
-            string text = "共 " + total + " 个天线口 → " + stations + " 个工位 × " + points + " 个读点";
-            if (left > 0) text += "；余下 " + left + " 个口不映射（界面标黄，可稍后手工补）";
-            text += "\n工位号：" + PadId(start, idWidth) + " ~ " + PadId(last, idWidth)
-                  + "，每个工位第 " + reportPoint + " 个读点负责上报（其余只读不报）";
+            // 整句模板：语序因语言而异，不能拆段拼接
+            string text = Loc.F("共 {0} 个天线口 → {1} 个工位 × {2} 个读点",
+                total, stations, points);
+            if (left > 0) text += Loc.F("；余下 {0} 个口不映射（界面标黄，可稍后手工补）", left);
+            text += Loc.F("\n工位号：{0} ~ {1}，每个工位第 {2} 个读点负责上报（其余只读不报）",
+                PadId(start, idWidth), PadId(last, idWidth), reportPoint);
 
             PreviewText = text;
         }
@@ -913,37 +916,37 @@ namespace RFIDPostPro.App.ViewModels
 
             if (!int.TryParse((_deviceCountText ?? "").Trim(), out devices) || devices < 1 || devices > 64)
             {
-                error = "设备数必须是 1~64 的整数";
+                error = Loc.T("设备数必须是 1~64 的整数");
                 return false;
             }
 
             if (!int.TryParse((_antennasPerDeviceText ?? "").Trim(), out perDevice) || perDevice < 1 || perDevice > 32)
             {
-                error = "每台天线口数必须是 1~32 的整数（4 口 / 8 口 / 16 口 / 32 口）";
+                error = Loc.T("每台天线口数必须是 1~32 的整数（4 口 / 8 口 / 16 口 / 32 口）");
                 return false;
             }
 
             if (!int.TryParse((_pointsPerStationText ?? "").Trim(), out points) || points < 1 || points > 8)
             {
-                error = "每站读点数必须是 1~8 的整数";
+                error = Loc.T("每站读点数必须是 1~8 的整数");
                 return false;
             }
 
             if (!int.TryParse((_stationStepText ?? "").Trim(), out step) || step < 1 || step > 1000)
             {
-                error = "工位号步长必须是 1~1000 的整数";
+                error = Loc.T("工位号步长必须是 1~1000 的整数");
                 return false;
             }
 
             if (!int.TryParse((_reportPointText ?? "").Trim(), out reportPoint) || reportPoint < 1 || reportPoint > points)
             {
-                error = "上报读点必须是第 1~" + points + " 个读点";
+                error = Loc.F("上报读点必须是第 1~{0} 个读点", points);
                 return false;
             }
 
             if (startText.Length == 0 || startText.Length > 8)
             {
-                error = "起始工位号必须是 1~8 位数字，例如 0001";
+                error = Loc.T("起始工位号必须是 1~8 位数字，例如 0001");
                 return false;
             }
 
@@ -951,7 +954,7 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (startText[i] < '0' || startText[i] > '9')
                 {
-                    error = "批量生成只支持纯数字工位号；带字母的工位号请手工配置";
+                    error = Loc.T("批量生成只支持纯数字工位号；带字母的工位号请手工配置");
                     return false;
                 }
             }

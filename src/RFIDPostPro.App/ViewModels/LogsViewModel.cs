@@ -8,6 +8,7 @@ using RFIDPostPro.App.Services;
 using RFIDPostPro.Infrastructure.Logging;
 using RFIDPostPro.Business;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -57,7 +58,17 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>当前筛选后的视图（界面绑定这个）。</summary>
         public ObservableCollection<LogRowViewModel> Rows { get; private set; }
 
-        private string _levelFilter = "全部级别";
+        /// <summary>
+        /// 「全部级别」的稳定哨兵值。
+        /// <para>
+        /// 【为什么用常量】筛选逻辑是 <c>_levelFilter == "全部级别"</c>——
+        /// 中文既当显示又当比较值，界面切英文后比较永远不成立、筛选静默失效。
+        /// 内部统一用不可翻译的哨兵值，显示层经 FilterValue 转换器翻译。
+        /// </para>
+        /// </summary>
+        private const string AllLevelsKey = "__all_levels__";
+
+        private LocalizedOption _levelFilter;
         private string _keyword = "";
         private bool _autoScroll = true;
 
@@ -65,7 +76,7 @@ namespace RFIDPostPro.App.ViewModels
         private long _warnCount;
         private long _errorCount;
 
-        public ObservableCollection<string> LevelOptions { get; private set; }
+        public ObservableCollection<LocalizedOption> LevelOptions { get; private set; }
 
         public ICommand ClearViewCommand { get; private set; }
         public ICommand OpenFolderCommand { get; private set; }
@@ -79,7 +90,14 @@ namespace RFIDPostPro.App.ViewModels
             _main = main;
 
             Rows = new ObservableCollection<LogRowViewModel>();
-            LevelOptions = new ObservableCollection<string> { "全部级别", "INFO", "WARN", "ERROR" };
+            LevelOptions = new ObservableCollection<LocalizedOption>
+            {
+                new LocalizedOption(AllLevelsKey, "全部级别"),
+                new LocalizedOption("INFO", "INFO"),
+                new LocalizedOption("WARN", "WARN"),
+                new LocalizedOption("ERROR", "ERROR")
+            };
+            _levelFilter = LevelOptions[0];
 
             ClearViewCommand = new RelayCommand(ClearView);
             OpenFolderCommand = new RelayCommand(OpenFolder);
@@ -88,7 +106,11 @@ namespace RFIDPostPro.App.ViewModels
                 host.Logger.EntryWritten += OnLogEntry;
         }
 
-        public string LevelFilter
+        /// <summary>
+        /// 当前级别筛选（LocalizedOption：显示走 Display，比较走 Key）。
+        /// <para>不能用裸字符串：中文既是显示值又是比较值，切语言后比较会静默失效。</para>
+        /// </summary>
+        public LocalizedOption LevelFilter
         {
             get { return _levelFilter; }
             set
@@ -96,6 +118,19 @@ namespace RFIDPostPro.App.ViewModels
                 if (!Set(ref _levelFilter, value)) return;
                 RebuildFromBuffer();
             }
+        }
+
+        /// <summary>
+        /// 语言切换后刷新下拉项的显示文本。
+        /// <para>
+        /// LocalizedOption.Display 是计算属性，但 WPF 不会自己知道"译文变了"，
+        /// 必须逐个发 PropertyChanged，否则下拉里仍显示旧语言（本项目实测过）。
+        /// </para>
+        /// </summary>
+        public void RefreshLanguage()
+        {
+            LocalizedOptions.RefreshAll(LevelOptions);
+            Raise(nameof(LevelFilter));
         }
 
         public string Keyword
@@ -143,7 +178,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_levelFilter == "全部级别" && string.IsNullOrWhiteSpace(_keyword))
+                if (_levelFilter != null && _levelFilter.Key == AllLevelsKey && string.IsNullOrWhiteSpace(_keyword))
                     return Rows.Count + " 行";
                 return Rows.Count + " 行 / 共 " + _buffer.Count + " 行";
             }
@@ -166,8 +201,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_buffer.Count == 0) return "日志会在程序运行过程中实时追加";
-                return "当前筛选条件下没有匹配行，可放宽级别或清空关键词";
+                if (_buffer.Count == 0) return Loc.T("日志会在程序运行过程中实时追加");
+                return Loc.T("当前筛选条件下没有匹配行，可放宽级别或清空关键词");
             }
         }
 
@@ -238,9 +273,9 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>一行是否命中当前筛选条件（级别 + 关键词）。</summary>
         private bool Matches(LogRowViewModel row)
         {
-            if (_levelFilter == "INFO" && row.Level != LogLevel.Info) return false;
-            if (_levelFilter == "WARN" && row.Level != LogLevel.Warn) return false;
-            if (_levelFilter == "ERROR" && row.Level != LogLevel.Error) return false;
+            if (_levelFilter != null && _levelFilter.Key == "INFO" && row.Level != LogLevel.Info) return false;
+            if (_levelFilter != null && _levelFilter.Key == "WARN" && row.Level != LogLevel.Warn) return false;
+            if (_levelFilter != null && _levelFilter.Key == "ERROR" && row.Level != LogLevel.Error) return false;
 
             if (!string.IsNullOrWhiteSpace(_keyword))
             {
@@ -302,12 +337,12 @@ namespace RFIDPostPro.App.ViewModels
             string dir = _host.Logger == null ? "" : _host.Logger.Directory;
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
             {
-                DialogService.ShowMessage("打开目录", "日志目录尚不存在：" + dir);
+                DialogService.ShowMessage(Loc.T("打开目录"), "日志目录尚不存在：" + dir);
                 return;
             }
 
             try { System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\""); }
-            catch (Exception ex) { DialogService.ShowMessage("打开目录失败", ex.Message); }
+            catch (Exception ex) { DialogService.ShowMessage(Loc.T("打开目录失败"), ex.Message); }
         }
     }
 

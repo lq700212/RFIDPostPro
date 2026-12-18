@@ -8,6 +8,7 @@ using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -30,7 +31,7 @@ namespace RFIDPostPro.App.ViewModels
     /// </summary>
     public class DevicesViewModel : ViewModelBase
     {
-        private const string DefaultStatusText = "点击名称 / 位置 / 地址直接编辑，改完点「保存修改」生效";
+        private static readonly string DefaultStatusText = Loc.T("点击名称 / 位置 / 地址直接编辑，改完点「保存修改」生效");
 
         private readonly AppHost _host;
         private readonly MainViewModel _main;
@@ -205,12 +206,12 @@ namespace RFIDPostPro.App.ViewModels
 
             if (dirty == _hasUnsavedChanges)
             {
-                if (dirty) SetStatus("有未保存的修改", "Warn");
+                if (dirty) SetStatus(Loc.T("有未保存的修改"), "Warn");
                 return;
             }
 
             HasUnsavedChanges = dirty;
-            SetStatus(dirty ? "有未保存的修改" : DefaultStatusText, dirty ? "Warn" : "Plain");
+            SetStatus(dirty ? Loc.T("有未保存的修改") : DefaultStatusText, dirty ? "Warn" : "Plain");
         }
 
         private void SetStatus(string text, string tone)
@@ -266,7 +267,7 @@ namespace RFIDPostPro.App.ViewModels
             // 工位页若有草稿会被一起丢弃，必须先让用户处理。
             if (_main != null && _main.Stations != null && _main.Stations.HasUnsavedChanges)
             {
-                SetStatus("工位映射页有未保存的修改，请先保存或还原后再保存设备配置", "Ng");
+                SetStatus(Loc.T("工位映射页有未保存的修改，请先保存或还原后再保存设备配置"), "Ng");
                 return;
             }
 
@@ -307,7 +308,7 @@ namespace RFIDPostPro.App.ViewModels
             if (_main != null && _main.Stations != null)
                 _main.Stations.Reload();
 
-            SetStatus("已保存，配置已生效", "Ok");
+            SetStatus(Loc.T("已保存，配置已生效"), "Ok");
             if (_main != null && _main.Logs != null)
                 _main.Logs.AppendNotice("设备配置已保存（" + Devices.Count + " 台）");
         }
@@ -323,12 +324,12 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_main != null && _main.Stations != null && _main.Stations.HasUnsavedChanges)
             {
-                DialogService.ShowMessage("添加设备", "工位映射页有未保存的修改，请先保存或还原后再添加设备。");
+                DialogService.ShowMessage(Loc.T("添加设备"), Loc.T("工位映射页有未保存的修改，请先保存或还原后再添加设备。"));
                 return;
             }
 
             if (HasUnsavedChanges &&
-                DialogService.ShowConfirmClear("添加设备", "当前有未保存的修改，继续添加会放弃这些修改。是否继续？") != true)
+                DialogService.ShowConfirmClear(Loc.T("添加设备"), Loc.T("当前有未保存的修改，继续添加会放弃这些修改。是否继续？")) != true)
                 return;
 
             ReaderConfig cfg = Infrastructure.Storage.DefaultSettingsFactory.CreateNewReader(_host.Settings.Reader.Devices);
@@ -353,7 +354,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (HasUnsavedChanges)
             {
-                DialogService.ShowMessage("设备详情", "请先保存或还原当前修改，再打开设备详情。");
+                DialogService.ShowMessage(Loc.T("设备详情"), Loc.T("请先保存或还原当前修改，再打开设备详情。"));
                 return;
             }
 
@@ -370,7 +371,7 @@ namespace RFIDPostPro.App.ViewModels
         private void ReconnectAll()
         {
             _host.Reconnect(null);
-            _main.Logs.AppendNotice("已请求全部设备立即重连");
+            _main.Logs.AppendNotice(Loc.T("已请求全部设备立即重连"));
         }
     }
 
@@ -395,7 +396,7 @@ namespace RFIDPostPro.App.ViewModels
         private string _portError;
 
         private bool _isConnected;
-        private string _statusText = "未连接";
+        private string _statusText = Loc.T("未连接");
         private bool _canMoveUp;
         private bool _canMoveDown;
 
@@ -777,7 +778,7 @@ namespace RFIDPostPro.App.ViewModels
             if (!Config.Enabled)
             {
                 IsConnected = false;
-                StatusText = "已停用";
+                StatusText = Loc.T("已停用");
                 return;
             }
 
@@ -786,7 +787,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (IsConnected)
             {
-                StatusText = "已连接";
+                StatusText = Loc.T("已连接");
             }
             else
             {

@@ -1,0 +1,112 @@
+<ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.AppearanceDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
+        Title="{loc:Loc '界面与语言'}"
+        Subtitle="{loc:Loc '显示语言 · 主题'}"
+        TitleBackground="{DynamicResource Brush.HeaderGrad}"
+        Width="580" SizeToContent="Height" MinHeight="320" MaxHeight="640"
+        WindowStartupLocation="CenterOwner"
+        CaptionHeight="46"
+        ShowInTaskbar="False"
+        Resizeable="False"
+        FontFamily="{DynamicResource Fn.UiFont}"
+        FontSize="{DynamicResource Fn.FontSize}">
+
+  <!--
+    界面与语言设置弹窗（设计稿 settings 的"外观"卡独立成窗）。
+
+    【为什么单独一个弹窗】设置项分三类（外观/语言、MES、日志与数据），
+    原来混在同一个长列表里，现场操作员改个语言要翻半天。这里把"看得到的观感"
+    收在一起：语言 + 主题，两项都是即时生效（不需要点保存）。
+
+    【语言下拉显示什么】用语言的自称（English / 日本語 / ئۇيغۇرچە …），
+    母语者一眼认得；代码后缀（en-US）给工程师核对语言包文件用。
+  -->
+  <Grid Background="{DynamicResource PanelBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="24,20,24,16">
+      <StackPanel>
+
+        <!-- ============ 显示语言 ============ -->
+        <TextBlock Text="{loc:Loc '显示语言'}" FontSize="15" FontWeight="SemiBold"
+                   Foreground="{DynamicResource FgBrush}" Margin="0,0,0,4" />
+        <TextBlock Text="{loc:Loc '切换后界面立即生效，不需要重启程序。'}"
+                   FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" Margin="0,0,0,10" />
+
+        <ComboBox Style="{StaticResource AppComboBox}"
+                  ItemsSource="{Binding LanguageOptions}"
+                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                  AutomationProperties.Name="{loc:Loc '显示语言'}"
+                  Margin="0,0,0,6">
+          <ComboBox.ItemTemplate>
+            <!-- 自定义模板里 SelectionBoxItemTemplate 才生效（模板直连 SelectionBoxItem），
+                 所以下拉项与选中项都走这个模板，不能用 DisplayMemberPath。 -->
+            <DataTemplate>
+              <TextBlock Text="{Binding DisplayText}" FontSize="14.5"
+                         Foreground="{DynamicResource FgBrush}"
+                         VerticalAlignment="Center" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Text="{loc:Loc '维吾尔文会整界面镜像（从右到左），其余语言从左到右。'}"
+                   FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" Margin="0,0,0,18" />
+
+        <Border Style="{StaticResource AppSeparator}" Margin="0,0,0,16" />
+
+        <!-- ============ 主题 ============ -->
+        <TextBlock Text="{loc:Loc '界面主题'}" FontSize="15" FontWeight="SemiBold"
+                   Foreground="{DynamicResource FgBrush}" Margin="0,0,0,4" />
+        <TextBlock Text="{loc:Loc '深色适合车间强光环境，浅色适合办公区。'}"
+                   FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" Margin="0,0,0,10" />
+
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <CheckBox Grid.Column="0" Style="{StaticResource AppSwitch}"
+                    IsChecked="{Binding IsDarkTheme, Mode=TwoWay}"
+                    AutomationProperties.Name="{loc:Loc '深色主题'}" />
+          <!-- 当前主题文案：直接绑两个 TextBlock 的 Visibility，避免在 Style.Setter 里用
+               标记扩展（Setter.Value 不接受 DynamicResource 包装，会抛 XamlParseException）。 -->
+          <TextBlock Grid.Column="1" FontSize="13" Text="{loc:Loc '当前：浅色主题'}"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" Margin="12,0,0,0"
+                     Visibility="{Binding IsDarkTheme, Converter={StaticResource InverseBoolToVis}}" />
+          <TextBlock Grid.Column="1" FontSize="13" Text="{loc:Loc '当前：深色主题'}"
+                     Foreground="{DynamicResource MutedBrush}"
+                     VerticalAlignment="Center" Margin="12,0,0,0"
+                     Visibility="{Binding IsDarkTheme, Converter={StaticResource BoolToVis}}" />
+        </Grid>
+
+        <TextBlock Text="{loc:Loc '也可以按 Ctrl+D 在深浅主题之间切换。'}"
+                   FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                   TextWrapping="Wrap" Margin="0,12,0,0" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{DynamicResource Panel2Brush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+            Padding="24,14">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="{loc:Loc '关闭'}" Style="{StaticResource AppPrimaryButton}"
+                IsCancel="True" IsDefault="True" Click="OnCloseClick" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</ui:ChromeDialogWindow>

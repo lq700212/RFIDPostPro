@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using Kaleidoscope.Security;
 using Kaleidoscope.UI.Views;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.App.ViewModels;
 using RFIDPostPro.App.Views;
 using RFIDPostPro.Business;
@@ -62,6 +63,12 @@ namespace RFIDPostPro.App
             LicenseGate.RegRootOverride = @"Software\RFIDPostPro\License";
 
             // ③ 宿主初始化（内部读配置，配置坏了会回退默认值并给 ConfigWarning）
+            //    【为什么语言要先读一次】Host.Initialize 内部会建日志器、装配设备，
+            //    期间会写"设备重连失败"这类日志。如果等 Host 初始化完再装语言，
+            //    这批启动日志就固定成了中文——切英文后现场看到日志还是中文。
+            //    这里先用一个轻量读取只取 ui.language，把语言装好再初始化宿主。
+            Loc.Initialize(PeekConfiguredLanguage());
+
             Host = new AppHost();
             try
             {
@@ -70,8 +77,8 @@ namespace RFIDPostPro.App
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    "程序初始化失败：\n\n" + ex.Message + "\n\n" + ex.StackTrace,
-                    "启动错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Services.Localization.Loc.F("程序初始化失败：\n\n{0}\n\n{1}", ex.Message, ex.StackTrace),
+                    Services.Localization.Loc.T("启动错误"), MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(1);
                 return;
             }
@@ -91,6 +98,18 @@ namespace RFIDPostPro.App
             //     尾部收敛：Blur ≤16、Depth ≤3（键值见 DialogShell*.xaml）。
             KxShellDefaults.UseContentClip = true;
 
+            // ③之三 语言（配置里的 ui.language）——必须早于主题与主窗：
+            //   · 语言包会按语种覆盖 Fn.UiFont（泰语/藏语/维吾尔文需要各自字体），
+            //     晚于主窗构造会先画一帧雅黑再跳字体；
+            //   · 维吾尔文要整界面 RTL，FlowDirection 必须在首次渲染前设好，
+            //     否则会看到"先从左到右画一遍、再整体翻过来"的抖动。
+            //   · 这里再装一次是"以宿主规范化后的配置为准"：PeekConfiguredLanguage
+            //     只是轻量预读（可能读到拼错的语种代码），Host 会把它规范成合法值。
+            Loc.Initialize(Host.Settings != null && Host.Settings.Ui != null
+                ? Host.Settings.Ui.Language
+                : null);
+            UiDirection.Initialize();
+
             // ④ 主题（配置里的 ui.theme）
             ThemeService.Apply(Host.Settings.Ui);
 
@@ -106,8 +125,8 @@ namespace RFIDPostPro.App
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    "主界面加载失败：\n\n" + ex.Message + "\n\n" + ex.StackTrace,
-                    "启动错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Services.Localization.Loc.F("主界面加载失败：\n\n{0}\n\n{1}", ex.Message, ex.StackTrace),
+                    Services.Localization.Loc.T("启动错误"), MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(1);
                 return;
             }
@@ -123,7 +142,7 @@ namespace RFIDPostPro.App
                 }
                 catch (Exception ex)
                 {
-                    Host.Logger?.Error("启动采集失败", ex);
+                    Host.Logger?.Error(Services.Localization.Loc.T("启动采集失败"), ex);
                 }
             }), DispatcherPriority.ApplicationIdle);
         }
@@ -145,6 +164,51 @@ namespace RFIDPostPro.App
             base.OnExit(e);
         }
 
+        /// <summary>
+        /// 轻量预读配置里的语言代码（只读 ui.language，不做任何校验/装配）。
+        /// <para>
+        /// 【为什么单独一个方法】语言必须在 <see cref="AppHost.Initialize"/> 之前装好，
+        /// 否则宿主初始化期间写的日志会固定成中文。但此时 Host 还没建，
+        /// 拿不到 Settings，只能直接读一次 JSON。
+        /// </para>
+        /// <para>
+        /// 读失败（文件不存在 / JSON 坏 / 字段缺失）一律返回 null，
+        /// 由 <see cref="Loc"/> 回落简体中文——启动链绝不因为预读失败而中断。
+        /// </para>
+        /// </summary>
+        private static string PeekConfiguredLanguage()
+        {
+            try
+            {
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+                if (!File.Exists(path)) return null;
+
+                using (System.Text.Json.JsonDocument doc =
+                    System.Text.Json.JsonDocument.Parse(
+                        File.ReadAllText(path, Encoding.UTF8),
+                        new System.Text.Json.JsonDocumentOptions
+                        {
+                            CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+                            AllowTrailingCommas = true
+                        }))
+                {
+                    System.Text.Json.JsonElement root = doc.RootElement;
+                    System.Text.Json.JsonElement ui;
+                    if (!root.TryGetProperty("Ui", out ui)) return null;
+
+                    System.Text.Json.JsonElement lang;
+                    if (!ui.TryGetProperty("Language", out lang)) return null;
+                    if (lang.ValueKind != System.Text.Json.JsonValueKind.String) return null;
+
+                    return lang.GetString();
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         // ================= 异常兜底 =================
 
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -152,14 +216,13 @@ namespace RFIDPostPro.App
             // UI 线程异常：记日志 + 弹一次框 + 标记已处理（不让程序直接死）
             try
             {
-                Host?.Logger?.Error("UI 线程未处理异常", e.Exception);
+                Host?.Logger?.Error(Services.Localization.Loc.T("UI 线程未处理异常"), e.Exception);
             }
             catch { }
 
             MessageBox.Show(
-                "程序遇到一个错误，但已阻止崩溃：\n\n" + e.Exception.Message
-                + "\n\n详细信息已写入日志。如反复出现请联系设备工程师。",
-                "运行错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Services.Localization.Loc.F("程序遇到一个错误，但已阻止崩溃：\n\n{0}\n\n详细信息已写入日志。如反复出现请联系设备工程师。", e.Exception.Message),
+                Services.Localization.Loc.T("运行错误"), MessageBoxButton.OK, MessageBoxImage.Warning);
 
             e.Handled = true;
         }
@@ -171,7 +234,7 @@ namespace RFIDPostPro.App
             {
                 Exception ex = e.ExceptionObject as Exception;
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("========== 后台线程未处理异常，进程即将退出 ==========");
+                sb.AppendLine(Loc.T("========== 后台线程未处理异常，进程即将退出 =========="));
                 sb.AppendLine(ex == null ? e.ExceptionObject?.ToString() : ex.ToString());
 
                 Host?.Logger?.Error(sb.ToString());
@@ -184,7 +247,7 @@ namespace RFIDPostPro.App
             // Task 的异常没人 await：记日志并标记已观察（否则会累积）
             try
             {
-                Host?.Logger?.Error("未观察的 Task 异常", e.Exception);
+                Host?.Logger?.Error(Services.Localization.Loc.T("未观察的 Task 异常"), e.Exception);
             }
             catch { }
 

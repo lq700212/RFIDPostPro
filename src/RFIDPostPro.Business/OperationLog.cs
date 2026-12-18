@@ -1,5 +1,6 @@
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Business
 {
@@ -28,10 +29,15 @@ namespace RFIDPostPro.Business
         {
             if (record == null) return "";
 
-            string action = record.Direction == ReadDirection.Out ? "离开记录" : "读到标签";
-            string line = action + "：X" + record.CarrierId + " @ " + record.StationId
-                + "（" + record.SourceText + "）";
-            if (!reportEnabled) line += "（未上报：上报闸门关闭）";
+            // 整句模板：语序因语言而异，不能拆段拼接
+            string action = record.Direction == ReadDirection.Out
+                ? LocCore.T("离开记录")
+                : LocCore.T("读到标签");
+
+            string line = LocCore.F("{0}：X{1} @ {2}（{3}）",
+                action, record.CarrierId, record.StationId, record.SourceText);
+
+            if (!reportEnabled) line += LocCore.T("（未上报：上报闸门关闭）");
             return line;
         }
 
@@ -41,13 +47,13 @@ namespace RFIDPostPro.Business
         /// </summary>
         public static string FormatUpload(string line, bool resend)
         {
-            return (resend ? "重发数据 " : "上传数据 ") + (line ?? "");
+            return (resend ? LocCore.T("重发数据 ") : LocCore.T("上传数据 ")) + (line ?? "");
         }
 
         /// <summary>服务器回复原文：<c>服务器回复数据  REC@X0028&amp;0006_1:OK</c>（两个空格，同参考程序）。</summary>
         public static string FormatMesReply(string rawLine)
         {
-            return "服务器回复数据  " + (rawLine ?? "");
+            return LocCore.T("服务器回复数据  ") + (rawLine ?? "");
         }
     }
 }

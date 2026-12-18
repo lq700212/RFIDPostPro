@@ -1,13 +1,14 @@
 <ui:ChromeDialogWindow x:Class="RFIDPostPro.App.Views.BatchBuildDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:BatchBuildViewModel}"
-        Title="批量建线"
+        Title="{loc:Loc '批量建线'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
         Width="600" MinHeight="480" MaxHeight="780"
         SizeToContent="Height"
@@ -28,7 +29,7 @@
         <Border Background="{DynamicResource InputBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="12,10" Margin="0,0,0,14">
-          <TextBlock Text="按设备数与每台口数一次性生成工位表和全部天线映射。常用结构「每站缓存 + 人工两个读点」一次成型，例外口再回映射页微调。"
+          <TextBlock Text="{loc:Loc '按设备数与每台口数一次性生成工位表和全部天线映射。常用结构「每站缓存 + 人工两个读点」一次成型，例外口再回映射页微调。'}"
                      TextWrapping="Wrap" FontSize="12.5" LineHeight="19"
                      Foreground="{DynamicResource MutedBrush}" />
         </Border>
@@ -39,14 +40,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="设备数" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '设备数'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding DeviceCountText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="设备数" />
-          <TextBlock Grid.Column="2" Text="台" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '设备数'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '台'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -56,14 +57,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="每台天线口数" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '每台天线口数'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding AntennasPerDeviceText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="每台天线口数" />
-          <TextBlock Grid.Column="2" Text="口（4 / 8 / 16 / 32）" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '每台天线口数'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '口（4 / 8 / 16 / 32）'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -73,14 +74,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="每站读点数" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '每站读点数'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding PointsPerStationText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="每站读点数" />
-          <TextBlock Grid.Column="2" Text="个（缓存 + 人工 = 2）" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '每站读点数'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '个（缓存 + 人工 = 2）'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -90,14 +91,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="起始工位号" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '起始工位号'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding StartStationIdText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="起始工位号" />
-          <TextBlock Grid.Column="2" Text="纯数字，保留前导零" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '起始工位号'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '纯数字，保留前导零'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -107,14 +108,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="工位号步长" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '工位号步长'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding StationStepText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="工位号步长" />
-          <TextBlock Grid.Column="2" Text="一般填 1" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '工位号步长'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '一般填 1'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -123,14 +124,14 @@
             <ColumnDefinition Width="110" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="工位名称模板" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '工位名称模板'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding StationNameTemplate, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="工位名称模板"
-                   ToolTip="可用变量：{n} 工位序号、{id} 工位号、{d} 设备序号" />
+                   AutomationProperties.Name="{loc:Loc '工位名称模板'}"
+                   ToolTip="{loc:Loc '可用变量：{n} 工位序号、{id} 工位号、{d} 设备序号'}" />
         </Grid>
 
         <Grid Margin="0,0,0,10">
@@ -138,14 +139,14 @@
             <ColumnDefinition Width="110" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="读点名模板" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '读点名模板'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding PointNameTemplate, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="读点名模板"
-                   ToolTip="可用变量：{p} 站内读点序号、{n} 工位序号、{a} 天线口号" />
+                   AutomationProperties.Name="{loc:Loc '读点名模板'}"
+                   ToolTip="{loc:Loc '可用变量：{p} 站内读点序号、{n} 工位序号、{a} 天线口号'}" />
         </Grid>
 
         <Grid Margin="0,0,0,10">
@@ -154,14 +155,14 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="上报读点" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '上报读点'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
                    VerticalContentAlignment="Center"
                    Text="{Binding ReportPointText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="上报读点序号" />
-          <TextBlock Grid.Column="2" Text="第几个读点负责过账，其余只读不报" FontSize="12" Margin="8,0,0,0"
+                   AutomationProperties.Name="{loc:Loc '上报读点序号'}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc '第几个读点负责过账，其余只读不报'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 
@@ -170,20 +171,20 @@
             <ColumnDefinition Width="110" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="清空现有映射" FontSize="13"
+          <TextBlock Grid.Column="0" Text="{loc:Loc '清空现有映射'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
           <StackPanel Grid.Column="1" Orientation="Horizontal">
             <CheckBox Style="{StaticResource AppSwitch}"
                       IsChecked="{Binding ReplaceExisting}"
-                      AutomationProperties.Name="清空现有映射" />
-            <TextBlock Text="先清空工位表与全部映射再生成（建议开启）" FontSize="12"
+                      AutomationProperties.Name="{loc:Loc '清空现有映射'}" />
+            <TextBlock Text="{loc:Loc '先清空工位表与全部映射再生成（建议开启）'}" FontSize="12"
                        Foreground="{DynamicResource MutedBrush}"
                        VerticalAlignment="Center" Margin="10,0,0,0" />
           </StackPanel>
         </Grid>
 
-        <TextBlock Text="模板变量：{n} 工位序号 · {id} 工位号 · {p} 站内读点序号 · {d} 设备序号 · {a} 天线口号"
+        <TextBlock Text="{loc:Loc '模板变量：{n} 工位序号 · {id} 工位号 · {p} 站内读点序号 · {d} 设备序号 · {a} 天线口号'}"
                    FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" Margin="0,0,0,10" />
 
@@ -206,11 +207,11 @@
             BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
             Padding="20,12">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button Content="取消" Style="{StaticResource AppGhostButton}"
+        <Button Content="{loc:Loc '取消'}" Style="{StaticResource AppGhostButton}"
                 Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
-        <Button Content="生成" Style="{StaticResource AppPrimaryButton}"
+        <Button Content="{loc:Loc '生成'}" Style="{StaticResource AppPrimaryButton}"
                 Command="{Binding GenerateCommand}" IsDefault="True"
-                AutomationProperties.Name="生成工位与映射" />
+                AutomationProperties.Name="{loc:Loc '生成工位与映射'}" />
       </StackPanel>
     </Border>
   </Grid>

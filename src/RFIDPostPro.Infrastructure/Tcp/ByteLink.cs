@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using Kaleidoscope.Utils;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -131,7 +132,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             catch (Exception ex)
             {
                 try { tcp.Close(); } catch { }
-                error = "打开连接失败：" + ex.Message;
+            error = LocCore.F("连接失败：{0}", ex.Message);
                 return false;
             }
         }
@@ -139,7 +140,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public int Read(byte[] buffer, int offset, int count, int timeoutMs)
         {
             NetworkStream stream = _stream;
-            if (stream == null) throw new IOException("连接未打开");
+                if (stream == null) throw new IOException(LocCore.T("链路未打开"));
 
             try
             {
@@ -162,7 +163,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public void Write(byte[] buffer, int offset, int count)
         {
             NetworkStream stream = _stream;
-            if (stream == null) throw new IOException("连接未打开");
+                if (stream == null) throw new IOException(LocCore.T("链路未打开"));
 
             stream.WriteTimeout = 3000;
             stream.Write(buffer, offset, count);
@@ -227,7 +228,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public string RemoteDescription
         {
-            get { return "监听 :" + _port + (_allowedIp == null ? "" : "（仅 " + _allowedIp + "）"); }
+            get { return LocCore.F("监听 :{0}{1}", _port, _allowedIp == null ? "" : LocCore.F("（允许 {0}）", _allowedIp)); }
         }
 
         /// <summary>
@@ -250,7 +251,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             error = null;
             if (_disposed)
             {
-                error = "链路已释放";
+                error = LocCore.T("链路已释放");
                 return false;
             }
 
@@ -271,8 +272,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             if (!_accepted.Wait(Math.Max(100, timeoutMs)))
             {
-                error = "等待对端接入超时（本机监听端口 " + _port
-                        + (string.IsNullOrEmpty(_lastAcceptError) ? "" : "；" + _lastAcceptError) + "）";
+                error = LocCore.F("等待对端接入超时（监听端口 {0}{1}）", _port,
+                            string.IsNullOrEmpty(_lastAcceptError) ? "" : "（" + _lastAcceptError + "）");
                 lock (_sync) { if (IsOpen) return true; }
                 return false;
             }
@@ -282,14 +283,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (IsOpen) return true;
             }
 
-            error = "对端接入后立即断开";
+            error = LocCore.T("对端关闭了连接（主动断开）");
             return false;
         }
 
         public int Read(byte[] buffer, int offset, int count, int timeoutMs)
         {
             NetworkStream stream = _stream;
-            if (stream == null) throw new IOException("尚无对端接入");
+                if (stream == null) throw new IOException(LocCore.T("尚无对端接入"));
 
             try
             {
@@ -310,7 +311,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public void Write(byte[] buffer, int offset, int count)
         {
             NetworkStream stream = _stream;
-            if (stream == null) throw new IOException("尚无对端接入");
+                if (stream == null) throw new IOException(LocCore.T("尚无对端接入"));
 
             stream.WriteTimeout = 3000;
             stream.Write(buffer, offset, count);
@@ -368,7 +369,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 }
                 catch (Exception ex)
                 {
-                    error = "监听端口 " + _port + " 失败（可能被占用）：" + ex.Message;
+            error = LocCore.F("连接端口 {0} 失败（可能被占用）：{1}", _port, ex.Message);
                     return false;
                 }
 
@@ -402,7 +403,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     if (!_running || _disposed) break;
 
                     // 监听器异常（网卡拔掉、端口失效）：记下来，稍后由 Open 重建监听
-                    _lastAcceptError = "监听异常：" + ex.Message;
+                        _lastAcceptError = LocCore.F("接收异常：{0}", ex.Message);
                     lock (_sync)
                     {
                         try { if (_listener != null) _listener.Stop(); } catch { }
@@ -420,7 +421,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (_allowedIp != null && !IsFromAllowed(client))
                 {
                     try { client.Close(); } catch { }
-                    _lastAcceptError = "拒绝了非指定来源的接入（只接受 " + _allowedIp + "）";
+                        _lastAcceptError = LocCore.F("拒绝了非指定来源的接入（只允许 {0}）", _allowedIp);
                     continue;
                 }
 
@@ -529,7 +530,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             }
             catch (Exception ex)
             {
-                error = "打开串口 " + _portName + " 失败（不存在或被占用）：" + ex.Message;
+            error = LocCore.F("打开串口 {0} 失败（不存在或占用）：{1}", _portName, ex.Message);
                 return false;
             }
         }
@@ -537,7 +538,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public int Read(byte[] buffer, int offset, int count, int timeoutMs)
         {
             System.IO.Ports.SerialPort port = _port;
-            if (port == null || !port.IsOpen) throw new IOException("串口未打开");
+                if (port == null || !port.IsOpen) throw new IOException(LocCore.T("串口未打开"));
 
             try
             {
@@ -553,7 +554,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public void Write(byte[] buffer, int offset, int count)
         {
             System.IO.Ports.SerialPort port = _port;
-            if (port == null || !port.IsOpen) throw new IOException("串口未打开");
+                if (port == null || !port.IsOpen) throw new IOException(LocCore.T("串口未打开"));
 
             port.Write(buffer, offset, count);
         }

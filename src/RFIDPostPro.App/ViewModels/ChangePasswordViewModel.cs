@@ -2,6 +2,7 @@ using System;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Security;
 
+using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
@@ -76,17 +77,17 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (string.IsNullOrEmpty(oldPassword))
             {
-                SetStatus("请输入原密码。", true);
+                SetStatus(Loc.T("请输入原密码。"), true);
                 return false;
             }
             if (newPassword != confirmPassword)
             {
-                SetStatus("两次输入的新密码不一致。", true);
+                SetStatus(Loc.T("两次输入的新密码不一致。"), true);
                 return false;
             }
             if (newPassword == oldPassword)
             {
-                SetStatus("新密码不能与原密码相同。", true);
+                SetStatus(Loc.T("新密码不能与原密码相同。"), true);
                 return false;
             }
 
@@ -94,7 +95,7 @@ namespace RFIDPostPro.App.ViewModels
             UserAccount check = _store.Verify(UserName, oldPassword);
             if (check == null)
             {
-                SetStatus("原密码不正确。", true);
+                SetStatus(Loc.T("原密码不正确。"), true);
                 return false;
             }
 
@@ -105,7 +106,7 @@ namespace RFIDPostPro.App.ViewModels
                 return false;
             }
 
-            SetStatus("密码已修改，下次登录请使用新密码。", false);
+            SetStatus(Loc.T("密码已修改，下次登录请使用新密码。"), false);
             return true;
         }
 

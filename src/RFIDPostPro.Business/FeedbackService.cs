@@ -6,6 +6,7 @@ using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Business
 {
@@ -174,7 +175,7 @@ namespace RFIDPostPro.Business
                 if (frame == null)
                 {
                     Interlocked.Increment(ref _commandFailed);
-                    RaiseWarn("反馈命令「" + template + "」无效：" + error);
+                    RaiseWarn(LocCore.F("反馈命令「{0}」无效：{1}", template, error));
                     return;
                 }
 
@@ -184,7 +185,7 @@ namespace RFIDPostPro.Business
             catch (Exception ex)
             {
                 Interlocked.Increment(ref _commandFailed);
-                RaiseWarn("反馈命令下发失败：" + ex.Message);
+                RaiseWarn(LocCore.F("反馈命令下发失败：{0}", ex.Message));
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Business
 {
@@ -274,7 +275,7 @@ namespace RFIDPostPro.Business
                     _failCount[id] = 0;
                     _nextAttempt[id] = 0;
                     // 只在"之前失败过"时提示恢复（边沿，不刷屏）
-                    if (prev > 0) RaiseNotice("设备[" + reader.Config.Name + "]（" + reader.Config.AddressText + "）重连成功！");
+                    if (prev > 0) RaiseNotice(LocCore.F("设备[{0}]（{1}）重连成功。", reader.Config.Name, reader.Config.AddressText));
                 }
                 else
                 {
@@ -290,8 +291,9 @@ namespace RFIDPostPro.Business
                     // 带地址：现场"设备三"到底是哪台、是不是 IP 配错/没接线，看这一行就能判断。
                     if (fails == 1 || fails % 5 == 0)
                     {
-                        RaiseNotice("设备[" + reader.Config.Name + "]（" + reader.Config.AddressText + "）重连失败（第 " + fails + " 次，"
-                            + (backoff / 1000) + " 秒后重试）：" + (error ?? "未知原因"));
+                        RaiseNotice(LocCore.F("设备[{0}]（{1}）重连失败，第 {2} 次，{3} 秒后重试（{4}）",
+                            reader.Config.Name, reader.Config.AddressText, fails,
+                            backoff / 1000, error ?? LocCore.T("未知原因")));
                     }
                 }
             }
@@ -328,7 +330,7 @@ namespace RFIDPostPro.Business
                     int prev = _mesFailCount;
                     _mesFailCount = 0;
                     _mesNextAttempt = 0;
-                    if (prev > 0) RaiseNotice("与服务器重连成功！");
+                    if (prev > 0) RaiseNotice(LocCore.T("MES 服务器重连成功。"));
                 }
                 else
                 {
@@ -338,8 +340,8 @@ namespace RFIDPostPro.Business
 
                     if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
                     {
-                        RaiseNotice("与服务器重连失败（第 " + _mesFailCount + " 次，"
-                            + (backoff / 1000) + " 秒后重试）：" + (error ?? "未知原因"));
+                        RaiseNotice(LocCore.F("MES 服务器重连失败，第 {0} 次，{1} 秒后重试（{2}）",
+                            _mesFailCount, backoff / 1000, error ?? LocCore.T("未知原因")));
                     }
                 }
             }

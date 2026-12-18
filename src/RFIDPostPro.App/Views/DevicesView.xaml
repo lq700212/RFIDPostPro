@@ -1,6 +1,7 @@
 <UserControl x:Class="RFIDPostPro.App.Views.DevicesView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -35,7 +36,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="CaretBrush" Value="{DynamicResource PrimaryBrush}" />
-      <Setter Property="ToolTip" Value="点击直接编辑，改完点「保存修改」生效" />
+      <Setter Property="ToolTip" Value="{loc:Loc '点击直接编辑，改完点「保存修改」生效'}" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
@@ -152,7 +153,7 @@
                   <TextBlock Text="▤" FontSize="13" Foreground="{DynamicResource PrimaryBrush}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-                <TextBlock Text="读写器" FontSize="15.5" FontWeight="Bold"
+                <TextBlock Text="{loc:Loc '读写器'}" FontSize="15.5" FontWeight="Bold"
                            Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding HeaderSubText}" FontSize="12.5"
@@ -162,10 +163,10 @@
 
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                           VerticalAlignment="Center">
-                <Button Content="添加设备" Style="{StaticResource AppPrimaryButton}"
+                <Button Content="{loc:Loc '添加设备'}" Style="{StaticResource AppPrimaryButton}"
                         Height="32" Padding="13,0" FontSize="13.5"
                         Command="{Binding AddDeviceCommand}" />
-                <Button Content="全部重连" Style="{StaticResource AppSmallButton}"
+                <Button Content="{loc:Loc '全部重连'}" Style="{StaticResource AppSmallButton}"
                         Margin="8,0,0,0" Command="{Binding ReconnectAllCommand}" />
               </StackPanel>
             </Grid>
@@ -189,16 +190,16 @@
                   <ColumnDefinition Width="64" />
                   <ColumnDefinition Width="88" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="1" Text="名称" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="1" Text="{loc:Loc '名称'}" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
-                <TextBlock Grid.Column="2" Text="连接" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="2" Text="{loc:Loc '连接'}" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
-                <TextBlock Grid.Column="3" Text="状态" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="3" Text="{loc:Loc '状态'}" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" Margin="14,0,0,0" />
-                <TextBlock Grid.Column="4" Text="顺序" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="4" Text="{loc:Loc '顺序'}" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TheadFgBrush}"
                            VerticalAlignment="Center" HorizontalAlignment="Center" />
               </Grid>
@@ -277,7 +278,7 @@
                                   SelectedItem="{Binding TransportInput, Mode=TwoWay}"
                                   DisplayMemberPath="Label"
                                   AutomationProperties.Name="{Binding TransportAutomationName}"
-                                  ToolTip="TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连" />
+                                  ToolTip="{loc:Loc 'TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连'}" />
 
                         <Grid Grid.Column="1" Margin="8,0,0,0"
                               Visibility="{Binding IsTcpTransport, Converter={StaticResource BoolToVis}}">
@@ -289,7 +290,7 @@
                           <TextBox Grid.Column="0" Style="{StaticResource DeviceIpBox}"
                                    Text="{Binding IpInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding IpAutomationName}"
-                                   ToolTip="TCP 客户端：读写器 IP；TCP 服务端：只接受这个来源 IP，留空 = 不限制" />
+                                   ToolTip="{loc:Loc 'TCP 客户端：读写器 IP；TCP 服务端：只接受这个来源 IP，留空 = 不限制'}" />
                           <TextBlock Grid.Column="1" Text=":" FontSize="13.5"
                                      FontFamily="{DynamicResource Fn.MonoFont}"
                                      Foreground="{DynamicResource MutedBrush}"
@@ -309,7 +310,7 @@
                           <TextBox Grid.Column="0" Style="{StaticResource DevicePortBox}"
                                    Text="{Binding SerialPortInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding SerialPortAutomationName}"
-                                   ToolTip="串口名，例如 COM3" />
+                                   ToolTip="{loc:Loc '串口名，例如 COM3'}" />
                           <TextBlock Grid.Column="1" Text="@" FontSize="13.5"
                                      FontFamily="{DynamicResource Fn.MonoFont}"
                                      Foreground="{DynamicResource MutedBrush}"
@@ -317,7 +318,7 @@
                           <TextBox Grid.Column="2" Style="{StaticResource DevicePortBox}"
                                    Text="{Binding BaudRateInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                    AutomationProperties.Name="{Binding BaudRateAutomationName}"
-                                   ToolTip="波特率，例如 115200" />
+                                   ToolTip="{loc:Loc '波特率，例如 115200'}" />
                         </Grid>
                       </Grid>
 
@@ -351,7 +352,7 @@
                                 CommandParameter="{Binding}" />
                       </StackPanel>
 
-                      <Button Grid.Column="5" Content="详情" Style="{StaticResource AppSmallButton}"
+                      <Button Grid.Column="5" Content="{loc:Loc '详情'}" Style="{StaticResource AppSmallButton}"
                               Height="28" Padding="10,0" FontSize="12.5"
                               HorizontalAlignment="Right" VerticalAlignment="Center"
                               Margin="0,0,14,0"
@@ -393,16 +394,16 @@
               </TextBlock>
 
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="还原" Style="{StaticResource AppGhostButton}"
+                <Button Content="{loc:Loc '还原'}" Style="{StaticResource AppGhostButton}"
                         Height="30" Padding="13,0" FontSize="12.5"
                         IsEnabled="{Binding HasUnsavedChanges}"
                         Command="{Binding RevertCommand}"
-                        AutomationProperties.Name="还原设备修改" />
-                <Button Content="保存修改" Style="{StaticResource AppPrimaryButton}"
+                        AutomationProperties.Name="{loc:Loc '还原设备修改'}" />
+                <Button Content="{loc:Loc '保存修改'}" Style="{StaticResource AppPrimaryButton}"
                         Height="30" Padding="15,0" FontSize="12.5" Margin="8,0,0,0"
                         IsEnabled="{Binding HasUnsavedChanges}"
                         Command="{Binding SaveCommand}"
-                        AutomationProperties.Name="保存设备修改" />
+                        AutomationProperties.Name="{loc:Loc '保存设备修改'}" />
               </StackPanel>
             </Grid>
           </Border>
@@ -417,7 +418,7 @@
               ClipToBounds="True">
         <StackPanel>
           <Button x:Name="CommHeaderButton" Click="OnToggleCommParams"
-                  AutomationProperties.Name="通讯参数"
+                  AutomationProperties.Name="{loc:Loc '通讯参数'}"
                   HorizontalContentAlignment="Stretch" Cursor="Hand">
             <Button.Template>
               <ControlTemplate TargetType="Button">
@@ -429,10 +430,10 @@
                       <TextBlock x:Name="Chevron" Text="⌄" FontSize="13"
                                  Foreground="{DynamicResource MutedBrush}"
                                  VerticalAlignment="Center" Margin="0,0,8,0" />
-                      <TextBlock Text="通讯参数" FontSize="13" FontWeight="Bold"
+                      <TextBlock Text="{loc:Loc '通讯参数'}" FontSize="13" FontWeight="Bold"
                                  Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock Text="默认值够用，不用改" FontSize="13"
+                    <TextBlock Text="{loc:Loc '默认值够用，不用改'}" FontSize="13"
                                Foreground="{DynamicResource MutedBrush}"
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                   </Grid>
@@ -453,7 +454,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="连接超时" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '连接超时'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -472,7 +473,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="读超时" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '读超时'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -491,7 +492,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="轮询间隔" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '轮询间隔'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -510,7 +511,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="校验算法" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '校验算法'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -529,7 +530,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="去重窗口" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '去重窗口'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -548,7 +549,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="重发间隔" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '重发间隔'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -567,7 +568,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="重发次数" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '重发次数'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -586,7 +587,7 @@
                   <ColumnDefinition Width="96" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="队列上限" FontSize="13"
+                <TextBlock Grid.Column="0" Text="{loc:Loc '队列上限'}" FontSize="13"
                            Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            Margin="0,0,12,0" />
@@ -611,13 +612,13 @@
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
         <TextBlock Text="▤" FontSize="38" Opacity="0.35"
                    Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
-        <TextBlock Text="还没有读写器" FontSize="19" FontWeight="SemiBold"
+        <TextBlock Text="{loc:Loc '还没有读写器'}" FontSize="19" FontWeight="SemiBold"
                    Foreground="{DynamicResource FgBrush}" HorizontalAlignment="Center"
                    Margin="0,10,0,0" />
-        <TextBlock Text="添加后自动尝试连接" FontSize="13"
+        <TextBlock Text="{loc:Loc '添加后自动尝试连接'}" FontSize="13"
                    Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"
                    Margin="0,6,0,0" />
-        <Button Content="添加" Style="{StaticResource AppPrimaryButton}"
+        <Button Content="{loc:Loc '添加'}" Style="{StaticResource AppPrimaryButton}"
                 Height="32" Padding="13,0" FontSize="13.5"
                 HorizontalAlignment="Center" Margin="0,16,0,0"
                 Command="{Binding AddDeviceCommand}" />

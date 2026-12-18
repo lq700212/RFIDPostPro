@@ -162,6 +162,79 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 - 换线只改配置：`CarrierDecimalBytes=0` 为整串转十进制；ASCII 编码标签改 `HexToAscii`；
   小端编码改 `ReverseHexToDecimal`（截取发生在反转之前）。
 
+## 国际化（8 种语言，改动界面文案前必读）
+
+> 支持简体中文 / 繁体中文 / 英语 / 日语 / 俄语 / 泰语 / 维吾尔文 / 藏语。
+> **维吾尔文整界面 RTL 镜像**。设置入口：齿轮菜单 →「界面与语言」，切换**立即生效**。
+
+### 架构（三层，别搞混）
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| Domain | `Domain/Localization/LocCore.cs` | 纯查表，零 UI 依赖。Business / Infrastructure 的日志与错误走这里 |
+| App 壳 | `App/Services/Localization/Loc.cs` | 读 JSON 语言包 → 装进 `Application.Resources` → 驱动 `DynamicResource` 重取 |
+| XAML | `App/Services/Localization/LocExtension.cs` | `{loc:Loc '中文原文'}`，内部转 `DynamicResource` |
+
+**键 = 简体中文原文**（不是 key001）。中文是基线语言，不维护中文包（恒等回落原文）。
+查不到译文时**回落中文原文**，所以忘翻不会让界面空白。
+
+### 写文案的四条规矩
+
+1. **XAML 一律 `{loc:Loc '原文'}`**，属性上还要加 `xmlns:loc`。
+   **绝不要用在 `<DataTrigger Value="中文">` 里**——那是比较条件，翻译会让比较永远不成立。
+2. **C# 文案一律 `Loc.T("...")` / `Loc.F("{0} ...", args)`**；
+   Business / Infrastructure 用 `LocCore.T` / `LocCore.F`。
+   **禁止字符串拼接**：`"前缀" + n + "后缀"` 在别的语言里语序不同，必须整句模板。
+3. **筛选器 / 下拉禁止拿中文当比较值**。中文既当显示又当比较值，
+   切语言后 `if (_filter != "全部工位")` 会静默失效。
+   用 `LocalizedOption`（显示走 `Display`、比较走 `Key`）或哨兵常量 + `FilterValue` 转换器。
+4. **自定义 ComboBox 模板下 `DisplayMemberPath` 不生效**（模板直连 `SelectionBoxItem`），
+   要显示 `LocalizedOption.Display` 必须用 `ItemTemplate`。
+
+### 加新文案的标准流程
+
+```powershell
+# 1. 改代码（XAML 用 {loc:Loc}，C# 用 Loc.T / Loc.F）
+# 2. 重建键清单（会把新文案收进来）
+python tools\i18n\build_keys.py
+# 3. 给 7 份语言包补译文（zh-CN 不用，它是基线）
+#    —— 手改 JSON 或写一次性脚本，术语查 tools\i18n\GLOSSARY.md
+# 4. 质量闸门：必须全 PASS 才算完
+python tools\i18n\verify_packs.py
+# 5. 真机目检（排版 / 字体 / RTL）
+dotnet build tools\LocShot\LocShot.csproj
+tools\LocShot\bin\Debug\net472\LocShot.exe
+```
+
+`verify_packs.py` 检查六项：漏翻、多余键、**占位符不一致**（`{0}` 少了会丢数据、
+多了会显示字面量）、空译文、译文残留中文、文字体系是否正确（防"整包贴英文"）。
+**占位符数量必须与原文完全一致**，顺序可以按语序调整。
+
+### 改完要额外验证的两件事
+
+- **切换即时生效**：`tools\LocSwitchTest` 用**同一个窗口对象**切换 中文→英文→维吾尔文→中文，
+  断言 `FlowDirection` 与 `IsRtl`。三张截图能看出"文案变了、方向变了、窗口没重建"。
+- **日志也翻译**：改 Business / Infrastructure 的日志后，把 `appsettings.json` 的
+  `Ui.Language` 改成 `en-US` 重启，看 `data/logs/*RunLog.txt` 是不是英文。
+
+### 坑位（都踩过）
+
+| 症状 | 根因 | 正确做法 |
+| --- | --- | --- |
+| 界面出现空白块，不是中文原文 | `DynamicResource` **找不到键时变空值**，不会回落原文 | 资源字典必须**先用全量键清单铺底**，再用语言包覆盖（`Loc.ApplyDictionary`） |
+| 切完语言"一半译文一半旧中文" | ① 工位状态是缓存字段；② `LocalizedOption.Display` 是计算属性 | `MainViewModel.OnLanguageChanged()` 里主动重算状态 + 逐个 `RefreshDisplay()` |
+| 切英文后启动日志还是中文 | `Loc.Initialize` 在 `Host.Initialize` **之后**，宿主初始化期间写的日志已固定 | 先 `PeekConfiguredLanguage()` 轻量预读配置，把语言装好再初始化宿主 |
+| 泰文/藏文/维吾尔文显示成方框 | 雅黑回退链里没有这些字形 | 语言包按语种覆盖 `Fn.UiFont`（Leelawadee UI / Microsoft Himalaya / Microsoft Uighur） |
+| 维吾尔文没镜像 | `Window` 的隐式样式在 WPF 里**不生效**（Window 不是 Control） | 代码里设 `FlowDirection`：已开窗口遍历改 + `Window.Loaded` 类处理器兜底新窗口 |
+| `Style.Setter.Value` 里写 `{loc:Loc}` 抛 `XamlParseException` | Setter.Value 不接受标记扩展包装 | 用两个 TextBlock + `Visibility` 转换器分支 |
+| 下拉里显示 `__all_stations__` | 哨兵值直接当显示文本 | 加 `ItemTemplate` + `FilterValue` 转换器，或改用 `LocalizedOption` |
+
+### 不翻译的东西（有意为之）
+
+- **用户配置数据**：设备名、工位名、公司名、产线名——现场自己填的内容，切语言后保持原样。
+- **技术标识**：MES / RFID / EPC / TID / TCP / IP / HEX / 配置路径 / 正则 / 命令字。
+- **日志里的原始报文**：十六进制串、EPC 原文（排障要对得上抓包）。
+
 ## 铁律（违反即返工）
 
 1. **文件编码必须 UTF-8**。写文件用 write/edit 工具。

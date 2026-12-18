@@ -1,6 +1,7 @@
 <UserControl x:Class="RFIDPostPro.App.Views.LogFeedView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -60,7 +61,7 @@
                        Foreground="{DynamicResource PrimaryBrush}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <TextBlock Text="实时日志" FontSize="15.5" FontWeight="Bold"
+          <TextBlock Text="{loc:Loc '实时日志'}" FontSize="15.5" FontWeight="Bold"
                      Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                      VerticalAlignment="Center" />
           <TextBlock Text="{Binding HeaderSubText}" FontSize="12.5"
@@ -68,10 +69,10 @@
                      Margin="8,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
 
-        <Button Content="打开目录" Style="{StaticResource FeedLink}"
+        <Button Content="{loc:Loc '打开目录'}" Style="{StaticResource FeedLink}"
                 HorizontalAlignment="Right" VerticalAlignment="Center"
                 Command="{Binding OpenFolderCommand}"
-                ToolTip="打开日志文件所在目录" />
+                ToolTip="{loc:Loc '打开日志文件所在目录'}" />
       </Grid>
     </Border>
 
@@ -85,20 +86,28 @@
                     VerticalContentAlignment="Center"
                     ItemsSource="{Binding LevelOptions}"
                     SelectedItem="{Binding LevelFilter, Mode=TwoWay}"
-                    ToolTip="按日志级别筛选" />
-          <TextBlock Text="自动滚动" FontSize="12"
+                    ToolTip="{loc:Loc '按日志级别筛选'}">
+            <!-- 自定义模板里 DisplayMemberPath 不生效（模板直连 SelectionBoxItem），
+                 必须用 ItemTemplate 才能显示 LocalizedOption.Display。 -->
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Display}" FontSize="12" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Text="{loc:Loc '自动滚动'}" FontSize="12"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="10,0,0,0" />
           <CheckBox Style="{StaticResource AppSwitch}" Margin="6,0,0,0"
                     VerticalAlignment="Center"
                     IsChecked="{Binding AutoScroll, Mode=TwoWay}"
-                    ToolTip="只在你停留在最新一行时自动滚动，往上翻历史不会被打断" />
+                    ToolTip="{loc:Loc '只在你停留在最新一行时自动滚动，往上翻历史不会被打断'}" />
         </StackPanel>
 
-        <Button Content="清空" Style="{StaticResource FeedLink}"
+        <Button Content="{loc:Loc '清空'}" Style="{StaticResource FeedLink}"
                 HorizontalAlignment="Right" VerticalAlignment="Center"
                 Command="{Binding ClearViewCommand}"
-                ToolTip="仅清空界面，日志文件保留" />
+                ToolTip="{loc:Loc '仅清空界面，日志文件保留'}" />
       </Grid>
     </Border>
 
@@ -208,7 +217,7 @@
         <TextBlock Text="≡" FontSize="30" Opacity="0.30"
                    Foreground="{DynamicResource MutedBrush}"
                    HorizontalAlignment="Center" />
-        <TextBlock Text="暂无日志" FontSize="14" FontWeight="SemiBold"
+        <TextBlock Text="{loc:Loc '暂无日志'}" FontSize="14" FontWeight="SemiBold"
                    Foreground="{DynamicResource FgBrush}"
                    HorizontalAlignment="Center" Margin="0,8,0,0" />
         <TextBlock Text="{Binding EmptyHintText}" FontSize="12"

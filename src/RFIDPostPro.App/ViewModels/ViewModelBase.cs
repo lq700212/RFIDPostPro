@@ -5,11 +5,12 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.App.ViewModels
 {
     /// <summary>
-    /// VM 基类：属性变更通知 + 跨线程 UI 封送 + 简单命令。
+    /// VM 基类：属性变更通知 + 跨线程 UI 封送 + 简单命令 + 语言切换自动刷新。
     ///
     /// <para>
     /// 【为什么不引 CommunityToolkit.Mvvm】<br/>
@@ -26,10 +27,70 @@ namespace RFIDPostPro.App.ViewModels
     /// 统一走 <see cref="UiInvoke"/>，不要各处自己 Dispatcher.Invoke——
     /// 那样容易漏判 HasShutdownStarted，退出时会抛 ObjectDisposedException。
     /// </para>
+    ///
+    /// <para>
+    /// 【语言切换为什么能自动刷新】<br/>
+    /// XAML 里的静态文案走 <c>{loc:Loc}</c>（DynamicResource，换字典自动重取）；
+    /// 但 VM 里拼出来的文案（"3 台设备断线"这类带数据的句子）存在字段里，
+    /// 换语言后必须重新算一遍。基类订阅 <see cref="LocCore.LanguageChanged"/>，
+    /// 收到通知就对<b>所有公开属性</b>发一次 PropertyChanged——
+    /// 不用每个 VM 手写"刷新哪些属性"，新增属性自动覆盖。
+    /// </para>
     /// </summary>
     public abstract class ViewModelBase : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
+
+        /// <summary>
+        /// 构造时订阅语言切换通知（子类构造末尾必须调一次，见 <see cref="EnableLanguageRefresh"/>）。
+        /// </summary>
+        protected ViewModelBase()
+        {
+            EnableLanguageRefresh();
+        }
+
+        /// <summary>
+        /// 订阅语言切换 → 全属性刷新。
+        /// <para>
+        /// 用弱引用不可行（VM 生命周期由主窗持有，与进程同寿），直接订阅即可；
+        /// VM 数量固定（十几个），不会泄漏。
+        /// </para>
+        /// </summary>
+        private void EnableLanguageRefresh()
+        {
+            LocCore.LanguageChanged += OnLanguageChanged;
+        }
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            // 换语言发生在 UI 线程（设置页点选），但保险起见仍走封送
+            UiInvoke(RaiseAllPublicProperties);
+        }
+
+        /// <summary>
+        /// 对所有公开可读属性发一次变更通知。
+        /// <para>
+        /// 反射只在换语言这一拍执行（不是每帧），十几个 VM × 几十个属性完全可接受；
+        /// 比每个 VM 手写一份"要刷新的属性名清单"可靠得多——新增属性不会漏。
+        /// </para>
+        /// </summary>
+        protected void RaiseAllPublicProperties()
+        {
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler == null) return;
+
+            System.Reflection.PropertyInfo[] properties =
+                GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+
+            for (int i = 0; i < properties.Length; i++)
+            {
+                System.Reflection.PropertyInfo p = properties[i];
+                if (!p.CanRead || p.GetIndexParameters().Length > 0) continue;
+
+                try { handler(this, new PropertyChangedEventArgs(p.Name)); }
+                catch { }
+            }
+        }
 
         /// <summary>触发属性变更通知。</summary>
         protected void Raise([CallerMemberName] string propertyName = null)
