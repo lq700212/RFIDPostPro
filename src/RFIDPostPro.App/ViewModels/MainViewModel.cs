@@ -60,7 +60,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.47";
+        private string _footVersionText = "v0.0.48";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -80,10 +80,10 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoStationsCommand { get; private set; }
         public ICommand GoRecordsCommand { get; private set; }
         public ICommand GoDiagnosticsCommand { get; private set; }
-        public ICommand GoProtocolCommand { get; private set; }
+        /// <summary>跳到调试助手并切到「MES 上报」分段（设置菜单「MES 诊断」用）。</summary>
+        public ICommand GoMesDiagnosticsCommand { get; private set; }        public ICommand GoProtocolCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
-        public ICommand OpenMesSelfTestCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
         public ICommand OpenAppearanceCommand { get; private set; }
         public ICommand OpenAboutCommand { get; private set; }
@@ -116,6 +116,11 @@ namespace RFIDPostPro.App.ViewModels
             GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
             GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
             GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
+            GoMesDiagnosticsCommand = new RelayCommand(() =>
+            {
+                SelectedPage = AppPage.Diagnostics;
+                Diagnostics.IsMesMode = true;
+            });
             GoProtocolCommand = new RelayCommand(() => SelectedPage = AppPage.Protocol);
             OpenActivateCommand = new RelayCommand(() =>
             {
@@ -126,11 +131,6 @@ namespace RFIDPostPro.App.ViewModels
             {
                 Settings.RefreshFromHost();
                 DialogService.ShowMes(Settings);
-            });
-            // 自测直接读 AppHost 当前生效配置构造独立 VM：不经过 Settings 草稿，也不改配置
-            OpenMesSelfTestCommand = new RelayCommand(() =>
-            {
-                DialogService.ShowMesSelfTest(new MesSelfTestViewModel(_host));
             });
             OpenLogsDataCommand = new RelayCommand(() =>
             {
@@ -456,7 +456,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.47";
+                    return "v0.0.48";
                 }
             }
         }
@@ -737,7 +737,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.47";
+                FootVersionText = "v0.0.48";
             }
         }
 

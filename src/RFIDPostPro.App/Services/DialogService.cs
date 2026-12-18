@@ -218,27 +218,6 @@ namespace RFIDPostPro.App.Services
             return dialog.ShowDialog();
         }
 
-        /// <summary>
-        /// MES 自测弹窗（发一帧看回包）。
-        /// <para>
-        /// 【为什么单开弹窗而不做进 MesDialog】自测是排障动作（独立连接发一帧、不保存配置），
-        /// 混进"MES 服务器"设置弹窗会让人误以为改参数就是改配置；独立弹窗打开即带当前配置，
-        /// 点一下就能给结论，现场不用记入口。
-        /// </para>
-        /// </summary>
-        public static bool? ShowMesSelfTest(MesSelfTestViewModel vm)
-        {
-            if (vm == null) return false;
-
-            MesSelfTestDialog dialog = new MesSelfTestDialog();
-            dialog.DataContext = vm;
-
-            Window owner = GetOwner();
-            if (owner != null) dialog.Owner = owner;
-
-            return dialog.ShowDialog();
-        }
-
         /// <summary>日志与数据弹窗（设计稿 dlg-logsdata）。</summary>
         public static bool? ShowLogsData(SettingsViewModel vm)
         {

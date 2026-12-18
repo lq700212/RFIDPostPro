@@ -680,8 +680,8 @@
                   </Button>
 
                   <Button Style="{StaticResource SetMenuItem}"
-                          AutomationProperties.Name="{loc:Loc 'MES 自测'}"
-                          Command="{Binding OpenMesSelfTestCommand}" Click="OnSetMenuActionClick">
+                          AutomationProperties.Name="{loc:Loc 'MES 诊断'}"
+                          Command="{Binding GoMesDiagnosticsCommand}" Click="OnSetMenuActionClick">
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -692,9 +692,9 @@
                         <TextBlock Text="◐" Style="{StaticResource SetMenuIconText}" />
                       </Border>
                       <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{loc:Loc 'MES 自测'}" FontSize="14.5" FontWeight="SemiBold"
+                        <TextBlock Text="{loc:Loc 'MES 诊断'}" FontSize="14.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="{loc:Loc '发一帧 · 看回包'}" FontSize="11.5"
+                        <TextBlock Text="{loc:Loc '报文对照 · 看回包'}" FontSize="11.5"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
                       </StackPanel>
                       <ctrl:ChipPresenter Grid.Column="2"

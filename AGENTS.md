@@ -309,6 +309,11 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | README 截图里工位/映射是老口径，与现场配置不符 | `JsonConfigRepository` 的相对路径按**程序集目录**解析，UiShot 传 `"appsettings.json"` 读到的是 `UiShot/bin/.../appsettings.json`（构建时复制的旧副本），不是运行目录 | harness 用绝对路径：`host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"))`；截图工具不要自己铺演示映射（`SeedExampleMappings` 已删除），直接用出厂配置截图 |
 | 映射页顶部标签/概览摘要在空口停用时误导（"全部启用""46 / 48 已映射"） | 标签只判 `AllMapped`（有没有工位号），不判启用；概览把"已映射"和"已启用"混成一个数。逐口表 48 口全映射、2 个空口不启用，于是显示成"漏配 2 个口" | 标签改「全部已映射」；概览分三态：全部启用→`48 个天线口`、全映射但有停用→`46 / 48 个天线口启用`、真有未映射→`X / 48 个天线口已映射` |
 | 摘要结论靠 `Detail.Contains("没有同网段")` 判断，改文案就静默失效 | 把中文提示语当机器可读标记用，提示一改字判断就失效，把"网段配错"误报成"设备没上电" | 引擎结果对象带固定 `Tag`（如 `subnet-mismatch`）给分支判断用，中文 `Detail` 只给人看；判断分支不碰文案 |
+| 「一上报就断开」分不清是报文格式问题还是端口上的服务不对 | 只发一帧永远无法区分：①报文格式不被接受（对端 `close()` 回 FIN）②6001 上不是 MES 应用（RST）③策略拒绝。三者都表现成"没有回包"，处置却完全不同 | 必须做**对照实验**：加一组「只连接不发送」。它也被断 = 与报文格式无关（`MesProbeRunner`，调试助手「MES 上报」分段）。结局必须分 `有回包` / `FIN` / `RST` / `超时` 四类，不能混报"无回包" |
+| 分段按钮文字塌成 0 宽、胶囊变成小方块 | `RadioButton` 模板里用 `TemplateBinding Content`，而 `Content` 挂的是 `{loc:Loc}`（内部转 DynamicResource）。TemplateBinding 是编译期单向优化，不做类型转换也不跟随资源更新 | 模板里改用 `Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"` |
+| 界面文案整片空白、不是中文原文 | 新增的 `{loc:Loc 'xxx'}` 键没进语言包（`_keys.json` 未重建 / 语言包缺条）。`DynamicResource` 找不到键时**变空值**，不会回落原文 | 加文案后必须 `python tools\i18n\build_keys.py` → 补 7 个语言包 → `verify_packs.py` 全 PASS |
+| 离屏截图里所有文案都是空白 | UiShot 没有走 `App.xaml.cs` 启动链，`Loc.Initialize` 没被调用，资源里没有语言键 | harness 里补 `Loc.Initialize(host.Settings.Ui.Language)`（`tools/UiShot/Program.cs`） |
+| `KxLiquidGlassBar` 整条看不见 | 它是 `Panel`，`MeasureOverride` 累加子项 `DesiredSize`；放在 `Width="Auto"` 的 Grid 列里且子项宽度未定时，会量出 0 | 放进 `Auto` 列前先确认子项内容能算出宽度；**不要**给整条或子项写死 `Width`（长文案会被裁成空白） |
 | 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画"满月"（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
 | 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；修改密码弹窗/用户管理的角色胶囊同一口径 |
 | 权限不同、区块多少不同的弹窗底部总有一大块空白（如用户管理非 dev 看不到"添加用户"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`，不要靠 `VerticalAlignment=Center` 把空白摊到上下 |

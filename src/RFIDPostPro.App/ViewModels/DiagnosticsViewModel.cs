@@ -118,6 +118,188 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>本次体检的原始结果（总结与复制报告都读它，不受界面行数影响）。</summary>
         private readonly List<ProbeStep> _probeSteps = new List<ProbeStep>();
 
+        // ==================== 工作流分段：读写器通讯 / MES 上报 ====================
+        //
+        // 【为什么用分段而不是塞进设备下拉】下拉只该负责"换对象"（设备一/设备二…），
+        // 塞进一个"MES"项等于让下拉同时换"对象 + 流程"，用户点开前不知道面板会整个变形。
+        // MES 也不是读写器，是另一个通讯对端，语义上就该独立成一档工作流。
+
+        private bool _isMesMode;
+
+        /// <summary>当前是否在「MES 上报」分段（false = 读写器通讯）。</summary>
+        public bool IsMesMode
+        {
+            get { return _isMesMode; }
+            set
+            {
+                if (!Set(ref _isMesMode, value)) return;
+                RaiseAll(nameof(IsReaderMode), nameof(WorkflowSubText), nameof(ReaderRowsVisible));
+            }
+        }
+
+        /// <summary>当前是否在「读写器通讯」分段（RadioButton 双向绑定用正向属性）。</summary>
+        public bool IsReaderMode
+        {
+            get { return !_isMesMode; }
+            set { if (value) IsMesMode = false; }
+        }
+
+        /// <summary>体检卡副标题：跟着分段走，告诉人这一档能干什么。</summary>
+        public string WorkflowSubText
+        {
+            get
+            {
+                return _isMesMode
+                    ? Loc.T("选目标 → 点诊断 → 按结论处理")
+                    : Loc.T("选设备 → 点开始 → 按提示做");
+            }
+        }
+
+        // ==================== MES 报文对照诊断 ====================
+        //
+        // 【为什么做「对照实验」而不是只发一帧】现场"一上报就断开"有三种可能，
+        // 表现都是"没有回包"：①报文格式不被接受；②6001 端口上不是 MES 应用；
+        // ③连接被策略拒绝。只发一帧永远分不清。加一组「只连接不发送」的对照组，
+        // 就能把①和②③一刀切开：对照组也被断 = 与报文无关。
+
+        /// <summary>MES 诊断的对照行（预铺 8 行：7 种报文 + 1 个本机回环）。</summary>
+        public ObservableCollection<MesProbeRowViewModel> MesProbeRows { get; private set; }
+
+        private string _mesHostText;
+        private string _mesPortText;
+        private string _mesCarrierText;
+        private string _mesStationText;
+        private bool _isMesProbing;
+        private bool _isMesAdvancedExpanded;
+
+        private string _mesSummaryText = Loc.T("点「报文对照诊断」，按 7 种格式依次打一遍，看哪种能拿到回包。");
+        private string _mesSummaryTone = "Plain";
+        private string _mesNextActionText;
+        private bool _hasMesNextAction;
+
+        /// <summary>本轮对照的原始结果（结论与复制报告都读它）。</summary>
+        private readonly List<MesProbeResult> _mesResults = new List<MesProbeResult>();
+
+        public RelayCommand RunMesProbeCommand { get; private set; }
+        public RelayCommand RunMesLoopbackCommand { get; private set; }
+        public RelayCommand CopyMesProbeReportCommand { get; private set; }
+        public RelayCommand ToggleMesAdvancedCommand { get; private set; }
+
+        /// <summary>MES 目标 IP（默认取当前配置，可临时改——现场未必按配置来）。</summary>
+        public string MesHostText
+        {
+            get { return _mesHostText; }
+            set { Set(ref _mesHostText, value); }
+        }
+
+        /// <summary>MES 目标端口。</summary>
+        public string MesPortText
+        {
+            get { return _mesPortText; }
+            set { Set(ref _mesPortText, value); }
+        }
+
+        /// <summary>测试用盘子号（不含 X 前缀）。</summary>
+        public string MesCarrierText
+        {
+            get { return _mesCarrierText; }
+            set { Set(ref _mesCarrierText, value); }
+        }
+
+        /// <summary>测试用工位号（不含 _1 后缀；后缀由变体自己加，才能对照出差异）。</summary>
+        public string MesStationText
+        {
+            get { return _mesStationText; }
+            set { Set(ref _mesStationText, value); }
+        }
+
+        /// <summary>是否正在诊断（按钮变文字 + 禁止重复点）。</summary>
+        public bool IsMesProbing
+        {
+            get { return _isMesProbing; }
+            private set
+            {
+                if (!Set(ref _isMesProbing, value)) return;
+                RaiseAll(nameof(MesProbeButtonText), nameof(CanEditMesTarget));
+            }
+        }
+
+        /// <summary>诊断期间不允许改目标，避免"测到一半换了 IP"。</summary>
+        public bool CanEditMesTarget
+        {
+            get { return !_isMesProbing; }
+        }
+
+        public string MesProbeButtonText
+        {
+            get { return _isMesProbing ? Loc.T("诊断中…") : Loc.T("报文对照诊断"); }
+        }
+
+        /// <summary>是否展开高级参数（行结束符说明 / 发送字节预览 / 本机回环）。</summary>
+        public bool IsMesAdvancedExpanded
+        {
+            get { return _isMesAdvancedExpanded; }
+            set
+            {
+                if (!Set(ref _isMesAdvancedExpanded, value)) return;
+                Raise(nameof(MesAdvancedToggleText));
+            }
+        }
+
+        public string MesAdvancedToggleText
+        {
+            get { return _isMesAdvancedExpanded ? Loc.T("收起高级参数") : Loc.T("高级参数"); }
+        }
+
+        /// <summary>一句人话结论。</summary>
+        public string MesSummaryText
+        {
+            get { return _mesSummaryText; }
+            private set { Set(ref _mesSummaryText, value); }
+        }
+
+        /// <summary>结论语气（Ok / Warn / Ng / Info / Plain）。</summary>
+        public string MesSummaryTone
+        {
+            get { return _mesSummaryTone; }
+            private set { Set(ref _mesSummaryTone, value); }
+        }
+
+        /// <summary>下一步建议（空 = 界面自动隐藏）。</summary>
+        public string MesNextActionText
+        {
+            get { return _mesNextActionText; }
+            private set { Set(ref _mesNextActionText, value); }
+        }
+
+        public bool HasMesNextAction
+        {
+            get { return _hasMesNextAction; }
+            private set { Set(ref _hasMesNextAction, value); }
+        }
+
+        /// <summary>发送字节预览（与生产同一套组帧口径，按第 1 组变体算）。</summary>
+        public string MesPayloadPreviewHex
+        {
+            get
+            {
+                MesProbeVariant v = BuildMesVariants()[1];
+                if (v == null || v.Payload == null) return "";
+                return MesSelfTest.FormatHex(v.Payload);
+            }
+        }
+
+        /// <summary>发送字节预览的文本形式（换行显示成字面 \r\n）。</summary>
+        public string MesPayloadPreviewText
+        {
+            get
+            {
+                MesProbeVariant v = BuildMesVariants()[1];
+                return v == null ? "" : v.PayloadText;
+            }
+        }
+
+
         /// <summary>新行追加（View 判断贴底滚动）。</summary>
         public event EventHandler RowsAppended;
 
@@ -137,6 +319,7 @@ namespace RFIDPostPro.App.ViewModels
 
             ProbeRows = new ObservableCollection<ProbeRowViewModel>();
             ProbeTargets = new ObservableCollection<ProbeTargetOption>();
+            MesProbeRows = new ObservableCollection<MesProbeRowViewModel>();
 
             ToggleCaptureCommand = new RelayCommand(ToggleCapture);
             ClearCommand = new RelayCommand(Clear);
@@ -145,9 +328,16 @@ namespace RFIDPostPro.App.ViewModels
             ToggleProbePanelCommand = new RelayCommand(ToggleProbePanel);
             CopyProbeReportCommand = new RelayCommand(CopyProbeReport);
 
+            RunMesProbeCommand = new RelayCommand(RunMesProbe, () => !IsMesProbing);
+            RunMesLoopbackCommand = new RelayCommand(RunMesLoopback, () => !IsMesProbing);
+            CopyMesProbeReportCommand = new RelayCommand(CopyMesProbeReport);
+            ToggleMesAdvancedCommand = new RelayCommand(() => IsMesAdvancedExpanded = !IsMesAdvancedExpanded);
+
             ReloadDeviceOptions();
             ReloadProbeTargets();
             ResetProbeRows();
+            ResetMesProbeRows();
+            ReloadMesTarget();
 
             // UI 定时器批量消费缓冲（200ms 一批）
             System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
@@ -514,11 +704,11 @@ namespace RFIDPostPro.App.ViewModels
                 DeviceOptions.Add(new LocalizedOption(cfg.Id, cfg.Name ?? cfg.Id));
             }
 
-            DeviceOptions.Add(new LocalizedOption("MES", "MES"));
+            DeviceOptions.Add(new LocalizedOption(MesProbeChannel, MesProbeChannel));
         }
 
         /// <summary>
-        /// 每次进入本页时刷新设备清单。
+        /// 进入本页时刷新设备清单，并按当前工作流预置目标。
         /// <para>
         /// 【为什么必须刷】体检下拉列的是"可检测设备"，来源是 appsettings.json 的
         /// reader.devices。现场调试的常见动作是：先在「设备与通讯」页把 IP 改对，
@@ -530,6 +720,8 @@ namespace RFIDPostPro.App.ViewModels
         {
             ReloadDeviceOptions();
             ReloadProbeTargets();
+            ReloadMesTarget();
+            ResetMesProbeRows();
         }
 
         // ==================== 通信体检：公开属性 ====================
@@ -590,7 +782,24 @@ namespace RFIDPostPro.App.ViewModels
         public bool IsProbeExpanded
         {
             get { return _isProbeExpanded; }
-            private set { if (Set(ref _isProbeExpanded, value)) Raise(nameof(ProbePanelToggleText)); }
+            private set
+            {
+                if (!Set(ref _isProbeExpanded, value)) return;
+                RaiseAll(nameof(ProbePanelToggleText), nameof(ReaderRowsVisible));
+            }
+        }
+
+        /// <summary>
+        /// 读写器档的结果区是否可见（= 在这档 且 面板展开）。
+        /// <para>
+        /// 【为什么要合成一个属性】Visibility 只能绑单个 bool，
+        /// 两个条件（分段 + 展开）用转换器组合会静默失败（见 AGENTS.md 坑位表：
+        /// InverseBool 返回 bool 绑 Visibility 会回落 Visible）。VM 里算好最稳。
+        /// </para>
+        /// </summary>
+        public bool ReaderRowsVisible
+        {
+            get { return !_isMesMode && _isProbeExpanded; }
         }
 
         public string ProbePanelToggleText
@@ -917,6 +1126,459 @@ namespace RFIDPostPro.App.ViewModels
                     return ProbeRows[i];
             }
             return null;
+        }
+
+        // ==================== MES 报文对照诊断：命令实现 ====================
+
+        /// <summary>
+        /// 一键跑完 7 种报文格式的对照实验。
+        ///
+        /// <para>
+        /// 【为什么 async void】命令接口没有返回值；内部异常全部捕获，不会带崩进程。
+        /// </para>
+        /// <para>
+        /// 【线程】<see cref="MesProbeRunner.RunAll"/> 是阻塞的，必须丢给 <c>Task.Run</c>；
+        /// 进度用 <see cref="Progress{T}"/> 回报，回调自动封送回 UI 线程。
+        /// </para>
+        /// </summary>
+        private async void RunMesProbe()
+        {
+            if (_isMesProbing) return;
+
+            int port;
+            if (!int.TryParse((_mesPortText ?? "").Trim(), out port) || port < 1 || port > 65535)
+            {
+                MesSummaryText = Loc.T("端口不对：请填 1~65535 之间的数字。");
+                MesSummaryTone = "Ng";
+                return;
+            }
+
+            string host = (_mesHostText ?? "").Trim();
+            if (host.Length == 0)
+            {
+                MesSummaryText = Loc.T("目标 IP 为空：请先填 MES 服务器地址。");
+                MesSummaryTone = "Ng";
+                return;
+            }
+
+            List<MesProbeVariant> variants = BuildMesVariants();
+            List<MesProbeResult> results = new List<MesProbeResult>();
+
+            IsMesProbing = true;
+            ResetMesProbeRows();
+            _mesResults.Clear();
+
+            MesSummaryText = Loc.T("正在按 7 种格式逐个诊断，请稍候…");
+            MesSummaryTone = "Info";
+            MesNextActionText = "";
+            HasMesNextAction = false;
+
+            IProgress<MesProbeResult> progress = new Progress<MesProbeResult>(OnMesProbeStep);
+
+            try
+            {
+                List<MesProbeResult> done = await Task.Run(() =>
+                    MesProbeRunner.RunAll(host, port, variants, 3000, 2000, r => ((IProgress<MesProbeResult>)progress).Report(r)));
+
+                if (done != null) results.AddRange(done);
+            }
+            catch (Exception ex)
+            {
+                MesSummaryText = Loc.F("诊断过程出错：{0}", ex.Message);
+                MesSummaryTone = "Ng";
+                IsMesProbing = false;
+                return;
+            }
+            finally
+            {
+                IsMesProbing = false;
+            }
+
+            _mesResults.Clear();
+            _mesResults.AddRange(results);
+
+            string tone, nextAction;
+            string conclusion = MesProbeRunner.BuildConclusion(results, out tone, out nextAction);
+            MesSummaryText = conclusion;
+            MesSummaryTone = tone;
+            MesNextActionText = nextAction ?? "";
+            HasMesNextAction = !string.IsNullOrWhiteSpace(nextAction);
+
+            try
+            {
+                if (_host != null && _host.Logger != null)
+                {
+                    _host.Logger.Info("MES 报文对照诊断 " + host + ":" + port + " → " + conclusion);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 本机回环：不经过网络，只验证本机发出的字节（尤其行结束符）与收发链路。
+        /// <para>
+        /// 【为什么要有】"MES 那边到底收到了什么"无法直接观察，但"本机发出去的字节对不对"
+        /// 可以本地证明。回环通过而远端被断，就能把责任明确划到网络/服务端。
+        /// </para>
+        /// </summary>
+        private async void RunMesLoopback()
+        {
+            if (_isMesProbing) return;
+
+            MesSelfTestOptions options = new MesSelfTestOptions
+            {
+                Host = (_mesHostText ?? "").Trim(),
+                Port = ParsePortOr(_mesPortText, 6001),
+                MessageText = "@X" + ((_mesCarrierText ?? "").Trim()) + "&" + ((_mesStationText ?? "").Trim()) + ":OK",
+                LineEndingText = "\\r\\n",
+                ConnectTimeoutMs = 3000,
+                ReplyTimeoutMs = 2000
+            };
+
+            IsMesProbing = true;
+            ResetMesProbeRows();
+            _mesResults.Clear();
+
+            MesSummaryText = Loc.T("正在本机回环自测，请稍候…");
+            MesSummaryTone = "Info";
+            MesNextActionText = "";
+            HasMesNextAction = false;
+
+            MesSelfTestResult result = null;
+            try
+            {
+                result = await Task.Run(() => MesSelfTest.RunLoopback(options, null));
+            }
+            catch (Exception ex)
+            {
+                MesSummaryText = Loc.F("回环自测出错：{0}", ex.Message);
+                MesSummaryTone = "Ng";
+                IsMesProbing = false;
+                return;
+            }
+            finally
+            {
+                IsMesProbing = false;
+            }
+
+            if (result != null)
+            {
+                MesSummaryText = result.Summary ?? "";
+                MesSummaryTone = MesProbeRunner.OutcomeTone(
+                    result.Success ? MesProbeOutcome.ReplyReceived : MesProbeOutcome.ClosedRst);
+                MesNextActionText = result.NextAction ?? "";
+                HasMesNextAction = !string.IsNullOrWhiteSpace(result.NextAction);
+
+                if (result.SentBytes != null && result.SentBytes.Length > 0)
+                    PublishMesFrame(true, result.SentBytes, Loc.T("回环自测发送"));
+                if (result.ReceivedBytes != null && result.ReceivedBytes.Length > 0)
+                    PublishMesFrame(false, result.ReceivedBytes, Loc.T("回环自测接收"));
+            }
+        }
+
+        /// <summary>把引擎报回来的一组结果写到界面行上（按 Key 定位）。</summary>
+        private void OnMesProbeStep(MesProbeResult result)
+        {
+            if (result == null) return;
+
+            MesProbeRowViewModel row = FindMesProbeRow(result.Key);
+            if (row != null) row.Apply(result);
+
+            // 把这一组的收发帧送进报文流：结论说"没回包"时，人还要能自己看字节
+            PublishVariantFrames(result);
+
+            // 诊断中实时更新结论条，别让人干等
+            if (result.Outcome == MesProbeOutcome.ReplyReceived)
+            {
+                MesSummaryText = Loc.F("已找到有回包的格式：第 {0} 组", IndexOfResult(result));
+                MesSummaryTone = "Ok";
+            }
+        }
+
+        /// <summary>把某一组的发送帧与接收帧送进报文流（对照组不发，只有"连接"这一条备注）。</summary>
+        private void PublishVariantFrames(MesProbeResult result)
+        {
+            if (result == null) return;
+
+            List<MesProbeVariant> variants = BuildMesVariants();
+            MesProbeVariant variant = null;
+            for (int i = 0; i < variants.Count; i++)
+            {
+                if (string.Equals(variants[i].Key, result.Key, StringComparison.Ordinal))
+                {
+                    variant = variants[i];
+                    break;
+                }
+            }
+
+            string tag = variant == null ? result.Key : ("[" + variant.IndexText + "] " + variant.Title);
+
+            if (variant != null && variant.Payload != null && variant.Payload.Length > 0)
+                PublishMesFrame(true, variant.Payload, Loc.F("对照诊断 {0} 发送", tag));
+
+            if (result.ReceivedBytes != null && result.ReceivedBytes.Length > 0)
+                PublishMesFrame(false, result.ReceivedBytes, Loc.F("对照诊断 {0} 回包", tag));
+        }
+
+        /// <summary>
+        /// 把自测/回环的帧送进报文流（筛选里可按「MES 自测」通道单独看）。
+        /// <para>
+        /// 【为什么要自动开抓包】报文流只在抓包开启时收帧（未订阅时生产侧零开销）。
+        /// 但诊断帧是本机刚发出的、量极小，用户点「诊断」就是想看字节——
+        /// 这时候让他先自己去点「开始抓包」是多余的一步。
+        /// </para>
+        /// </summary>
+        private void PublishMesFrame(bool isSend, byte[] raw, string note)
+        {
+            if (raw == null || raw.Length == 0) return;
+
+            if (!_isCapturing) ToggleCapture();   // 首次诊断时顺手开抓包
+
+            CommTraceEventArgs e = new CommTraceEventArgs();
+            e.IsSend = isSend;
+            e.Channel = MesProbeChannel;
+            e.Raw = raw;
+            e.Note = note;
+
+            OnTrace(this, e);   // 直接进缓冲，与生产抓包同一条路
+        }
+
+        private int IndexOfResult(MesProbeResult target)
+        {
+            for (int i = 0; i < _mesResults.Count; i++)
+            {
+                if (ReferenceEquals(_mesResults[i], target)) return i;
+            }
+            return 0;
+        }
+
+        /// <summary>按当前目标与配置铺出变体清单（发送字节预览也用它，保证所见即所发）。</summary>
+        private List<MesProbeVariant> BuildMesVariants()
+        {
+            MesSettings mes = _host == null || _host.Settings == null ? null : _host.Settings.Mes;
+
+            // 行结束符取当前配置：生产发什么，第 1 组就发什么
+            string ending = mes == null ? "\r\n" : MesMessageCodec.ResolveLineEnding(mes);
+            if (ending == null) ending = "\r\n";
+
+            return MesProbeRunner.BuildDefaultVariants(
+                (_mesCarrierText ?? "").Trim(), (_mesStationText ?? "").Trim(), ending);
+        }
+
+        /// <summary>按当前生效的 MES 配置预填目标与示例号。</summary>
+        private void ReloadMesTarget()
+        {
+            MesSettings mes = _host == null || _host.Settings == null ? null : _host.Settings.Mes;
+
+            _mesHostText = mes == null ? "" : (mes.Ip ?? "");
+            _mesPortText = mes == null ? "6001" : mes.Port.ToString();
+
+            // 示例号：用配置里第一个已映射天线的工位号，比写死 0006 更贴近现场
+            string station = "0006";
+            if (_host != null && _host.Settings != null && _host.Settings.Reader != null)
+            {
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count && station == "0006"; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null || cfg.Antennas == null) continue;
+
+                    for (int a = 0; a < cfg.Antennas.Count; a++)
+                    {
+                        AntennaMapping m = cfg.Antennas[a];
+                        if (m == null || !m.Enabled || !m.IsMapped) continue;
+                        station = m.StationId.Trim();
+                        break;
+                    }
+                }
+            }
+
+            _mesCarrierText = "0028";
+            _mesStationText = station;
+
+            RaiseAll(nameof(MesHostText), nameof(MesPortText),
+                     nameof(MesCarrierText), nameof(MesStationText),
+                     nameof(MesPayloadPreviewHex), nameof(MesPayloadPreviewText));
+        }
+
+        /// <summary>预铺对照行：7 种报文 + 说明，让用户点之前就知道会测什么。</summary>
+        private void ResetMesProbeRows()
+        {
+            MesProbeRows.Clear();
+
+            List<MesProbeVariant> variants = BuildMesVariants();
+            for (int i = 0; i < variants.Count; i++)
+            {
+                MesProbeVariant v = variants[i];
+                MesProbeRows.Add(new MesProbeRowViewModel(v.Key, v.IndexText, v.Title, v.Purpose, v.PayloadText));
+            }
+        }
+
+        private MesProbeRowViewModel FindMesProbeRow(string key)
+        {
+            for (int i = 0; i < MesProbeRows.Count; i++)
+            {
+                if (string.Equals(MesProbeRows[i].Key, key, StringComparison.OrdinalIgnoreCase))
+                    return MesProbeRows[i];
+            }
+            return null;
+        }
+
+        /// <summary>复制整份对照报告（现场发给 MES 工程师或开发者）。</summary>
+        private void CopyMesProbeReport()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(Loc.T("MES 报文对照诊断报告"));
+            sb.AppendLine(Loc.F("时间：{0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            sb.AppendLine(Loc.F("目标：{0} : {1}", _mesHostText ?? "", _mesPortText ?? ""));
+            sb.AppendLine(Loc.F("测试盘子号：X{0}    工位号：{1}", _mesCarrierText ?? "", _mesStationText ?? ""));
+            sb.AppendLine();
+
+            for (int i = 0; i < MesProbeRows.Count; i++)
+            {
+                MesProbeRowViewModel r = MesProbeRows[i];
+                sb.AppendLine(r.IndexText + ". " + r.StepTitle + " —— " + r.StatusText);
+
+                if (!string.IsNullOrWhiteSpace(r.PayloadText))
+                    sb.AppendLine("   发送：" + r.PayloadText);
+
+                if (!string.IsNullOrWhiteSpace(r.Detail))
+                    sb.AppendLine("   " + r.Detail);
+
+                if (!string.IsNullOrWhiteSpace(r.ReceivedText))
+                    sb.AppendLine("   回包：" + r.ReceivedText);
+
+                sb.AppendLine();
+            }
+
+            sb.AppendLine(Loc.F("结论：{0}", MesSummaryText ?? ""));
+            if (HasMesNextAction)
+                sb.AppendLine(Loc.F("下一步：{0}", MesNextActionText));
+
+            string error;
+            if (ClipboardService.TrySetText(sb.ToString(), out error))
+                _main.Logs.AppendNotice(Loc.T("MES 诊断报告已复制到剪贴板"));
+            else
+                _main.Logs.AppendNotice(Loc.F("复制失败（剪贴板被占用）：{0}", error));
+        }
+
+        private static int ParsePortOr(string text, int fallback)
+        {
+            int port;
+            return int.TryParse((text ?? "").Trim(), out port) && port >= 1 && port <= 65535 ? port : fallback;
+        }
+
+        /// <summary>报文流里 MES 自测/诊断帧的通道名（筛选下拉用它）。</summary>
+        public const string MesProbeChannel = "MES 自测";
+    }
+
+    /// <summary>
+    /// MES 对照诊断的一行（一种报文格式）。
+    ///
+    /// <para>
+    /// 【为什么单独一个类】行里要同时装"发送了什么"和"收到什么/怎么断的"，
+    /// 而 <see cref="ProbeRowViewModel"/> 是读写器体检专用（有 Advice / Evidence 两套字段）。
+    /// 硬塞会让两边都变难读。
+    /// </para>
+    /// </summary>
+    public class MesProbeRowViewModel : ViewModelBase
+    {
+        public MesProbeRowViewModel(string key, string indexText, string title, string purpose, string payloadText)
+        {
+            Key = key;
+            IndexText = indexText;
+            _stepTitle = title;
+            _purpose = purpose ?? "";
+            _payloadText = payloadText ?? "";
+            _statusText = Loc.T("待诊断");
+            _tone = "Plain";
+            _iconText = "○";
+            _detail = "";
+            _receivedText = "";
+        }
+
+        /// <summary>稳定标识（与 <see cref="MesProbeVariant.Key"/> 对应）。</summary>
+        public string Key { get; private set; }
+
+        /// <summary>序号（"0"~"6"）。</summary>
+        public string IndexText { get; private set; }
+
+        private string _stepTitle;
+        public string StepTitle
+        {
+            get { return _stepTitle; }
+            private set { Set(ref _stepTitle, value); }
+        }
+
+        private readonly string _purpose;
+        /// <summary>这一组想验证什么（悬停看）。</summary>
+        public string Purpose
+        {
+            get { return _purpose; }
+        }
+
+        private readonly string _payloadText;
+        /// <summary>实际发送的报文（换行显示成字面 \r\n）。</summary>
+        public string PayloadText
+        {
+            get { return _payloadText; }
+        }
+
+        private string _statusText;
+        public string StatusText
+        {
+            get { return _statusText; }
+            private set { Set(ref _statusText, value); }
+        }
+
+        private string _tone;
+        public string Tone
+        {
+            get { return _tone; }
+            private set { Set(ref _tone, value); }
+        }
+
+        private string _iconText;
+        public string IconText
+        {
+            get { return _iconText; }
+            private set { Set(ref _iconText, value); }
+        }
+
+        private string _detail;
+        /// <summary>结局说明（断开方式、耗时、异常文本）。</summary>
+        public string Detail
+        {
+            get { return _detail; }
+            private set { Set(ref _detail, value); }
+        }
+
+        private string _receivedText;
+        /// <summary>服务器回包原文（空 = 没收到）。</summary>
+        public string ReceivedText
+        {
+            get { return _receivedText; }
+            private set
+            {
+                if (!Set(ref _receivedText, value)) return;
+                Raise(nameof(ShowReceived));
+            }
+        }
+
+        public bool ShowReceived
+        {
+            get { return !string.IsNullOrWhiteSpace(_receivedText); }
+        }
+
+        /// <summary>把探针结果贴到这一行上。</summary>
+        public void Apply(MesProbeResult result)
+        {
+            if (result == null) return;
+
+            StatusText = MesProbeRunner.OutcomeText(result.Outcome);
+            Tone = MesProbeRunner.OutcomeTone(result.Outcome);
+            IconText = MesProbeRunner.OutcomeIcon(result.Outcome);
+            Detail = result.Detail ?? "";
+            ReceivedText = (result.ReceivedText ?? "").Trim();
         }
     }
 

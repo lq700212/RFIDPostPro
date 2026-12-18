@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Kaleidoscope.UI.Converters;
 using RFIDPostPro.App.Converters;
 using RFIDPostPro.App.Services;
+using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.App.ViewModels;
 using RFIDPostPro.App.Views;
 using RFIDPostPro.Business;
@@ -84,51 +85,55 @@ namespace UiShot
                 host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"));
                 ThemeService.Apply(true);           // 先截深色图（交付默认是浅色，见下）
 
+                // 语言包必须装：所有界面文案都是 {loc:Loc '原文'}（内部转 DynamicResource），
+                // 不 Initialize 的话资源键不存在，DynamicResource 找不到键会变空值
+                // （不是回落原文）——截出来的图整片空白，看不出排版问题。
+                Loc.Initialize(host.Settings != null && host.Settings.Ui != null
+                    ? host.Settings.Ui.Language
+                    : "zh-CN");
+
                 if (selftestDialog)
                 {
                     string shotDir = Path.Combine(Path.GetTempPath(), "rfidpostpro-uishot-selftest");
                     Directory.CreateDirectory(shotDir);
 
                     ThemeService.Apply(false);
-                    MesSelfTestViewModel dialogVm = new MesSelfTestViewModel(host);
-                    MesSelfTestDialog dialog = new MesSelfTestDialog
+
+                    MainViewModel shotVm = new MainViewModel(host);
+                    RFIDPostPro.Domain.Entities.UserAccount dev =
+                        host.Accounts == null ? null : host.Accounts.Verify("dev", "dev123");
+                    if (dev != null) Reflect.Call(shotVm, "SetCurrentUser", dev);
+
+                    MainWindow shotWin = new MainWindow
                     {
-                        DataContext = dialogVm,
+                        DataContext = shotVm,
                         WindowStartupLocation = WindowStartupLocation.Manual,
                         ShowActivated = false,
                         ShowInTaskbar = false,
                         Left = -20000,
-                        Top = -20000
+                        Top = -20000,
+                        Width = Width,
+                        Height = Height,
+                        WindowState = WindowState.Normal
                     };
-                    dialog.Show();
-                    Pump(dialog);
-                    Shot(dialog, shotDir, "mes_selftest_light_before.png");
+                    shotWin.Show();
+                    Pump(shotWin);
 
                     // 手动跑 Main 时 WPF 还没装 DispatcherSynchronizationContext；
                     // 补上后 await 续体才会像真实程序一样回到 UI 线程，async void 命令才能驱动界面。
                     System.Threading.SynchronizationContext.SetSynchronizationContext(
-                        new DispatcherSynchronizationContext(dialog.Dispatcher));
+                        new DispatcherSynchronizationContext(shotWin.Dispatcher));
 
-                    // 跑一次本地回环（不依赖 MES），等异步命令跑完再拍结果态
-                    dialogVm.RunLoopbackCommand.Execute(null);
-                    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-                    while (dialogVm.IsRunning && DateTime.UtcNow < deadline)
-                    {
-                        DoEvents(dialog);
-                        System.Threading.Thread.Sleep(20);
-                    }
-                    DoEvents(dialog);
-                    DoEvents(dialog);
-                    Shot(dialog, shotDir, "mes_selftest_light_after.png");
+                    // 切到调试助手的 MES 分段（初始态）
+                    // 必须先切页面再切分段：只设 IsMesMode 不会离开总览页
+                    shotVm.IsDiagnosticsPageSelected = true;
+                    shotVm.Diagnostics.IsMesMode = true;
+                    Pump(shotWin);
+                    Shot(shotWin, shotDir, "mes_probe_light_before.png");
 
-                    ThemeService.Apply(true);
-                    DoEvents(dialog);
-                    Shot(dialog, shotDir, "mes_selftest_dark_after.png");
-
-                    // 复现现场：本机假 MES 建立连接 → 读到一帧 → 立刻断开且 0 回包；
-                    // 验证真「开始自测」路径与失败态（红卡片 + 下一步建议）的排版。
-                    ThemeService.Apply(false);
-                    DoEvents(dialog);
+                    // 本机起一个假 MES：接受连接、读一帧、立刻关闭且不回包。
+                    // 用来复现现场「一上报就断开」，同时验证 7 组对照里
+                    // 「0 对照组能保持、1~6 全被断」这个关键判据是否显示正确。
                     System.Net.Sockets.TcpListener fakeMes =
                         new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
                     fakeMes.Start();
@@ -137,13 +142,28 @@ namespace UiShot
                     {
                         try
                         {
-                            using (System.Net.Sockets.TcpClient client = fakeMes.AcceptTcpClient())
+                            while (true)
                             {
-                                System.Net.Sockets.NetworkStream s = client.GetStream();
-                                byte[] buf = new byte[256];
-                                try { s.ReadTimeout = 2000; s.Read(buf, 0, buf.Length); } catch { }
-                                try { client.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch { }
-                                System.Threading.Thread.Sleep(50);
+                                using (System.Net.Sockets.TcpClient client = fakeMes.AcceptTcpClient())
+                                {
+                                    System.Net.Sockets.NetworkStream s = client.GetStream();
+                                    byte[] buf = new byte[256];
+                                    int got = 0;
+                                    try { s.ReadTimeout = 1200; got = s.Read(buf, 0, buf.Length); } catch { }
+
+                                    // 只有真的收到数据才关（模拟"解析失败主动 close"）；
+                                    // 对照组不发数据 → 保持连接，这样 0 组才能显示"超时无回"，
+                                    // 才验证得出"链路通、报文不被接受"这个关键判据。
+                                    if (got > 0)
+                                    {
+                                        try { client.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch { }
+                                        System.Threading.Thread.Sleep(30);
+                                    }
+                                    else
+                                    {
+                                        System.Threading.Thread.Sleep(1500);
+                                    }
+                                }
                             }
                         }
                         catch { }
@@ -152,23 +172,25 @@ namespace UiShot
                     fakeThread.IsBackground = true;
                     fakeThread.Start();
 
-                    dialogVm.MesHostText = "127.0.0.1";
-                    dialogVm.MesPortText = fakePort.ToString();
-                    dialogVm.MessageText = "@X1874&0002:OK";
-                    dialogVm.ReplyTimeoutText = "1500";
-                    dialogVm.RunSelfTestCommand.Execute(null);
-                    deadline = DateTime.UtcNow.AddSeconds(10);
-                    while (dialogVm.IsRunning && DateTime.UtcNow < deadline)
-                    {
-                        DoEvents(dialog);
-                        System.Threading.Thread.Sleep(20);
-                    }
-                    DoEvents(dialog);
-                    DoEvents(dialog);
-                    fakeThread.Join(3000);
-                    Shot(dialog, shotDir, "mes_selftest_light_fail.png");
+                    shotVm.Diagnostics.MesHostText = "127.0.0.1";
+                    shotVm.Diagnostics.MesPortText = fakePort.ToString();
+                    shotVm.Diagnostics.RunMesProbeCommand.Execute(null);
 
-                    dialog.Close();
+                    DateTime deadline = DateTime.UtcNow.AddSeconds(40);
+                    while (shotVm.Diagnostics.IsMesProbing && DateTime.UtcNow < deadline)
+                    {
+                        DoEvents(shotWin);
+                        System.Threading.Thread.Sleep(30);
+                    }
+                    DoEvents(shotWin);
+                    DoEvents(shotWin);
+                    Shot(shotWin, shotDir, "mes_probe_light_after.png");
+
+                    ThemeService.Apply(true);
+                    DoEvents(shotWin);
+                    Shot(shotWin, shotDir, "mes_probe_dark_after.png");
+
+                    shotWin.Close();
                     host.Dispose();
                     Environment.Exit(0);
                     return 0;

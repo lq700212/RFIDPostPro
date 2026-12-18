@@ -15,15 +15,25 @@
     ==================== 调试助手（通讯诊断升级版） ====================
 
     【页面结构】上「体检」下「抓包」，一页走完现场排障的两步：
-      ① 通不通  —— 6 步自动检测，每步给结论 + 该怎么办 + 原始报文
+      ① 通不通  —— 自动检测，每步给结论 + 该怎么办 + 原始报文
       ② 通什么  —— 报文流，实时看收发帧
 
-    【为什么合成一页】原来抓包在「通讯诊断」、体检要另开工具，
-    现场要在两个窗口之间对照报文，排障效率极低。合并后每步体检
-    的证据和报文流是同一个视角。
+    【两档工作流】标题栏用液态玻璃分段切「读写器通讯 / MES 上报」：
+      · 读写器通讯 —— 6 步硬件体检（配置 → 网段 → Ping → TCP → 固件 → 天线）
+      · MES 上报   —— 7 种报文格式对照诊断（含"只连接不发送"对照组）
+    两档共用下面同一个报文流：自测/诊断的收发帧会以「MES 自测」为通道名进流，
+    结论和原始字节在同一个视角，不用来回切窗口。
+
+    【为什么用分段而不是把 MES 塞进设备下拉】下拉只该负责"换对象"
+    （设备一/设备二…），塞一个"MES"进去等于让下拉同时换"对象 + 流程"，
+    用户点开前不知道面板会整个变形；MES 也不是读写器，是另一个通讯对端。
+
+    【为什么 MES 要做「对照实验」】现场"一上报就断开"有三种可能，表现都是
+    "没有回包"：①报文格式不被接受；②6001 端口上不是 MES 应用；③连接被策略拒绝。
+    只发一帧永远分不清。加一组「只连接不发送」的对照组就能一刀切开。
 
     【傻瓜式的三个做法】
-      1. 步骤预铺满 6 行（先告诉人要查什么，而不是空白等操作）；
+      1. 步骤预铺满（先告诉人要查什么，而不是空白等操作）；
       2. 每步失败都给具体动作（改哪张网卡、查什么线），不说"请检查网络"；
       3. 结论条只给一句人话 + 一个下一步，不让现场自己判断。
   -->
@@ -137,6 +147,60 @@
       <Setter Property="Padding" Value="12,2" />
       <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
+
+    <!--
+      工作流分段按钮（读写器通讯 / MES 上报）。
+
+      【纪律】选中底色必须 Transparent —— 底色由库 KxLiquidGlassBar 的胶囊绘制，
+      这里再画一层会整块盖住胶囊，切换时只剩色块瞬移、看不到滑动动效。
+      外观只做"文字 tab"：悬停淡底、选中主色 + Bold。
+
+      【为什么模板里用 ContentPresenter，且 Content 传 TextBlock 元素】
+      Content 上挂的是 {loc:Loc}（内部是 DynamicResource）。模板首次加载时
+      Content 拿到的可能是未解析的 ResourceReferenceExpression，此时：
+        · TemplateBinding Content → 文字宽度塌成 0（胶囊变方块）；
+        · Binding Content          → 直接抛「ResourceReferenceExpression 不是 Text 的有效值」。
+      正确做法：文案写在 Content 里的 TextBlock 上（loc 在 TextBlock 直接生效），
+      模板只负责呈现，不碰文案类型。
+    -->
+    <Style x:Key="SegmentItem" TargetType="RadioButton">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Root" Background="Transparent"
+                    CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter x:Name="Label" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="{DynamicResource RowHoverBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- MES 对照表：报文用等宽字体，方便逐字符核对 -->
+    <Style x:Key="MesPayloadText" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource BgBrush}">
@@ -148,23 +212,31 @@
 
       <!-- ============================================================
            体检卡
+
+           【为什么加 MaxHeight】MES 档有 7 张对照卡（2 列 4 行），
+           全部 Auto 高度会把下面的报文流挤成一条缝（现场必须能同时看
+           结论和原始字节）。给卡片封顶后，超出的对照卡在卡片内滚动，
+           报文流始终保留可用高度。
            ============================================================ -->
       <Border Grid.Row="0" Background="{DynamicResource PanelBrush}"
               BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
               CornerRadius="{DynamicResource CardCornerRadius}"
+              MaxHeight="470"
               Margin="0,0,0,14">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
           </Grid.RowDefinitions>
 
           <!-- ==== 标题栏 ==== -->
           <Border Grid.Row="0" Style="{StaticResource BandHeader}">
             <Grid>
               <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -177,31 +249,77 @@
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
 
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{loc:Loc '通信体检'}" FontSize="15.5" FontWeight="Bold"
-                           Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0" />
-                <TextBlock Text="{loc:Loc '选设备 → 点开始 → 按提示做'}" FontSize="12.5"
-                           Foreground="{DynamicResource MutedBrush}"
-                           Margin="10,0,0,0" VerticalAlignment="Center" />
-              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{loc:Loc '通信体检'}" FontSize="15.5" FontWeight="Bold"
+                         Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
+                         VerticalAlignment="Center" />
 
-              <Button Grid.Column="2" Content="{loc:Loc '复制报告'}"
+              <!-- 工作流分段：液态玻璃只画选中胶囊，按钮外观不动。
+                   必须给显式 Width —— KxLiquidGlassBar 是 Panel，在 Auto 列里
+                   测量宽度会算成 0（子项是按 Arrange 矩形定位的），整条会"消失"。 -->
+              <!-- 工作流分段：液态玻璃只画选中胶囊，按钮外观不动。
+                   宽度交给内容自己决定（KxLiquidGlassBar 的 MeasureOverride 会累加子项
+                   DesiredSize）；不要写死 Width —— 写死会让长文案被裁成空白。 -->
+              <ui:KxLiquidGlassBar Grid.Column="2" Height="26"
+                                   Margin="14,0,0,0" VerticalAlignment="Center"
+                                   ContentInset="0" ItemSpacing="2"
+                                   PillCornerRadius="8"
+                                   ActiveFill="{DynamicResource PrimaryDimBrush}">
+                <RadioButton Style="{StaticResource SegmentItem}" Margin="0" GroupName="DiagWorkflow"
+                             IsChecked="{Binding IsReaderMode, Mode=TwoWay}"
+                             ui:KxLiquidGlassBar.IsActive="{Binding IsReaderMode}"
+                             AutomationProperties.Name="{loc:Loc '读写器通讯检测'}">
+                  <TextBlock Text="{loc:Loc '读写器通讯'}" />
+                </RadioButton>
+                <RadioButton Style="{StaticResource SegmentItem}" Margin="0" GroupName="DiagWorkflow"
+                             IsChecked="{Binding IsMesMode, Mode=TwoWay}"
+                             ui:KxLiquidGlassBar.IsActive="{Binding IsMesMode}"
+                             AutomationProperties.Name="{loc:Loc 'MES 上报诊断'}">
+                  <TextBlock Text="{loc:Loc 'MES 上报'}" />
+                </RadioButton>
+              </ui:KxLiquidGlassBar>
+
+              <TextBlock Grid.Column="3" Text="{Binding WorkflowSubText}" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         Margin="12,0,0,0" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" />
+
+              <!-- 读写器通讯档的按钮 -->
+              <Button Grid.Column="4" Content="{loc:Loc '复制报告'}"
                       Style="{StaticResource AppGhostButton}"
                       Height="28" Padding="10,0" FontSize="12.5"
                       Margin="0,0,6,0"
                       AutomationProperties.Name="{loc:Loc '复制体检报告'}"
-                      Command="{Binding CopyProbeReportCommand}" />
+                      Command="{Binding CopyProbeReportCommand}"
+                      Visibility="{Binding IsReaderMode, Converter={StaticResource BoolToVis}}" />
 
-              <Button Grid.Column="3" Content="{Binding ProbePanelToggleText}"
+              <Button Grid.Column="5" Content="{Binding ProbePanelToggleText}"
                       Style="{StaticResource AppGhostButton}"
                       Height="28" Padding="10,0" FontSize="12.5"
                       AutomationProperties.Name="{loc:Loc '展开或收起体检面板'}"
-                      Command="{Binding ToggleProbePanelCommand}" />
+                      Command="{Binding ToggleProbePanelCommand}"
+                      Visibility="{Binding IsReaderMode, Converter={StaticResource BoolToVis}}" />
+
+              <!-- MES 档的按钮 -->
+              <Button Grid.Column="4" Content="{loc:Loc '复制报告'}"
+                      Style="{StaticResource AppGhostButton}"
+                      Height="28" Padding="10,0" FontSize="12.5"
+                      Margin="0,0,6,0"
+                      AutomationProperties.Name="{loc:Loc '复制 MES 诊断报告'}"
+                      Command="{Binding CopyMesProbeReportCommand}"
+                      Visibility="{Binding IsMesMode, Converter={StaticResource BoolToVis}}" />
+
+              <Button Grid.Column="5" Content="{Binding MesAdvancedToggleText}"
+                      Style="{StaticResource AppGhostButton}"
+                      Height="28" Padding="10,0" FontSize="12.5"
+                      AutomationProperties.Name="{loc:Loc '展开或收起高级参数'}"
+                      Command="{Binding ToggleMesAdvancedCommand}"
+                      Visibility="{Binding IsMesMode, Converter={StaticResource BoolToVis}}" />
             </Grid>
           </Border>
 
-          <!-- ==== 控制条：选设备 + IP + 端口 + 开始 ==== -->
-          <Border Grid.Row="1" Padding="16,12,16,6">
+          <!-- ==== 控制条：读写器档 ==== -->
+          <Border Grid.Row="1" Padding="16,12,16,6"
+                  Visibility="{Binding IsReaderMode, Converter={StaticResource BoolToVis}}">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -254,10 +372,125 @@
             </Grid>
           </Border>
 
-          <!-- ==== 结论条 ==== -->
+          <!-- ==== 控制条：MES 档（IP / 端口 / 盘子号 / 工位号 / 诊断） ==== -->
+          <Border Grid.Row="1" Padding="16,12,16,6"
+                  Visibility="{Binding IsMesMode, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="168" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="82" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="86" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="86" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" Text="{loc:Loc 'MES 目标'}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="32"
+                         FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                         Text="{Binding MesHostText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding CanEditMesTarget}"
+                         AutomationProperties.Name="{loc:Loc 'MES 服务器 IP'}"
+                         ToolTip="{loc:Loc 'MES 服务器 IP；默认取当前配置，可临时改（只对本次诊断生效）'}" />
+
+                <TextBlock Grid.Column="2" Text="{loc:Loc '端口'}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" Margin="12,0,8,0" />
+
+                <TextBox Grid.Column="3" Style="{StaticResource AppTextBox}" Height="32"
+                         FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                         Text="{Binding MesPortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding CanEditMesTarget}"
+                         AutomationProperties.Name="{loc:Loc 'MES 服务器端口'}" />
+
+                <TextBlock Grid.Column="4" Text="{loc:Loc '盘子号'}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" Margin="12,0,8,0" />
+
+                <TextBox Grid.Column="5" Style="{StaticResource AppTextBox}" Height="32"
+                         FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                         Text="{Binding MesCarrierText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding CanEditMesTarget}"
+                         AutomationProperties.Name="{loc:Loc '测试用盘子号'}"
+                         ToolTip="{loc:Loc '测试用盘子号（不含 X 前缀）。用现场真实盘子号最容易看出问题'}" />
+
+                <TextBlock Grid.Column="6" Text="{loc:Loc '工位号'}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Center" Margin="12,0,8,0" />
+
+                <TextBox Grid.Column="7" Style="{StaticResource AppTextBox}" Height="32"
+                         FontFamily="{DynamicResource Fn.MonoFont}" FontSize="13.5"
+                         Text="{Binding MesStationText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding CanEditMesTarget}"
+                         AutomationProperties.Name="{loc:Loc '测试用工位号'}"
+                         ToolTip="{loc:Loc '测试用工位号（不含 _1 后缀；后缀由诊断自己加，用来对照差异）'}" />
+
+                <Button Grid.Column="8" Content="{Binding MesProbeButtonText}"
+                        Style="{StaticResource AppPrimaryButton}"
+                        Height="32" Padding="16,0" FontSize="13.5"
+                        Margin="16,0,0,0"
+                        AutomationProperties.Name="{loc:Loc '开始报文对照诊断'}"
+                        Command="{Binding RunMesProbeCommand}" />
+              </Grid>
+
+              <!-- 发送字节预览（与生产同一套组帧口径） -->
+              <Border Margin="0,9,0,0" Padding="11,7"
+                      Background="{DynamicResource Panel2Brush}"
+                      BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                      CornerRadius="8">
+                <StackPanel>
+                  <Grid>
+                    <TextBlock Text="{loc:Loc '生产实际发送的字节（第 1 组）'}" FontSize="11.5"
+                               FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}" />
+                    <TextBlock Text="{Binding MesPayloadPreviewText}" FontSize="11.5"
+                               FontFamily="{DynamicResource Fn.MonoFont}"
+                               Foreground="{DynamicResource MutedBrush}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                               ToolTip="{loc:Loc '换行显示成字面 \\r\\n，看得见末尾到底有没有换行'}" />
+                  </Grid>
+                  <TextBlock Text="{Binding MesPayloadPreviewHex}"
+                             FontFamily="{DynamicResource Fn.MonoFont}" FontSize="11"
+                             Foreground="{DynamicResource MutedBrush}"
+                             TextWrapping="Wrap" Margin="0,3,0,0"
+                             ToolTip="{loc:Loc '末尾 0D 0A 即 CRLF'}" />
+                </StackPanel>
+              </Border>
+
+              <!-- 高级参数（默认收起）：本机回环 + 对照说明 -->
+              <StackPanel Margin="0,9,0,0"
+                          Visibility="{Binding IsMesAdvancedExpanded, Converter={StaticResource BoolToVis}}">
+                <StackPanel Orientation="Horizontal">
+                  <Button Content="{loc:Loc '本机回环自测'}" Style="{StaticResource AppSmallButton}"
+                          Height="30" Padding="12,0"
+                          Command="{Binding RunMesLoopbackCommand}"
+                          IsEnabled="{Binding CanEditMesTarget}"
+                          AutomationProperties.Name="{loc:Loc '本机回环自测'}"
+                          ToolTip="{loc:Loc '不经过网络：在本机回环验证发送字节（含行结束符）是否正确'}" />
+                  <TextBlock Text="{loc:Loc '回环通过而远端被断 → 责任在网络/服务端，不是报文内容'}"
+                             FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             VerticalAlignment="Center" Margin="11,0,0,0" />
+                </StackPanel>
+
+                <TextBlock Text="{loc:Loc '第 0 组「只连接不发送」是对照组：它也被断开，说明与报文格式无关，问题在端口上的服务或连接策略。'}"
+                           FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                           TextWrapping="Wrap" Margin="0,8,0,0" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- ==== 结论条（读写器档） ==== -->
           <Border Grid.Row="2" Margin="16,6,16,0" Padding="12,9"
                   Background="{DynamicResource Panel2Brush}"
-                  CornerRadius="9">
+                  CornerRadius="9"
+                  Visibility="{Binding IsReaderMode, Converter={StaticResource BoolToVis}}">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -284,10 +517,43 @@
             </Grid>
           </Border>
 
-          <!-- ==== 6 步检测结果（可收起） ==== -->
-          <ItemsControl Grid.Row="3" ItemsSource="{Binding ProbeRows}"
-                        Margin="16,10,6,6"
-                        Visibility="{Binding IsProbeExpanded, Converter={StaticResource BoolToVis}}">
+          <!-- ==== 结论条（MES 档） ==== -->
+          <Border Grid.Row="2" Margin="16,6,16,0" Padding="12,9"
+                  Background="{DynamicResource Panel2Brush}"
+                  CornerRadius="9"
+                  Visibility="{Binding IsMesMode, Converter={StaticResource BoolToVis}}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+
+              <ctrl:ChipPresenter Grid.Column="0"
+                                  Text="{loc:Loc '诊断结论'}"
+                                  Tone="{Binding MesSummaryTone}"
+                                  ChipHeight="24" ChipPadding="9,0" ChipFontSize="12"
+                                  DotSize="7" VerticalAlignment="Top" />
+
+              <StackPanel Grid.Column="1" Margin="11,0,0,0">
+                <TextBlock Text="{Binding MesSummaryText}"
+                           FontSize="13.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource FgBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding MesNextActionText}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}"
+                           TextWrapping="Wrap" Margin="0,3,0,0"
+                           Visibility="{Binding HasMesNextAction, Converter={StaticResource BoolToVis}}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- ==== 6 步检测结果（可收起，读写器档） ==== -->
+          <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled"
+                        Padding="0,0,0,4"
+                        Visibility="{Binding ReaderRowsVisible, Converter={StaticResource BoolToVis}}">
+            <ItemsControl ItemsSource="{Binding ProbeRows}" Margin="16,10,6,2">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <UniformGrid Columns="2" />
@@ -349,7 +615,80 @@
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- ==== 7 种报文对照结果（MES 档） ==== -->
+          <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled"
+                        Padding="0,0,0,4"
+                        Visibility="{Binding IsMesMode, Converter={StaticResource BoolToVis}}">
+            <ItemsControl ItemsSource="{Binding MesProbeRows}" Margin="16,10,6,2">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:MesProbeRowViewModel}">
+                <Border Style="{StaticResource ProbeStepCard}"
+                        ToolTip="{Binding Purpose}">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource ProbeIconBox}"
+                            VerticalAlignment="Top">
+                      <TextBlock Text="{Binding IconText}"
+                                 Style="{StaticResource ProbeIconText}" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Margin="9,0,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="{Binding IndexText}"
+                                   FontSize="11.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+
+                        <TextBlock Grid.Column="1" Text="{Binding StepTitle}"
+                                   Style="{StaticResource ProbeTitle}"
+                                   VerticalAlignment="Center" />
+
+                        <ctrl:ChipPresenter Grid.Column="2"
+                                            Text="{Binding StatusText}"
+                                            Tone="{Binding Tone}"
+                                            ShowDot="False"
+                                            ChipHeight="19" ChipPadding="7,0"
+                                            ChipFontSize="11"
+                                            ChipFontWeight="Normal" />
+                      </Grid>
+
+                      <!-- 发出去的字节：等宽字体，逐字符能核对 -->
+                      <TextBlock Text="{Binding PayloadText}"
+                                 Style="{StaticResource MesPayloadText}"
+                                 ToolTip="{Binding PayloadText}" />
+
+                      <TextBlock Text="{Binding Detail}" Style="{StaticResource ProbeDetail}" />
+
+                      <TextBlock Text="{Binding ReceivedText}"
+                                 Style="{StaticResource ProbeEvidence}"
+                                 Visibility="{Binding ShowReceived, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
         </Grid>
       </Border>
 
