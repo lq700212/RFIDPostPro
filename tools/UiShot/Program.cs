@@ -38,6 +38,9 @@ namespace UiShot
             // 离屏截图路径（不带参数）行为完全不变。
             bool live = args != null && Array.IndexOf(args, "--live") >= 0;
             bool liveDiag = args != null && Array.IndexOf(args, "--live-diag") >= 0;
+            // --selftest-dialog：离屏渲染「MES 自测」弹窗（初始态 + 回环跑完态 + 深色态），
+            // 用于目检本弹窗深浅色与结果行样式；输出到临时目录，不写仓库文档图片。
+            bool selftestDialog = args != null && Array.IndexOf(args, "--selftest-dialog") >= 0;
             live = live || liveDiag;
 
             string root = FindRepoRoot();
@@ -78,6 +81,96 @@ namespace UiShot
                 // 截图里出现几年前的旧工位口径。
                 host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"));
                 ThemeService.Apply(true);           // 先截深色图（交付默认是浅色，见下）
+
+                if (selftestDialog)
+                {
+                    string shotDir = Path.Combine(Path.GetTempPath(), "rfidpostpro-uishot-selftest");
+                    Directory.CreateDirectory(shotDir);
+
+                    ThemeService.Apply(false);
+                    MesSelfTestViewModel dialogVm = new MesSelfTestViewModel(host);
+                    MesSelfTestDialog dialog = new MesSelfTestDialog
+                    {
+                        DataContext = dialogVm,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
+                        Left = -20000,
+                        Top = -20000
+                    };
+                    dialog.Show();
+                    Pump(dialog);
+                    Shot(dialog, shotDir, "mes_selftest_light_before.png");
+
+                    // 手动跑 Main 时 WPF 还没装 DispatcherSynchronizationContext；
+                    // 补上后 await 续体才会像真实程序一样回到 UI 线程，async void 命令才能驱动界面。
+                    System.Threading.SynchronizationContext.SetSynchronizationContext(
+                        new DispatcherSynchronizationContext(dialog.Dispatcher));
+
+                    // 跑一次本地回环（不依赖 MES），等异步命令跑完再拍结果态
+                    dialogVm.RunLoopbackCommand.Execute(null);
+                    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                    while (dialogVm.IsRunning && DateTime.UtcNow < deadline)
+                    {
+                        DoEvents(dialog);
+                        System.Threading.Thread.Sleep(20);
+                    }
+                    DoEvents(dialog);
+                    DoEvents(dialog);
+                    Shot(dialog, shotDir, "mes_selftest_light_after.png");
+
+                    ThemeService.Apply(true);
+                    DoEvents(dialog);
+                    Shot(dialog, shotDir, "mes_selftest_dark_after.png");
+
+                    // 复现现场：本机假 MES 建立连接 → 读到一帧 → 立刻断开且 0 回包；
+                    // 验证真「开始自测」路径与失败态（红卡片 + 下一步建议）的排版。
+                    ThemeService.Apply(false);
+                    DoEvents(dialog);
+                    System.Net.Sockets.TcpListener fakeMes =
+                        new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    fakeMes.Start();
+                    int fakePort = ((System.Net.IPEndPoint)fakeMes.LocalEndpoint).Port;
+                    System.Threading.Thread fakeThread = new System.Threading.Thread(() =>
+                    {
+                        try
+                        {
+                            using (System.Net.Sockets.TcpClient client = fakeMes.AcceptTcpClient())
+                            {
+                                System.Net.Sockets.NetworkStream s = client.GetStream();
+                                byte[] buf = new byte[256];
+                                try { s.ReadTimeout = 2000; s.Read(buf, 0, buf.Length); } catch { }
+                                try { client.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch { }
+                                System.Threading.Thread.Sleep(50);
+                            }
+                        }
+                        catch { }
+                        finally { try { fakeMes.Stop(); } catch { } }
+                    });
+                    fakeThread.IsBackground = true;
+                    fakeThread.Start();
+
+                    dialogVm.MesHostText = "127.0.0.1";
+                    dialogVm.MesPortText = fakePort.ToString();
+                    dialogVm.MessageText = "@X1874&0002:OK";
+                    dialogVm.ReplyTimeoutText = "1500";
+                    dialogVm.RunSelfTestCommand.Execute(null);
+                    deadline = DateTime.UtcNow.AddSeconds(10);
+                    while (dialogVm.IsRunning && DateTime.UtcNow < deadline)
+                    {
+                        DoEvents(dialog);
+                        System.Threading.Thread.Sleep(20);
+                    }
+                    DoEvents(dialog);
+                    DoEvents(dialog);
+                    fakeThread.Join(3000);
+                    Shot(dialog, shotDir, "mes_selftest_light_fail.png");
+
+                    dialog.Close();
+                    host.Dispose();
+                    Environment.Exit(0);
+                    return 0;
+                }
 
                 // 设备地址不脱敏：截图直接用配置里的真实设备 IP，不再覆盖成示例段
                 // 天线映射不铺演示数据：出厂默认已按《天线逐口确认表》配好 48 口，
@@ -224,6 +317,18 @@ namespace UiShot
                     "pack://application:,,,/RFIDPostPro;component/" + relativePath,
                     UriKind.Absolute)
             };
+        }
+
+        /// <summary>处理一轮 Dispatcher 待办（async continuation / 数据绑定 / 布局）。</summary>
+        private static void DoEvents(Window win, int rounds = 4)
+        {
+            for (int i = 0; i < rounds; i++)
+            {
+                DispatcherFrame frame = new DispatcherFrame();
+                win.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+                Dispatcher.PushFrame(frame);
+                win.UpdateLayout();
+            }
         }
 
         /// <summary>等布局 / 绑定 / ContentControl 模板实例化跑完（不睡固定时长）。</summary>

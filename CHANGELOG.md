@@ -6,6 +6,82 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.45] — 2026-12-18 MES 自测弹窗（发一帧 · 看回包）
+
+> 背景：现场「MES 上报失败」只凭日志分不清是本机没带换行符、连接被对端断开 0 回包、
+> 服务器回了 ERR 还是网根本不通。新增傻瓜式自测：打开即带当前配置，点一下发一帧真实报文，
+> 五步结果 + 一句人话结论 + 下一步建议，还能一键复制报告发 MES 工程师。
+> 引擎与视图分离、参数全可配，换项目只改配置不改代码。
+
+### 新增
+
+- `Infrastructure/Tcp/MesSelfTest.cs`：MES 自测引擎（纯 .NET，无 UI 依赖）。
+  `Run` 用独立 TCP 连接（复用 `TimeoutConnector.TryConnect`）→
+  按生产同一套口径组帧（`MesMessageCodec.WithLineEnding` / `ResolveLineEnding` / `ResolveEncoding`）→
+  发送 → 分段读回包（`LinkErrors.IsReadTimeout` 判超时；支持多行回包，命中可判定的完整行即提前收尾；
+  记录对端关闭 FIN/RST 与字节数）→ 按当前配置的成功/失败关键字判定（`EchoMode=None`）；
+  `RunLoopback` 在本机回环（`127.0.0.1` 随机端口）逐字节比对预期发送字节并走同一套关键字判定。
+  结论固定机器可读 Tag：`reply-ok` / `reply-err` / `reply-unknown` /
+  `closed-no-reply` / `timeout-no-reply` / `connect-failed` / `send-failed` /
+  `invalid-input` / `loopback-ok` / `loopback-ok-no-ending` / `loopback-failed`。
+- `App/ViewModels/MesSelfTestViewModel.cs`：弹窗 VM。默认取当前 `MesSettings`
+  （IP / 端口 / 编码 / 行结束符 / 超时 / 成功失败关键字），测试报文按当前模板渲染
+  （载体 / 工位 `0000` 占位，可临时改）；发送字节实时预览（字面 `\r\n` + HEX）；
+  「本地回环自测」「按当前配置重置」「复制报告」与底栏「开始自测」；
+  五步结果行预铺、`Task.Run` 执行、进度经 `UiInvoke` 封送（带运行序号防迟到回调盖结论）；
+  结论条给语气胶囊（Plain/Info/Ok/Warn/Ng）+ 一句人话 + 下一步。
+- `App/Views/MesSelfTestDialog.xaml(.cs)`：`ChromeDialogWindow` 弹窗
+  （标题「MES 自测」副题「发一帧 · 看回包」，680 宽，高度按 `SystemParameters.WorkArea`
+  实时收口——1366×768 / 1024×768 上不顶出屏幕、底栏按钮始终可点，内容区自动滚动）。
+  步骤卡与「通信体检」同观感；结论与每步状态胶囊走项目 `ChipPresenter`（底层库 `KxCapsuleBorder`）；
+  表单/按钮走 `Controls.xaml` 方案 E 样式，全部 `DynamicResource` 与无障碍名。
+- 入口：设置菜单「系统」分组在「MES 服务器」与「日志与数据」之间新增「MES 自测」
+  （`MainViewModel.OpenMesSelfTestCommand` → `DialogService.ShowMesSelfTest`）。
+
+### 测试 / 工具
+
+- `tests/RFIDPostPro.Tests`：新增「MES 自测（回环 / 假服务器）」24 条断言——组帧口径
+  （默认 CRLF、HEX 末 `0D 0A`、LF、空换行）、回环通过/无换行注意/不校验目标 IP/自定义与空成功关键字/
+  关键字冲突判失败、参数校验（空目标 / 空报文）、假 MES 成功 / 多行回包 / ERR / 未知应答 /
+  一发送即被断开无回包（复现现场）/ 不回包超时 / 连不上；共 123 条全 PASS。
+- `tools/UiShot`：新增 `--selftest-dialog` 离屏渲染 MES 自测弹窗（浅色初始态 / 回环结果态 /
+  深色结果态 / 假 MES 一发送即断开失败态），输出到临时目录不写仓库文档图片。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；
+  `tests/RFIDPostPro.Tests` 123 条全 PASS；`kx_ui_audit.py src --strict` PASS（高置信命中 0）；
+- 真机启动 `00_ExeBuild\RFIDPostPro.exe`：设置齿轮菜单「MES 自测」入口正常，
+  点击打开弹窗渲染/滚动条/关闭正常；截图目检弹窗四态（浅色初始 / 浅色通过 / 深色通过 / 浅色失败）。
+
+### 文档
+
+- `AGENTS.md`：版本号 `v0.0.45`；复用矩阵弹窗数 `13→14`；已知 UI 坑位补 MES 自测三条；
+  常用命令补 `UiShot --selftest-dialog`。
+- `Docs/00_项目总纲.md`：版本基线 `v0.0.45`、12.1 已实现补 MES 自测、弹窗数 `14`、断言 `123` 条；
+  `README.md` 徽章同步 `0.0.45` 并补「MES 自测」说明。
+
+## [0.0.44] — 2026-12-18 MES 断开日志补原因与存活时长（现场定位「上传即断开」）
+
+> 背景：现场日志只有「MES 服务器（TCP 客户端）连接已断开，后台将持续自动重连」，
+> 看不出是对端关闭、接收异常、发送失败还是主动断开（设备断开日志有「原因 + 存活」，
+> MES 没有），只能靠抓包定位。旧版参考程序同日 29,525 条上传、0 次断开；
+> 现在「上传瞬间断开、2 秒重连」是异常，需先把断开原因落进日志。
+
+### 修复
+
+- `Business/Services/AppHost.cs`：`RaiseMesState` 断开日志改为
+  `MES 服务器（xxx）连接已断开（原因，存活 Nms），后台将持续自动重连`；
+  原因取 `IMesClient.LastError`（对端关闭连接 / 接收失败：… / 发送失败：… / 连接失败），
+  无原因写「未记录，多为主动断开」；新增 `_mesConnectedAt` 记录本次连接建立时刻，
+  存活时长区分「连上就被踢」（互踢/服务器拒绝）与「跑一段时间才断」（空闲超时/网络回收）。
+- `Infrastructure/Tcp/MesClient.cs`：主动 `Disconnect()` / `Dispose()` 清空 `_lastError`，
+  不把上一次的旧错误误报成本次断开原因；`SendLine` 发送失败改为内联收尾、保留失败原因。
+
+### 文档
+
+- `AGENTS.md` 已知通讯坑位补记口径；`Docs/00_项目总纲.md` 版本基线同步 `0.0.44`。
+
 ## [0.0.43] — 2026-12-17 激活弹窗复制设备码修复（剪贴板重试 + 选中兜底）+ 签发工具落 tools
 
 > 背景：Release 包在客户机点「复制设备码」报 `OpenClipboard 失败（HRESULT:0x800401D0 CLIPBRD_E_CANT_OPEN）`；

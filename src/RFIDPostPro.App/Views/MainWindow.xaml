@@ -619,6 +619,37 @@
                   </Button>
 
                   <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="MES 自测"
+                          Command="{Binding OpenMesSelfTestCommand}" Click="OnSetMenuActionClick">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="◐" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="MES 自测" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="发一帧 · 看回包" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="弹窗"
+                                          Tone="Info"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Button Style="{StaticResource SetMenuItem}"
                           AutomationProperties.Name="日志与数据"
                           Command="{Binding OpenLogsDataCommand}" Click="OnSetMenuActionClick">
                     <Grid>

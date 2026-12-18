@@ -55,7 +55,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = "队列 0";
-        private string _footVersionText = "v0.0.43";
+        private string _footVersionText = "v0.0.45";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -78,6 +78,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoProtocolCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
+        public ICommand OpenMesSelfTestCommand { get; private set; }
         public ICommand OpenLogsDataCommand { get; private set; }
         public ICommand OpenAboutCommand { get; private set; }
         public ICommand ExportProjectCommand { get; private set; }
@@ -119,6 +120,11 @@ namespace RFIDPostPro.App.ViewModels
             {
                 Settings.RefreshFromHost();
                 DialogService.ShowMes(Settings);
+            });
+            // 自测直接读 AppHost 当前生效配置构造独立 VM：不经过 Settings 草稿，也不改配置
+            OpenMesSelfTestCommand = new RelayCommand(() =>
+            {
+                DialogService.ShowMesSelfTest(new MesSelfTestViewModel(_host));
             });
             OpenLogsDataCommand = new RelayCommand(() =>
             {
@@ -440,7 +446,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.43";
+                    return "v0.0.45";
                 }
             }
         }
@@ -635,7 +641,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.43";
+                FootVersionText = "v0.0.45";
             }
         }
 

@@ -79,6 +79,13 @@ namespace RFIDPostPro.Business
         private volatile bool _running;
         private volatile bool _disposed;
 
+        /// <summary>
+        /// MES 本次连接建立的时刻（Environment.TickCount），断开日志用它算存活时长。
+        /// 0 = 未记录。存活时长能区分两种现场：连上几百毫秒就被踢（多客户端互踢/服务器拒绝）
+        /// 与跑一段时间才断（空闲超时/网络中间设备回收）。
+        /// </summary>
+        private int _mesConnectedAt;
+
         // ================= 对外只读状态 =================
 
         /// <summary>当前生效的配置（改配置请走 <see cref="TryApplySettings"/>）。</summary>
@@ -812,8 +819,31 @@ namespace RFIDPostPro.Business
         {
             string how = _mesClient == null ? "" : "（" + _mesClient.TransportText + "）";
 
+            if (connected) _mesConnectedAt = Environment.TickCount;
+
             if (_logger != null)
-                _logger.Info("MES 服务器" + how + (connected ? " 已连接" : " 连接已断开，后台将持续自动重连"));
+            {
+                if (connected)
+                {
+                    _logger.Info("MES 服务器" + how + " 已连接");
+                }
+                else
+                {
+                    // 断开原因取自客户端（"对端关闭连接" / "接收失败：…" / "发送失败：…"），
+                    // 与设备断开日志同一口径：现场要能看出是谁先断的、活了多久。
+                    // 以前只写一句固定文案，MES 断线只能靠抓包定位（2026-12-18 现场问题）。
+                    string reason = _mesClient == null ? null : _mesClient.LastError;
+                    if (string.IsNullOrEmpty(reason)) reason = "未记录，多为主动断开";
+
+                    string alive = _mesConnectedAt == 0
+                        ? ""
+                        : "，存活 " + unchecked(Environment.TickCount - _mesConnectedAt) + "ms";
+
+                    _logger.Info("MES 服务器" + how + " 连接已断开（" + reason + alive + "），后台将持续自动重连");
+                }
+            }
+
+            if (!connected) _mesConnectedAt = 0;
 
             EventHandler<bool> handler = MesStateChanged;
             if (handler == null) return;

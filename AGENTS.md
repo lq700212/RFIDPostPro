@@ -39,7 +39,8 @@ src/
 │                                CarrierParser / MesMessageCodec / ReaderErrorCode
 ├── RFIDPostPro.Infrastructure/  网络与 IO（只依赖 Domain）
 │   ├── Tcp/                     ByteLink（TCP 客户端/服务端/串口）/ ReaderClient /
-│   │                            MesClient（TCP/串口/HTTP/不上报）/ ReaderProbe
+│   │                            MesClient（TCP/串口/HTTP/不上报）/ ReaderProbe /
+│   │                            MesSelfTest（MES 自测引擎，独立连接 + 回环）
 │   ├── Storage/                 DedupStore / PendingQueue / JsonConfigRepository
 │   └── Logging/                 DailyFileLogger
 ├── RFIDPostPro.Business/        业务编排（只依赖 Domain + Infrastructure，禁 UI）
@@ -292,6 +293,10 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 报文流显示"设天线 1 却读到天线 2/3 的标签"、盘存结束帧恒 `07` | 设备一固件在设天线后仍轮转全部天线（或工作在自动模式）；设备二严格回显所设天线号 | 软件按**应答里的天线号**归属工位，映射结果正确，不要改成"按当前轮询天线归属"；要求严格单口轮询时先核对设备工作模式/固件，或改用快速轮询 |
 | MES 默认配置下发出去没有换行、按行读收不到；下行 `ReplyReceived` 永不触发、上报一直超时 | 默认 `mes.lineEnding = "\r\n"` 是真实控制字符，`TextTemplate.ResolveLineEnding` 先 `Trim()` 把 CR/LF 截成空串；`MesClient.SendLine` 发送时也没补行结束符 | 先判原始字符串含真实 `\r`/`\n` 就直接返回再 `Trim`；上行发送走 `MesMessageCodec.WithLineEnding`（TCP/串口按配置补，已带不重复、留空不补；HTTP 只发正文）。记录 `MessageText` 与界面显示仍是不带结束符的正文（v0.0.41） |
 | 现场日志看不到每次读了什么/上报了什么（旧版有 `上传数据 @X...`），或日志里全是十六进制 | 通用化后记录只在数据查询页，逐条成功记录没写进日志；旧版基线是十进制日志 | 用 `OperationLog` 写三条 INFO：`读到标签：X0028 @ 0006_1（设备一/天线3）`（闸门关加「未上报」）、`上传数据/重发数据 @X...`、`服务器回复数据  REC@...`；日志不输出原始 EPC 十六进制（留在 `RawEpc` / 导出 / 调试助手），只在去重后生成记录时写，避免刷屏（v0.0.42） |
+| MES 断开日志只有固定文案，现场看不出是谁先断的、活了多久 | `RaiseMesState` 只打「连接已断开，后台将持续自动重连」，不像设备断开带原因；只能靠抓包，而抓包只能看到发送方向 | 断开日志带 `_mesClient.LastError`（对端关闭连接 / 接收失败 / 发送失败 / 连接失败）+ 存活时长（`_mesConnectedAt`，区分互踢与空闲超时）；主动 `Disconnect`/`Dispose` 清空 `_lastError`，无原因写「未记录，多为主动断开」（v0.0.44） |
+| MES 自测弹窗在 1366×768 / 1024×768 工控机上顶出屏幕、底部「开始自测」点不到 | 弹窗 `MaxHeight="780"` 写死：1920×1080 上没事，768 高工控机工作区只有约 728，窗口居中后上下被任务栏/屏幕边缘裁掉 | 内容高度会变的弹窗用 `Width` 固定 + `SizeToContent="Height"` + `ScrollViewer`，构造里再把 `MaxHeight` 夹到 `SystemParameters.WorkArea.Height - 24`；不要写死 `Height` 或只靠滚动条（`MesSelfTestDialog.xaml.cs`，v0.0.45） |
+| MES 自测跑完后某一步偶尔又变回「自测中」/被旧进度覆盖 | `UiInvoke` 是 `DispatcherPriority.Background`，后台步进回调可能晚于 `await` 续体（Normal 优先级）到达，`Finish` 写完最终态后迟到的 `Running` 又盖回去 | 进度回调闭包带运行序号 + 校验 `IsRunning`，`Finish` 放在 `finally` 置 `IsRunning = false` 之前（同一 UI 线程同步连续，迟到回调必被拦）；`OnStep` 不碰结论条（`MesSelfTestViewModel`，v0.0.45） |
+| MES 自测连的是生产连接、跑一次把采集应答抢走 / 写脏队列 | 若图省事复用 `MesClient`：自测帧混进生产事务，还会进待上报队列 | 自测走独立 TCP 连接（`MesSelfTest.Run`），不经过 `MesClient`、不写队列、不改 `appsettings`；但组帧/编码/行结束符全部复用 `MesMessageCodec` 生产口径，结论分支只看固定 Tag（`closed-no-reply` / `timeout-no-reply` / `reply-err` …），不判中文文案（v0.0.45） |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -335,7 +340,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 | 库控件 / 转换器 | 本项目用法 |
 | --- | --- |
-| `ChromeDialogWindow` | 全部 13 个弹窗的根元素 |
+| `ChromeDialogWindow` | 全部 14 个弹窗的根元素（含 v0.0.45 的 `MesSelfTestDialog`；小屏高度按工作区在构造里钳制，底栏按钮不出屏） |
 | `KxShellDefaults.UseContentClip` | `App.OnStartup` 设 `true`——**弹窗四角全圆的唯一开关**（Border 圆角不裁子元素，库给内容挂圆角 Clip）。新增弹窗自动继承，**不要自己写裁剪代码** |
 | `KxShellDefaults.ShadowMargin` | 保持库默认 14（投影留白，`Fx.WinShadow` 落在留白里才完整），**不要改成 0** |
 | `ChromeBorderlessWindow` | 主窗口（无边框 + 最大化工作区修正 + 库自带根框圆角 Clip） |
@@ -365,7 +370,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.43**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.45**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -519,6 +524,7 @@ tools\UiShot\bin\Debug\net472\UiShot.exe
 # 用于验证"静态截图看不出来"的交互，如 DataGrid 列宽拖动、报文流导出
 tools\UiShot\bin\Debug\net472\UiShot.exe --live          # 停在数据查询页
 tools\UiShot\bin\Debug\net472\UiShot.exe --live-diag     # 停在调试助手页
+tools\UiShot\bin\Debug\net472\UiShot.exe --selftest-dialog  # 离屏渲染 MES 自测弹窗四态到 %TEMP%\rfidpostpro-uishot-selftest
 
 # 查库里有没有现成控件（中文需求 → 控件名 + 卡片路径；改库控件后重建索引并校验）
 python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --find "状态灯"
@@ -535,6 +541,8 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 - [ ] **默认设备 IP 是旧线实测值**（`192.168.0.171`~`176`），换线后按现场实际修改。
 - [ ] **默认 MES 地址是旧线实测值**（`10.254.0.12:6001`），现场必须改。
 - [ ] 报表/统计功能未做（当前只有查询 + 导出）。
+- [ ] MES 自测固定按 **TCP 客户端** 直连目标 IP : 端口（现场当前传输方式）；串口 / HTTP / TCP 服务端模式
+      尚未纳入自测（弹窗里可手改目标 IP : 端口临时测别的 TCP 端点）。
 - [ ] 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、文本分隔符协议、
       记录归档回放、手动补过账（扩展思路见 `Docs/00_项目总纲.md` §十）。
       ~~超过 8 口的天线~~ 已于 v0.0.37 支持（1~32 口，`ReaderConfig.AntennaCount`）。

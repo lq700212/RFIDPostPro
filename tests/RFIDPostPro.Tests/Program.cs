@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using RFIDPostPro.Business;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Storage;
+using RFIDPostPro.Infrastructure.Tcp;
 
 namespace RFIDPostPro.Tests
 {
@@ -29,6 +33,7 @@ namespace RFIDPostPro.Tests
             Section("标签应答解析", TagReplyTests);
             Section("载体号解析与过滤", CarrierTests);
             Section("MES 报文与应答判定", MesTests);
+            Section("MES 自测（回环 / 假服务器）", MesSelfTestTests);
             Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
@@ -321,6 +326,225 @@ namespace RFIDPostPro.Tests
             lineMes.LineEnding = "";
             Equal("行结束符留空不补", "@X1351&0003:OK",
                 MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+        }
+
+        // ==================== MES 自测 ====================
+
+        private static void MesSelfTestTests()
+        {
+            // ---- 组装口径：与生产 SendLine 一致（默认 CRLF）----
+            MesSelfTestOptions options = new MesSelfTestOptions();
+            options.Host = "127.0.0.1";
+            options.Port = 6001;
+            options.MessageText = "@X1351&0003:OK";
+
+            Equal("自测发送文本带 CRLF", "@X1351&0003:OK\r\n", MesSelfTest.BuildPayloadText(options));
+            Equal("自测发送 HEX 末尾 0D 0A", "0D 0A", LastTwoBytesHex(MesSelfTest.BuildPayloadBytes(options)));
+            Equal("行结束符说明", "\\r\\n（0D 0A）", MesSelfTest.DescribeEnding(MesSelfTest.ResolveLineEndingText(options)));
+            Equal("空行结束符说明", "无（不带换行）", MesSelfTest.DescribeEnding(""));
+
+            options.LineEndingText = "\\n";
+            Equal("自测发送文本 LF", "@X1351&0003:OK\n", MesSelfTest.BuildPayloadText(options));
+            options.LineEndingText = "";
+            Equal("自测发送文本不带换行", "@X1351&0003:OK", MesSelfTest.BuildPayloadText(options));
+            options.LineEndingText = "\\r\\n";
+
+            // ---- 本地回环：默认通过；发送字节与预期一致 ----
+            MesSelfTestResult loopOk = MesSelfTest.RunLoopback(options);
+            True("回环默认通过", loopOk.Success && loopOk.Tag == MesSelfTest.TagLoopbackOk
+                                 && loopOk.Level == MesSelfTestLevel.Pass);
+            True("回环步骤数 5", loopOk.Steps.Count == 5);
+            True("回环发送字节与预期一致", SameBytes(loopOk.SentBytes, MesSelfTest.BuildPayloadBytes(options)));
+
+            // 不带换行：回环能通但结论是注意（多数 MES 按行读，不能报"全过"）
+            MesSelfTestOptions noEnding = Clone(options);
+            noEnding.LineEndingText = "";
+            MesSelfTestResult loopNoEnding = MesSelfTest.RunLoopback(noEnding);
+            True("回环无换行给注意", !loopNoEnding.Success && loopNoEnding.Tag == MesSelfTest.TagLoopbackOkNoEnding
+                                     && loopNoEnding.Level == MesSelfTestLevel.Warn);
+
+            // 回环不依赖目标 IP / 端口（连不上 MES 时也能先自证本机）
+            MesSelfTestOptions noTarget = Clone(options);
+            noTarget.Host = "";
+            noTarget.Port = 0;
+            True("回环不校验目标 IP / 端口",
+                MesSelfTest.RunLoopback(noTarget).Tag == MesSelfTest.TagLoopbackOk);
+
+            // 回环应答由配置的成功 / 失败关键字决定
+            MesSelfTestOptions customKw = Clone(options);
+            customKw.SuccessKeywords = "ACK";
+            customKw.FailureKeywords = "NAK";
+            True("回环尊重自定义成功关键字",
+                MesSelfTest.RunLoopback(customKw).Success);
+
+            MesSelfTestOptions emptyKw = Clone(options);
+            emptyKw.SuccessKeywords = "";
+            True("回环成功关键字留空按有应答即成功",
+                MesSelfTest.RunLoopback(emptyKw).Success);
+
+            // 关键字冲突：失败关键字盖住成功关键字时不能假装通过
+            MesSelfTestOptions clashKw = Clone(options);
+            clashKw.SuccessKeywords = "OK";
+            clashKw.FailureKeywords = "OK";
+            MesSelfTestResult loopClash = MesSelfTest.RunLoopback(clashKw);
+            True("回环关键字冲突判失败", !loopClash.Success && loopClash.Tag == MesSelfTest.TagLoopbackFailed);
+
+            // ---- 参数校验：发真 MES 前拦住明显错误 ----
+            MesSelfTestOptions badHost = Clone(options);
+            badHost.Host = "";
+            MesSelfTestResult badHostResult = MesSelfTest.Run(badHost);
+            True("目标 IP 为空判参数有误", badHostResult.Tag == MesSelfTest.TagInvalidInput
+                                         && badHostResult.Level == MesSelfTestLevel.Fail);
+
+            MesSelfTestOptions badMessage = Clone(options);
+            badMessage.MessageText = "  ";
+            True("测试报文为空判参数有误",
+                MesSelfTest.Run(badMessage).Tag == MesSelfTest.TagInvalidInput);
+
+            // ---- 假 MES 服务器：成功 / 多行 / 失败 / 未知 / 一发送即断开 / 不回包 / 连不上 ----
+            Thread serverThread;
+
+            int port = StartFakeMes("REC@X1351&0003:OK\r\n", true, out serverThread);
+            MesSelfTestResult replyOk = MesSelfTest.Run(LocalOptions(port));
+            serverThread.Join(3000);
+            True("成功应答判通过", replyOk.Success && replyOk.Tag == MesSelfTest.TagReplyOk
+                                   && replyOk.Level == MesSelfTestLevel.Pass);
+            Equal("成功应答原文", "REC@X1351&0003:OK\r\n", replyOk.ReceivedText);
+
+            port = StartFakeMes("INFO ...\r\nREC@X1351&0003:OK\r\n", true, out serverThread);
+            MesSelfTestResult multiLine = MesSelfTest.Run(LocalOptions(port));
+            serverThread.Join(3000);
+            True("多行回包命中其中一行即通过", multiLine.Success && multiLine.Tag == MesSelfTest.TagReplyOk);
+
+            port = StartFakeMes("ERR@X1351&0003:BAD\r\n", true, out serverThread);
+            MesSelfTestResult replyErr = MesSelfTest.Run(LocalOptions(port));
+            serverThread.Join(3000);
+            True("失败关键字应答判失败", !replyErr.Success && replyErr.Tag == MesSelfTest.TagReplyErr
+                                          && replyErr.Level == MesSelfTestLevel.Fail);
+
+            port = StartFakeMes("HELLO\r\n", true, out serverThread);
+            MesSelfTestResult replyUnknown = MesSelfTest.Run(LocalOptions(port));
+            serverThread.Join(3000);
+            True("未知应答判注意", !replyUnknown.Success && replyUnknown.Tag == MesSelfTest.TagReplyUnknown
+                                   && replyUnknown.Level == MesSelfTestLevel.Warn);
+
+            // 复现现场：连接能建立，一发送服务器就断开且 0 回包
+            port = StartFakeMes(null, true, out serverThread);
+            MesSelfTestResult closed = MesSelfTest.Run(LocalOptions(port));
+            serverThread.Join(3000);
+            True("一发送即被断开无回包", !closed.Success && closed.Tag == MesSelfTest.TagClosedNoReply
+                                          && closed.Level == MesSelfTestLevel.Fail
+                                          && closed.ReceivedBytes.Length == 0);
+
+            port = StartFakeMes(null, false, out serverThread);
+            MesSelfTestOptions slow = LocalOptions(port);
+            slow.ReplyTimeoutMs = 300;
+            MesSelfTestResult timeout = MesSelfTest.Run(slow);
+            serverThread.Join(3000);
+            True("不回包判超时", !timeout.Success && timeout.Tag == MesSelfTest.TagTimeoutNoReply);
+
+            int deadPort = ReserveFreePort();
+            MesSelfTestOptions dead = LocalOptions(deadPort);
+            dead.ConnectTimeoutMs = 500;
+            dead.ReplyTimeoutMs = 500;
+            MesSelfTestResult connectFailed = MesSelfTest.Run(dead);
+            True("连不上判连接失败", !connectFailed.Success && connectFailed.Tag == MesSelfTest.TagConnectFailed
+                                      && connectFailed.Level == MesSelfTestLevel.Fail);
+        }
+
+        private static string LastTwoBytesHex(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 2) return "";
+            return bytes[bytes.Length - 2].ToString("X2") + " " + bytes[bytes.Length - 1].ToString("X2");
+        }
+
+        private static MesSelfTestOptions LocalOptions(int port)
+        {
+            MesSelfTestOptions opt = new MesSelfTestOptions();
+            opt.Host = "127.0.0.1";
+            opt.Port = port;
+            opt.MessageText = "@X1351&0003:OK";
+            opt.ConnectTimeoutMs = 2000;
+            opt.ReplyTimeoutMs = 1500;
+            return opt;
+        }
+
+        private static MesSelfTestOptions Clone(MesSelfTestOptions src)
+        {
+            MesSelfTestOptions dst = new MesSelfTestOptions();
+            dst.Host = src.Host;
+            dst.Port = src.Port;
+            dst.MessageText = src.MessageText;
+            dst.LineEndingText = src.LineEndingText;
+            dst.EncodingName = src.EncodingName;
+            dst.ConnectTimeoutMs = src.ConnectTimeoutMs;
+            dst.ReplyTimeoutMs = src.ReplyTimeoutMs;
+            dst.SuccessKeywords = src.SuccessKeywords;
+            dst.FailureKeywords = src.FailureKeywords;
+            return dst;
+        }
+
+        private static int ReserveFreePort()
+        {
+            TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            return port;
+        }
+
+        /// <summary>
+        /// 起一个只处理一次连接的本机假 MES：读一帧 → 按参数回包/不回包 → 关闭或保持。
+        /// 返回监听端口；后台线程负责收尾。
+        /// </summary>
+        private static int StartFakeMes(string replyText, bool closeAfter, out Thread thread)
+        {
+            TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            thread = new Thread(() =>
+            {
+                try
+                {
+                    using (TcpClient client = listener.AcceptTcpClient())
+                    {
+                        NetworkStream stream = client.GetStream();
+                        byte[] buffer = new byte[1024];
+                        try
+                        {
+                            stream.ReadTimeout = 2000;
+                            stream.Read(buffer, 0, buffer.Length);
+                        }
+                        catch { }
+
+                        if (!string.IsNullOrEmpty(replyText))
+                        {
+                            byte[] bytes = Encoding.ASCII.GetBytes(replyText);
+                            stream.Write(bytes, 0, bytes.Length);
+                            stream.Flush();
+                        }
+
+                        if (closeAfter)
+                        {
+                            try { client.Client.Shutdown(SocketShutdown.Send); } catch { }
+                            Thread.Sleep(60);
+                        }
+                        else
+                        {
+                            Thread.Sleep(1200);
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { listener.Stop(); } catch { }
+                }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+            return port;
         }
 
         // ==================== 运行日志（十进制） ====================

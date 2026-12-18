@@ -134,7 +134,13 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 catch (Exception ex)
                 {
                     _lastError = "发送失败：" + ex.Message;
-                    Disconnect();
+                    // 不能调 Disconnect()：那个入口用于主动断开、会把 _lastError 清空，
+                    // 这里必须保留"发送失败"原因给断开日志用（内联同一套收尾）。
+                    lock (_sync)
+                    {
+                        StopReaderNoLock();
+                        SetConnected(false);
+                    }
                     return false;
                 }
             }
@@ -145,6 +151,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
             lock (_sync)
             {
                 StopReaderNoLock();
+                // 主动断开没有失败原因：清掉上一次的旧错误，否则日志会把上一次的
+                // "对端关闭连接"误报成本次原因（界面退出/热更时尤其误导）。
+                _lastError = null;
                 SetConnected(false);
             }
         }
@@ -157,6 +166,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             lock (_sync)
             {
                 StopReaderNoLock();
+                _lastError = null;
                 SetConnected(false);
             }
 
