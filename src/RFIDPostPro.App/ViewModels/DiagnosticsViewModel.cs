@@ -745,14 +745,14 @@ namespace RFIDPostPro.App.ViewModels
             if (HasProbeNextAction)
                 sb.AppendLine("下一步：" + ProbeNextActionText);
 
-            try
+            string error;
+            if (ClipboardService.TrySetText(sb.ToString(), out error))
             {
-                Clipboard.SetText(sb.ToString());
                 _main.Logs.AppendNotice("体检报告已复制到剪贴板");
             }
-            catch (Exception ex)
+            else
             {
-                _main.Logs.AppendNotice("复制体检报告失败：" + ex.Message);
+                _main.Logs.AppendNotice("复制体检报告失败（剪贴板被占用）：" + error);
             }
         }
 

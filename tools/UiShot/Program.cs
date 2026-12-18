@@ -79,9 +79,8 @@ namespace UiShot
                 host.Initialize(Path.Combine(root, "00_ExeBuild", "appsettings.json"));
                 ThemeService.Apply(true);           // 先截深色图（交付默认是浅色，见下）
 
-                // 截图里的设备地址用示例段，README 不暴露旧线内网 IP
-                DemoSeeder.MaskAddresses(host);
-                // 天线映射不再铺演示数据：出厂默认已按《天线逐口确认表》配好 48 口，
+                // 设备地址不脱敏：截图直接用配置里的真实设备 IP，不再覆盖成示例段
+                // 天线映射不铺演示数据：出厂默认已按《天线逐口确认表》配好 48 口，
                 // 截图直接用真实映射，才能反映现场打开时的样子。
 
                 MainViewModel vm = new MainViewModel(host);

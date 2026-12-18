@@ -43,6 +43,10 @@ appsettings.json
 *.kcfg
 HslLicense.dat
 hsl.dat
+# 激活签发私钥：只存在厂商受控机器（tools/LicenseIssuer/），严禁入库/外发
+LicenseSignKey.dat
+# 厂商内部激活签发工具（编译产物 + 私钥 + 说明），严禁随发布包/现场目录分发
+tools/LicenseIssuer/
 
 # ---------- 旧版程序原样留档（LabVIEW 老程序 exe + 现场数据，仅作逆向素材）----------
 # 里面是 1004RFID.exe / 老日志 / 老图标等二进制与现场数据，体积大且非源码，

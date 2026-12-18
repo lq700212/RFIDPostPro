@@ -17,10 +17,26 @@ namespace RFIDPostPro.App.Views
         private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             ActivateViewModel oldVm = e.OldValue as ActivateViewModel;
-            if (oldVm != null) oldVm.CloseRequested -= OnVmCloseRequested;
+            if (oldVm != null)
+            {
+                oldVm.CloseRequested -= OnVmCloseRequested;
+                oldVm.SelectDeviceCodeRequested -= OnVmSelectDeviceCodeRequested;
+            }
 
             ActivateViewModel newVm = e.NewValue as ActivateViewModel;
-            if (newVm != null) newVm.CloseRequested += OnVmCloseRequested;
+            if (newVm != null)
+            {
+                newVm.CloseRequested += OnVmCloseRequested;
+                newVm.SelectDeviceCodeRequested += OnVmSelectDeviceCodeRequested;
+            }
+        }
+
+        /// <summary>剪贴板被占用复制失败时，把设备码全选好，用户按 Ctrl+C 即可带走。</summary>
+        private void OnVmSelectDeviceCodeRequested(object sender, EventArgs e)
+        {
+            if (DeviceCodeBox == null) return;
+            DeviceCodeBox.Focus();
+            DeviceCodeBox.SelectAll();
         }
 
         private void OnVmCloseRequested(object sender, EventArgs e)

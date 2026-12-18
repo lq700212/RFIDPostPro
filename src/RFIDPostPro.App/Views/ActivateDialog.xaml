@@ -113,7 +113,7 @@
                     Background="{DynamicResource InputBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                     Padding="10,0">
-              <TextBox Text="{Binding DeviceCode, Mode=OneWay}" IsReadOnly="True"
+              <TextBox x:Name="DeviceCodeBox" Text="{Binding DeviceCode, Mode=OneWay}" IsReadOnly="True"
                        BorderThickness="0" Background="Transparent" Padding="0"
                        VerticalContentAlignment="Center"
                        FocusVisualStyle="{x:Null}"

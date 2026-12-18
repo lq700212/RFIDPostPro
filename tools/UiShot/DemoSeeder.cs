@@ -43,26 +43,8 @@ namespace UiShot
 
             SeedOverview(host, vm, now, readers);
             SeedRecords(host, vm, now, readers);
-            SeedLogs(vm, now);
+            SeedLogs(host, vm, now);
             SeedDiagnostics(vm, now);
-        }
-
-        /// <summary>
-        /// 截图里的设备地址改成 192.168.1.11~16 的示例段。
-        /// 必须在 MainViewModel 构造前调用（设备行/读写器方块在构造时取一次地址）。
-        /// 只改内存配置，不调用 SaveConfigOnly，appsettings.json 不受影响。
-        /// </summary>
-        public static void MaskAddresses(AppHost host)
-        {
-            if (host.Settings == null || host.Settings.Reader == null
-                || host.Settings.Reader.Devices == null)
-                return;
-
-            for (int i = 0; i < host.Settings.Reader.Devices.Count; i++)
-            {
-                ReaderConfig cfg = host.Settings.Reader.Devices[i];
-                if (cfg != null) cfg.Ip = "192.168.1." + (11 + i);
-            }
         }
 
         // ================= 设备在线 / 顶栏 =================
@@ -199,9 +181,10 @@ namespace UiShot
 
         // ================= 日志 =================
 
-        private static void SeedLogs(MainViewModel vm, DateTime now)
+        private static void SeedLogs(AppHost host, MainViewModel vm, DateTime now)
         {
             LogsViewModel lv = vm.Logs;
+            List<ReaderConfig> readers = EnabledReaders(host);
 
             // harness 启动时 Logger 会写一行 Debug 授权提示，截图里不要它：
             // 清空视图与级别计数，再按演示内容重新灌（不删日志文件）
@@ -218,9 +201,9 @@ namespace UiShot
             string[] lines =
             {
                 "应用启动完成，配置 appsettings.json 已加载",
-                "[R1] 连接成功 192.168.1.11:4001",
-                "[R2] 连接成功 192.168.1.12:4001",
-                "[R3] 连接成功 192.168.1.13:4001",
+                ConnLog(readers, 0),
+                ConnLog(readers, 1),
+                ConnLog(readers, 2),
                 "采集已启动 · 48 个天线口轮询中",
                 "[MES] 连接成功 · 心跳间隔 10s",
                 "R1 天线 1 读到载体 X0244 → 工位 0003",
@@ -242,7 +225,7 @@ namespace UiShot
                 "上报成功 REC@X1246:0004",
                 "R4 读超时 2 次，已标记断线并转入重连退避",
                 "重连 R4（第 1 次，5 秒后）",
-                "[R4] 重连成功 192.168.1.14:4001",
+                ReconnLog(readers, 3),
                 "上报失败：MES 连接超时（X1377 / 0007），进入待重发队列",
                 "重发成功 REC@X1377:0007（第 1 次重发）",
                 "R3 天线 1 读到载体 X1489 → 工位 0005",
@@ -309,6 +292,24 @@ namespace UiShot
         }
 
         // ================= 小工具 =================
+
+        /// <summary>演示日志里的连接行取配置里的真实地址（不写死示例 IP）。</summary>
+        private static string ConnLog(List<ReaderConfig> readers, int index)
+        {
+            if (index < 0 || index >= readers.Count)
+                return "[R" + (index + 1) + "] 连接成功";
+            ReaderConfig cfg = readers[index];
+            return "[" + cfg.Id + "] 连接成功 " + cfg.Ip + ":" + cfg.Port;
+        }
+
+        /// <summary>演示日志里的重连行同样取配置里的真实地址。</summary>
+        private static string ReconnLog(List<ReaderConfig> readers, int index)
+        {
+            if (index < 0 || index >= readers.Count)
+                return "[R" + (index + 1) + "] 重连成功";
+            ReaderConfig cfg = readers[index];
+            return "[" + cfg.Id + "] 重连成功 " + cfg.Ip + ":" + cfg.Port;
+        }
 
         private static List<ReaderConfig> EnabledReaders(AppHost host)
         {

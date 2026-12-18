@@ -68,6 +68,12 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>请求关闭窗口（View 订阅它）。</summary>
         public event EventHandler CloseRequested;
 
+        /// <summary>
+        /// 复制设备码彻底失败（剪贴板被占用）时触发：View 收到后聚焦并全选设备码输入框，
+        /// 用户直接按 Ctrl+C 就能手动复制，不用自己拖选。
+        /// </summary>
+        public event EventHandler SelectDeviceCodeRequested;
+
         /// <summary>弹窗结果（true = 本次会话内激活成功过）。</summary>
         public bool? DialogResult { get; set; }
 
@@ -266,44 +272,36 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (string.IsNullOrEmpty(_deviceCode)) return;
 
-            try
+            string error;
+            if (ClipboardService.TrySetText(_deviceCode, out error))
             {
-                Clipboard.SetText(_deviceCode);
                 SetMessage("设备码已复制。", "ok");
+                return;
             }
-            catch (Exception ex)
-            {
-                // 剪贴板被其他进程占用时 WPF 会抛 COMException，重试一次足够
-                try
-                {
-                    Clipboard.SetText(_deviceCode);
-                    SetMessage("设备码已复制。", "ok");
-                }
-                catch
-                {
-                    SetMessage("复制失败（剪贴板被占用），请手动选中复制。" + ex.Message, "ng");
-                }
-            }
+
+            // 剪贴板被其他进程长期占用：不把原始 COM 异常糊满屏幕，选中输入框让用户 Ctrl+C
+            SetMessage("复制失败（剪贴板被占用），已选中设备码，请按 Ctrl+C 手动复制。", "ng");
+            EventHandler handler = SelectDeviceCodeRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
         }
 
         private void PasteCode()
         {
-            try
+            string text, error;
+            if (!ClipboardService.TryGetText(out text, out error))
             {
-                string text = Clipboard.ContainsText() ? Clipboard.GetText() : null;
-                if (string.IsNullOrWhiteSpace(text))
-                {
-                    SetMessage("剪贴板里没有文本。", "ng");
-                    return;
-                }
+                SetMessage("读取剪贴板失败（剪贴板被占用），请点输入框手动粘贴。", "ng");
+                return;
+            }
 
-                CodeText = text.Trim();
-                SetMessage("已粘贴，点「立即激活」。", "info");
-            }
-            catch (Exception ex)
+            if (string.IsNullOrWhiteSpace(text))
             {
-                SetMessage("读取剪贴板失败：" + ex.Message, "ng");
+                SetMessage("剪贴板里没有文本。", "ng");
+                return;
             }
+
+            CodeText = text.Trim();
+            SetMessage("已粘贴，点「立即激活」。", "info");
         }
 
         private void ClearCode()

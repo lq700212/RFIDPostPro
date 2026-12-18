@@ -278,6 +278,8 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 | 弹窗离按钮太远（设置菜单从贴钮变成下方一大截） | `KxShadowCard` 把阴影留白算进 Popup 外框，`Popup` 的 `HorizontalOffset`/`VerticalOffset` 原点变成外框（含留白）左上角；沿用无留白时代的 -343 / 6 会让可见卡片向右、向下各偏 36px。**留白必须补偿**：以 0.0.33 无留白卡片位置 `-343 / 6` 为准，各减去 `ShadowMargin=36` → `-379 / -30`（见 `MainWindow.xaml` 的 `SettingsPopup`），不可直接抄原偏移 |
 | 设备编辑弹窗把口数从 8 改到 16，新增的 8~15 口显示灰色「未启用」且点不动 | 勾选暂存表被 `AntennaMask` 填满了 32 位（新建设备掩码只有低 8 位是 1，高 24 位是 0），"新增口默认启用"的分支永远走不到 | 只把**当前口数范围内**的掩码位读进暂存表，其余口不在字典里，重建时才会走 `on = true`。改口数逻辑集中在 `DeviceEditorViewModel.RebuildAntennas`，不要在别处另存一份 |
 | 弹窗（设备编辑 / 通用确认）内容多了被裁、底部按钮区浮在内容上或出滚动条 | 窗口写死 `Height`，内容随数据/权限/口数变化就超 | 内容高度会变的弹窗一律 `Width` 固定 + `MinHeight/MaxHeight` + `SizeToContent="Height"`；内容里已有 `ScrollViewer` 时超 `MaxHeight` 自动滚动，不要靠写死高度猜 |
+| 激活弹窗点「复制设备码」报 `OpenClipboard 失败（0x800401D0 / CLIPBRD_E_CANT_OPEN）` | Windows 剪贴板是独占资源，远程桌面同步/聊天软件等短暂占用时 WPF `Clipboard.SetText` 直接抛异常；旧代码 catch 里紧跟着立刻再试一次，占用没释放必然再失败 | 统一走 `Services/ClipboardService.TrySetText/TryGetText`（外层 10 轮 × 60ms）；仍失败时 VM 发 `SelectDeviceCodeRequested`，弹窗把设备码输入框聚焦并 `SelectAll()`，用户按 Ctrl+C 即可手动复制，不再把原始 COM 异常糊满屏幕（v0.0.43） |
+| 现场激活要找厂商签发工具，不知道去哪拿 | 签发工具在 submodule 源码 `ThirdParty/Kaleidoscope/Tools/LicenseIssuer`，编译产物与私钥不进版本库 | 厂商内部工具编译到 `tools/LicenseIssuer/`（`LicenseIssuer.exe` + DPAPI 保护的 `LicenseSignKey.dat` + README）；**严禁随发布包/现场目录分发**，私钥丢失 = 所有已发激活码无法续签 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -363,7 +365,7 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.42**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.43**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

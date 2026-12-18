@@ -6,6 +6,40 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.43] — 2026-12-17 激活弹窗复制设备码修复（剪贴板重试 + 选中兜底）+ 签发工具落 tools
+
+> 背景：Release 包在客户机点「复制设备码」报 `OpenClipboard 失败（HRESULT:0x800401D0 CLIPBRD_E_CANT_OPEN）`；
+> 旧代码 catch 里立刻再试一次，剪贴板被远程桌面/其他程序占用时来不及释放，必然再次失败。
+
+### 修复
+
+- 新增 `App/Services/ClipboardService.cs`：`TrySetText` / `TryGetText` 带重试
+  （外层 10 轮 × 60ms，给占用方释放剪贴板的时间）；
+- `ActivateViewModel`：复制失败不再把原始 COM 异常糊满屏幕，改为提示「已选中设备码，请按 Ctrl+C 手动复制」，
+  并发 `SelectDeviceCodeRequested`；`ActivateDialog` 收到后 `DeviceCodeBox.Focus() + SelectAll()`；
+  粘贴同样走重试读取；
+- `DiagnosticsViewModel` 复制体检报告也改用 `ClipboardService`；
+- 签发工具 `LicenseIssuer`（Release）编译到 `tools/LicenseIssuer/`，附带 DPAPI 保护的
+  `LicenseSignKey.dat` 与使用说明（`--status` / `--issue <设备码> P|T [天数]` / GUI 双击）；
+  该目录仅厂商内部使用，**不随 `00_Release` 发布包分发**，已加入 `.gitignore`。
+
+### 文档
+
+- `AGENTS.md` 已知 UI 坑位补两条（剪贴板占用、签发工具位置）；`Docs/00_项目总纲.md` 基线/12.1 同步；
+  `README.md` 徽章与 `MainViewModel` 页脚兜底版本同步 `0.0.43`。
+
+### 工具
+
+- `tools/UiShot`：删除设备 IP 脱敏逻辑（原 `MaskAddresses` 将内存配置改为 `192.168.1.11~16`），
+  演示日志改为读取当前配置的真实设备地址；README 截图按 `192.168.0.171~176` 重新生成，
+  截图工具不再出现示例 IP，也不写回 `appsettings.json`。
+
+### 验证
+
+- `dotnet build ... -c Release` 0 error；`tests/RFIDPostPro.Tests` 99 条全 PASS；
+- 混淆后 Release 包：golden 直接引用混淆 DLL 99 条全 PASS；启动冒烟正常（页脚 v0.0.43）；
+- `LicenseIssuer.exe --status` 显示私钥存在且受保护；用截图设备码实测 `--issue ... P` 签发成功。
+
 ## [0.0.42] — 2026-12-17 运行日志改看十进制（读到标签 / 上传数据 / 服务器回复）
 
 > 现场要求（对齐参考程序）：日志里看十进制数据，不显示十六进制原始 EPC。
