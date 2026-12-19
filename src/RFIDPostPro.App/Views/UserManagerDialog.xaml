@@ -177,10 +177,10 @@
               <StackPanel Grid.Column="2">
                 <TextBlock Text="{loc:Loc '角色'}" FontSize="12"
                            Foreground="{DynamicResource FgBrush}" Margin="0,0,0,5" />
-                <ComboBox Style="{StaticResource AppComboBox}" Height="34"
-                          ItemsSource="{Binding RoleOptions}"
-                          SelectedItem="{Binding SelectedRoleOption, Mode=TwoWay}"
-                          AutomationProperties.Name="{loc:Loc '新账号角色'}" />
+                <ui:KxSelectBox Style="{StaticResource AppComboBox}" Height="34"
+                                ItemsSource="{Binding RoleOptions}"
+                                SelectedItem="{Binding SelectedRoleOption, Mode=TwoWay}"
+                                AutomationProperties.Name="{loc:Loc '新账号角色'}" />
               </StackPanel>
             </Grid>
 

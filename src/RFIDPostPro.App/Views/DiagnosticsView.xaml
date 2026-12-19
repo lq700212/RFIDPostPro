@@ -334,12 +334,12 @@
                          Foreground="{DynamicResource MutedBrush}"
                          VerticalAlignment="Center" Margin="0,0,8,0" />
 
-              <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Height="32"
-                        ItemsSource="{Binding ProbeTargets}"
-                        DisplayMemberPath="Display"
-                        SelectedItem="{Binding SelectedProbeTarget, Mode=TwoWay}"
-                        IsEnabled="{Binding CanEditProbeTarget}"
-                        ToolTip="{loc:Loc '选择要检测的读写器；右边的 IP 可以直接改，不必和配置一致'}" />
+              <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}" Height="32"
+                             ItemsSource="{Binding ProbeTargets}"
+                             DisplayMemberPath="Display"
+                             SelectedItem="{Binding SelectedProbeTarget, Mode=TwoWay}"
+                             IsEnabled="{Binding CanEditProbeTarget}"
+                             ToolTip="{loc:Loc '选择要检测的读写器；右边的 IP 可以直接改，不必和配置一致'}" />
 
               <TextBlock Grid.Column="2" Text="IP" FontSize="12.5"
                          Foreground="{DynamicResource MutedBrush}"
@@ -756,26 +756,26 @@
               </Grid.ColumnDefinitions>
 
               <!-- 下拉项是 LocalizedOption：显示 Display（跟随语言），比较用 Key（永不翻译） -->
-              <ComboBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150" Height="30"
-                        ItemsSource="{Binding DeviceOptions}"
-                        SelectedItem="{Binding DeviceFilter, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
+              <ui:KxSelectBox Grid.Column="0" Style="{StaticResource AppComboBox}" Width="150" Height="30"
+                              ItemsSource="{Binding DeviceOptions}"
+                              SelectedItem="{Binding DeviceFilter, Mode=TwoWay}">
+                <ui:KxSelectBox.ItemTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Display}" FontSize="13" />
                   </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
+                </ui:KxSelectBox.ItemTemplate>
+              </ui:KxSelectBox>
 
-              <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="160" Height="30"
-                        Margin="9,0,0,0"
-                        ItemsSource="{Binding DirectionOptions}"
-                        SelectedItem="{Binding DirectionFilter, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
+              <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="160" Height="30"
+                              Margin="9,0,0,0"
+                              ItemsSource="{Binding DirectionOptions}"
+                              SelectedItem="{Binding DirectionFilter, Mode=TwoWay}">
+                <ui:KxSelectBox.ItemTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Display}" FontSize="13" />
                   </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
+                </ui:KxSelectBox.ItemTemplate>
+              </ui:KxSelectBox>
 
               <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="{loc:Loc '只显示异常'}" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"

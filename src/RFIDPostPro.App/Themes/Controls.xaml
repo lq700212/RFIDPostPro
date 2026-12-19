@@ -548,7 +548,14 @@
     <Setter Property="FontSize" Value="12.5" />
   </Style>
 
-  <Style x:Key="AppComboBox" TargetType="ComboBox">
+  <!--
+    下拉选择框：库控件 KxSelectBox（方案 E 键板注入）。
+    - 输入框：圆角 + 悬停/聚焦/展开描边 + 矢量箭头 + 内容前景继承；
+    - 下拉卡片：KxShadowCard 独立投影层（不再把 DropShadowEffect 直接挂 Border），
+      圆角与条目容器统一由库控件模板提供，这里只集中配置方案 E 配色与尺寸。
+  -->
+  <Style x:Key="AppComboBox" TargetType="{x:Type ui:KxSelectBox}"
+         BasedOn="{StaticResource {x:Type ui:KxSelectBox}}">
     <Setter Property="Height" Value="40" />
     <Setter Property="Padding" Value="13,0" />
     <Setter Property="FontSize" Value="14.5" />
@@ -556,92 +563,16 @@
     <Setter Property="Background" Value="{DynamicResource InputBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource BtnCornerRadius}" />
+    <Setter Property="AccentBrush" Value="{DynamicResource PrimaryBrush}" />
+    <Setter Property="ArrowBrush" Value="{DynamicResource MutedBrush}" />
+    <Setter Property="PanelBrush" Value="{DynamicResource PanelBrush}" />
+    <Setter Property="PopupShadow" Value="{DynamicResource Fx.DialogShadow}" />
+    <Setter Property="RowHoverBrush" Value="{DynamicResource RowHoverBrush}" />
+    <Setter Property="SelectedBrush" Value="{DynamicResource PrimaryDimBrush}" />
+    <Setter Property="SelectedForegroundBrush" Value="{DynamicResource CodeFgBrush}" />
+    <Setter Property="MaxDropDownHeight" Value="260" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
-    <!-- 模板原来只有 hover 变边框；补键盘聚焦触发器后即可去掉外圈焦点框 -->
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ComboBox">
-          <Grid>
-            <Border x:Name="Root"
-                    Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource BtnCornerRadius}" />
-            <ContentPresenter x:Name="ContentSite"
-                              Margin="11,0,28,0"
-                              VerticalAlignment="Center"
-                              IsHitTestVisible="False"
-                              Content="{TemplateBinding SelectionBoxItem}"
-                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
-            <TextBlock Text="▾" FontSize="11"
-                       Foreground="{DynamicResource MutedBrush}"
-                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                       Margin="0,0,11,0" IsHitTestVisible="False" />
-            <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
-                          Background="Transparent" BorderThickness="0"
-                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-              <ToggleButton.Template>
-                <ControlTemplate TargetType="ToggleButton">
-                  <Border Background="Transparent" />
-                </ControlTemplate>
-              </ToggleButton.Template>
-            </ToggleButton>
-            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
-                   IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False"
-                   PopupAnimation="Fade">
-              <Border Background="{DynamicResource PanelBrush}"
-                      BorderBrush="{DynamicResource BorderBrush}"
-                      BorderThickness="1"
-                      CornerRadius="{DynamicResource BtnCornerRadius}"
-                      Margin="0,2,0,0"
-                      MinWidth="{TemplateBinding ActualWidth}"
-                      Effect="{DynamicResource Fx.DialogShadow}">
-                <ScrollViewer MaxHeight="260">
-                  <StackPanel IsItemsHost="True" Margin="0,4" />
-                </ScrollViewer>
-              </Border>
-            </Popup>
-          </Grid>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-            </Trigger>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Root" Property="Opacity" Value="0.55" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
-  <Style x:Key="AppComboBoxItem" TargetType="ComboBoxItem">
-    <Setter Property="Padding" Value="11,8" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ComboBoxItem">
-          <Border x:Name="Root" Background="Transparent" Padding="{TemplateBinding Padding}"
-                  CornerRadius="6" Margin="4,0">
-            <ContentPresenter />
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsHighlighted" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource RowHoverBrush}" />
-            </Trigger>
-            <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource PrimaryDimBrush}" />
-              <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
   </Style>
 
   <!-- ======================== 开关（32×18 轨道 + 12 滑块） ======================== -->

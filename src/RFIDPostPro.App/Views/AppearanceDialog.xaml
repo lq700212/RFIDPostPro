@@ -45,21 +45,21 @@
                    FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" Margin="0,0,0,10" />
 
-        <ComboBox Style="{StaticResource AppComboBox}"
-                  ItemsSource="{Binding LanguageOptions}"
-                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                  AutomationProperties.Name="{loc:Loc '显示语言'}"
-                  Margin="0,0,0,6">
-          <ComboBox.ItemTemplate>
+        <ui:KxSelectBox Style="{StaticResource AppComboBox}"
+                        ItemsSource="{Binding LanguageOptions}"
+                        SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                        AutomationProperties.Name="{loc:Loc '显示语言'}"
+                        Margin="0,0,0,6">
+          <ui:KxSelectBox.ItemTemplate>
             <!-- 自定义模板里 SelectionBoxItemTemplate 才生效（模板直连 SelectionBoxItem），
-                 所以下拉项与选中项都走这个模板，不能用 DisplayMemberPath。 -->
+                 所以下拉项与选中项都走这个模板，不能用 DisplayMemberPath。
+                 文字不显式设 Foreground：输入框继承 FgBrush，条目选中态可继承 SelectedForegroundBrush。 -->
             <DataTemplate>
               <TextBlock Text="{Binding DisplayText}" FontSize="14.5"
-                         Foreground="{DynamicResource FgBrush}"
                          VerticalAlignment="Center" />
             </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+          </ui:KxSelectBox.ItemTemplate>
+        </ui:KxSelectBox>
 
         <TextBlock Text="{loc:Loc '维吾尔文会整界面镜像（从右到左），其余语言从左到右。'}"
                    FontSize="12" Foreground="{DynamicResource MutedBrush}"
@@ -82,12 +82,23 @@
           <CheckBox Grid.Column="0" Style="{StaticResource AppSwitch}"
                     IsChecked="{Binding IsDarkTheme, Mode=TwoWay}"
                     AutomationProperties.Name="{loc:Loc '深色主题'}" />
-          <!-- 当前主题文案：直接绑两个 TextBlock 的 Visibility，避免在 Style.Setter 里用
-               标记扩展（Setter.Value 不接受 DynamicResource 包装，会抛 XamlParseException）。 -->
+          <!-- 当前主题文案：两个 TextBlock 各绑一个方向。浅色这条用 DataTrigger 显隐
+               （库 InverseBoolConverter 返回 bool，直接绑 Visibility 会类型不匹配而静默失败；
+               自写转换器会被 kx_ui_audit KX003 判为重复造轮子，故不再保留）。 -->
           <TextBlock Grid.Column="1" FontSize="13" Text="{loc:Loc '当前：浅色主题'}"
                      Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" Margin="12,0,0,0"
-                     Visibility="{Binding IsDarkTheme, Converter={StaticResource InverseBoolToVis}}" />
+                     VerticalAlignment="Center" Margin="12,0,0,0">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsDarkTheme}" Value="False">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
           <TextBlock Grid.Column="1" FontSize="13" Text="{loc:Loc '当前：深色主题'}"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="12,0,0,0"

@@ -201,16 +201,16 @@
           </Grid>
 
           <!-- 下拉值内部用哨兵（__all_stations__），显示经 FilterValue 转成当前语言 -->
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="186"
-                    Margin="9,0,0,0"
-                    ItemsSource="{Binding StationOptions}"
-                    SelectedItem="{Binding StationFilter, Mode=TwoWay}">
-            <ComboBox.ItemTemplate>
+          <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="186"
+                          Margin="9,0,0,0"
+                          ItemsSource="{Binding StationOptions}"
+                          SelectedItem="{Binding StationFilter, Mode=TwoWay}">
+            <ui:KxSelectBox.ItemTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
               </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+            </ui:KxSelectBox.ItemTemplate>
+          </ui:KxSelectBox>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="9,0,0,0"
                       VerticalAlignment="Center">
@@ -247,16 +247,16 @@
                                  AutomationProperties.Name="{loc:Loc '结束时间'}" />
           </StackPanel>
 
-          <ComboBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="150"
-                    Margin="9,0,0,0"
-                    ItemsSource="{Binding ResultOptions}"
-                    SelectedItem="{Binding ResultFilter, Mode=TwoWay}">
-            <ComboBox.ItemTemplate>
+          <ui:KxSelectBox Grid.Column="3" Style="{StaticResource AppComboBox}" Width="150"
+                          Margin="9,0,0,0"
+                          ItemsSource="{Binding ResultOptions}"
+                          SelectedItem="{Binding ResultFilter, Mode=TwoWay}">
+            <ui:KxSelectBox.ItemTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
               </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+            </ui:KxSelectBox.ItemTemplate>
+          </ui:KxSelectBox>
 
           <Button Grid.Column="5" Content="{loc:Loc '查询'}" Style="{StaticResource AppPrimaryButton}"
                   Height="32" Padding="14,0" FontSize="13.5"

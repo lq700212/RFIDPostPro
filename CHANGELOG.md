@@ -6,6 +6,62 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.54] — 2026-12-19 「WPF 全部下拉框换库控件 KxSelectBox：圆角卡片 + 独立投影 + 选中前景色」
+
+### 修复：WPF 下拉框展开态观感差，并沉淀进库控件（2026-12-19 逐一目检）
+
+- **痛点**：旧宿主自写 `AppComboBox` 模板在展开后存在四类问题：① `Popup` 内
+  `Border` 直接挂投影且没有阴影留白，投影被 HWND 矩形硬裁、圆角外侧露一圈灰边；
+  ② 下拉卡片无内衬、条目贴边；③ 缺条目容器模板，落到系统默认 `ComboBoxItem`
+  出现异常蓝色高亮块与虚线焦点框；④ 缺少 `Cursor=Hand`、`FocusVisualStyle=null`、
+  最大下拉高度与原生态绑定覆盖。
+- **库侧（kaleidoscope 子模块 V2.10.9，WPF 线）**：新增两个零主题键控件
+  `KxSelectBox : ComboBox` 与 `KxSelectItem : ComboBoxItem`（`WPF/Views/`），
+  默认样式追加到 `Themes/Generic.xaml`。
+  - 保留 `ItemsSource` / `SelectedItem` / `DisplayMemberPath` / `ItemTemplate` 等原生 API；
+  - 输入框 = 圆角 `Frame` + 叠层 `AccentEdge`（悬停/键盘聚焦/展开显示 `AccentBrush`）+
+    `ContentPresenter` 绑定 `SelectionBoxItem` 四件套 + 矢量三角箭头 + 覆盖整块的透明
+    `ToggleButton`；默认 `Height=34` / `Padding=12,0` / `MaxDropDownHeight=260` /
+    `Cursor=Hand` / `FocusVisualStyle=null`；
+  - 下拉层 = `Popup`（`AllowsTransparency` + `PopupAnimation=Fade`）内放库控件
+    `KxShadowCard`（独立投影层 + 自动阴影留白），代码监听 `EffectiveShadowMargin`
+    把 `HorizontalOffset`/`VerticalOffset` 补偿到 `-margin` / `4 - margin`，并让
+    `ScrollViewer.MinWidth` 至少与输入框同宽（仅卡片 `CardWidth=NaN` 时）；
+  - 条目模板 = 圆角 7 透明底 + `IsHighlighted` → `RowHoverBrush`、`IsSelected` 在后 →
+    `SelectedBrush` + `SelectedForegroundBrush`；`PrepareContainerForItemOverride`
+    把 `Foreground` 与三个 Brush 绑定到每个容器；
+  - **选中前景色坑位**：`ContentPresenter` 直接写 `TextElement.Foreground="{TemplateBinding Foreground}"`
+    时模板触发器优先级更低，选中项文字会变纯黑/不生效；改为内嵌本地 `Style`：
+    默认绑 `TemplatedParent.Foreground`，`DataTrigger IsSelected=True` 再切到
+    `SelectedForegroundBrush`。
+  - 全部颜色走依赖属性、浅色安全默认值（零主题键），宿主只注入方案 E 配色。
+- **宿主切换（12 处，不保留旧模板与兼容分支）**：`Themes/Controls.xaml` 的
+  `AppComboBox` 改为 `TargetType="{x:Type ui:KxSelectBox}"`、
+  `BasedOn="{StaticResource {x:Type ui:KxSelectBox}}"`，集中注入 `Height=40` /
+  `Padding=13,0` / `FontSize=14.5` / `CornerRadius=BtnCornerRadius` / `AccentBrush=PrimaryBrush` /
+  `ArrowBrush=MutedBrush` / `PanelBrush=PanelBrush` / `PopupShadow=Fx.DialogShadow` /
+  `RowHoverBrush=RowHoverBrush` / `SelectedBrush=PrimaryDimBrush` /
+  `SelectedForegroundBrush=CodeFgBrush`（浅色 `#6D28D9`、深色 `#A78BFA`，浅紫底上可读）/
+  `MaxDropDownHeight=260`；删除旧 `AppComboBoxItem` 样式；12 处使用点全部改为
+  `<ui:KxSelectBox>`（外观/设备编辑/设备传输方式/调试助手三处/实时日志筛选/日志与数据/
+  通用配置两处/数据查询两处/用户管理）；`DevicesView` 的传输方式 `Height=30`、
+  `Padding=9,0`、`FontSize=12.5` 本地覆盖；`AppearanceDialog` 的 `ItemTemplate` 内
+  `TextBlock` 去掉显式 `Foreground` 以继承条目前景色。
+- **顺带收拣**：`AppearanceDialog` 的「当前：浅色主题」显隐由 `DataTrigger`（`IsDarkTheme=False`）
+  驱动，删除自写 `InverseBoolToVisibilityConverter` 与 `App.xaml` 的 `InverseBoolToVis` 资源
+  （库 `InverseBoolConverter` 返回 bool 不能直接绑 `Visibility`；自写通用转换器会被
+  `kx_ui_audit.py src --strict` 的 KX003 判为重复造轮子）；同步删除 `tools/UiShot`、
+  `tools/LocShot`、`tools/LocSwitchTest` 中注册 `InverseBoolToVis` 的残留行。
+  运行期快照验证 `AppearanceDialog` 浅/深两态文案显隐正确（切主题即时互换）。
+- **验证**：库 net472 + 宿主 `dotnet build` 0 error；UiShot 真机逐框展开目检覆盖
+  深浅主题、`ItemTemplate` 与 `DisplayMemberPath` 两种绑定、高度 28/30/32/34/40，
+  圆角卡片/独立投影/条目圆角/选中态（浅紫底 + 紫字）/悬停态均正常；`UiShot.exe`
+  无参离屏全页截图与 `--selftest-dialog` 通过；`kx_ui_audit.py src --strict` 全 PASS。
+- **文档同步**：库 `CHANGELOG.md`（V2.10.9）、`Kaleidoscope.UI/README.md`、
+  `WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、`agent-index/overrides.json`
+  （`kx_ui_index.py --build` + `--check` 全绿）、画廊（`KxGallery` 重跑）；宿主
+  `AGENTS.md`（版本号 / 复用矩阵 / 已知 UI 坑位）、`CHANGELOG.md`、`README.md` 版本徽标。
+
 ## [0.0.53] — 2026-12-18 「修 MES 对照诊断两处误导：不再发假抓包 + 诊断前暂停生产连接」
 
 ### 修复：MES 报文对照诊断的两个误导点（2026-12-18 现场 10.254.0.12:6001 复盘发现）

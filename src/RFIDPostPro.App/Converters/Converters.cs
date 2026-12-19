@@ -8,30 +8,6 @@ using RFIDPostPro.App.Services;
 namespace RFIDPostPro.App.Converters
 {
     /// <summary>
-    /// bool 取反 → 可见性（true 时折叠，false 时可见）。
-    ///
-    /// <para>
-    /// 【为什么单独一个转换器】库的 <c>InverseBoolConverter</c> 返回的是 <c>bool</c>，
-    /// 直接绑到 <c>Visibility</c> 会类型不匹配并<b>静默失败</b>（WPF 回落默认值 Visible，
-    /// 于是"该隐藏的没隐藏"）。本项目已有这个血泪坑（见 AGENTS.md「已知 UI 坑位」），
-    /// 所以显式提供一个返回 Visibility 的版本。
-    /// </para>
-    /// </summary>
-    public class InverseBoolToVisibilityConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            bool flag = value is bool && (bool)value;
-            return flag ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
-    }
-
-    /// <summary>
     /// 空字符串 / null → 可见性（true = 有内容时可见，parameter="empty" 反过来）。
     /// </summary>
     public class StringToVisibilityConverter : IValueConverter

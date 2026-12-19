@@ -63,12 +63,12 @@
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
                      Margin="0,0,8,0" />
-          <ComboBox Grid.Column="1" Style="{StaticResource AppComboBox}"
-                    ItemsSource="{Binding TransportOptions}"
-                    SelectedItem="{Binding TransportOption, Mode=TwoWay}"
-                    DisplayMemberPath="Label"
-                    AutomationProperties.Name="{loc:Loc '连接方式'}"
-                    ToolTip="{loc:Loc '读写器工作在服务端模式时用「TCP 客户端」；读写器主动连上位机时用「TCP 服务端」；485/232 直连用「串口」。'}" />
+          <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}"
+                          ItemsSource="{Binding TransportOptions}"
+                          SelectedItem="{Binding TransportOption, Mode=TwoWay}"
+                          DisplayMemberPath="Label"
+                          AutomationProperties.Name="{loc:Loc '连接方式'}"
+                          ToolTip="{loc:Loc '读写器工作在服务端模式时用「TCP 客户端」；读写器主动连上位机时用「TCP 服务端」；485/232 直连用「串口」。'}" />
         </Grid>
 
         <Grid Margin="0,0,0,12"

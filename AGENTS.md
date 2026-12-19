@@ -368,6 +368,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 弹窗（设备编辑 / 通用确认）内容多了被裁、底部按钮区浮在内容上或出滚动条 | 窗口写死 `Height`，内容随数据/权限/口数变化就超 | 内容高度会变的弹窗一律 `Width` 固定 + `MinHeight/MaxHeight` + `SizeToContent="Height"`；内容里已有 `ScrollViewer` 时超 `MaxHeight` 自动滚动，不要靠写死高度猜 |
 | 激活弹窗点「复制设备码」报 `OpenClipboard 失败（0x800401D0 / CLIPBRD_E_CANT_OPEN）` | Windows 剪贴板是独占资源，远程桌面同步/聊天软件等短暂占用时 WPF `Clipboard.SetText` 直接抛异常；旧代码 catch 里紧跟着立刻再试一次，占用没释放必然再失败 | 统一走 `Services/ClipboardService.TrySetText/TryGetText`（外层 10 轮 × 60ms）；仍失败时 VM 发 `SelectDeviceCodeRequested`，弹窗把设备码输入框聚焦并 `SelectAll()`，用户按 Ctrl+C 即可手动复制，不再把原始 COM 异常糊满屏幕（v0.0.43） |
 | 现场激活要找厂商签发工具，不知道去哪拿 | 签发工具在 submodule 源码 `ThirdParty/Kaleidoscope/Tools/LicenseIssuer`，编译产物与私钥不进版本库 | 厂商内部工具编译到 `tools/LicenseIssuer/`（`LicenseIssuer.exe` + DPAPI 保护的 `LicenseSignKey.dat` + README）；**严禁随发布包/现场目录分发**，私钥丢失 = 所有已发激活码无法续签 |
+| WPF 下拉框展开后圆角发毛/外侧一圈灰边、条目贴边、出现系统默认蓝色高亮块与虚线焦点框 | 旧 `AppComboBox` 模板把 `DropShadowEffect` 直接挂在 Popup 内的 `Border` 上且无阴影留白（被 HWND 矩形硬裁），下拉卡片无内衬；没有条目容器模板而落到系统 `ComboBoxItem` 默认样式 | 统一用库控件 `ui:KxSelectBox`（V2.10.9，`Themes/Controls.xaml` 的 `AppComboBox` 集中注入配色）；下拉层内部是 `KxShadowCard`（独立投影层 + 自动留白），条目 `KxSelectItem` 自带圆角悬停/选中态。新增下拉禁止再自写 `ComboBox` 模板（v0.0.54） |
+| `KxSelectItem` 选中前景色永远不生效（选中项文字变纯黑） | 在 `ContentPresenter` 上直接写 `TextElement.Foreground="{TemplateBinding Foreground}"`，模板触发器的优先级低于元素上的本地 `TemplateBinding`，`IsSelected` 触发器切 `SelectedForegroundBrush` 被压住 | 模板里 `ContentPresenter` 改挂内嵌本地 `Style`：默认 `TextElement.Foreground` 绑 `Foreground, RelativeSource=TemplatedParent`，`DataTrigger IsSelected=True` 再切到 `SelectedForegroundBrush`（库 `Generic.xaml` 已按此定稿，别改回直接 TemplateBinding）（v0.0.54） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -454,6 +456,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
 | `KxRoundedClip` | 卡片内缘圆角裁剪（库 V2.10.8 起走 `ContentClip`：挂在带 `CornerRadius` 的 `Border` 上自动裁 `Child`，半径按 外圆角 − 边框 − 内边距 算、主题/圆角/边框/内边距/Child 变化自动同步）。v0.0.52 起由 `Themes/Controls.xaml` 的 `AppCard` / `AppCardPad0` 样式 Setter 统一开启，14 处卡片已统一套 `AppCardPad0` 并删掉逐子元素 `Radius="12"`。单元素手动裁剪才用 `Radius`；不要挂在卡片 Border 自身（会裁掉边框圆弧）；整窗弹窗四角仍走 `KxShellDefaults.UseContentClip` |
 | `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
+| `KxSelectBox` / `KxSelectItem` | 全部 WPF 下拉框（V0.0.54 起，12 处：数据查询、设备与通讯、调试助手、通用配置、日志与数据、用户管理、外观、设备编辑）。库 V2.10.9 新增，保留原生 ComboBox API，零主题键；宿主统一走 `Themes/Controls.xaml` 的 `AppComboBox`（`TargetType="{x:Type ui:KxSelectBox}"`）注入方案 E 配色：`AccentBrush=PrimaryBrush` / `ArrowBrush=MutedBrush` / `PanelBrush=PanelBrush` / `PopupShadow=Fx.DialogShadow` / `RowHoverBrush=RowHoverBrush` / `SelectedBrush=PrimaryDimBrush` / `SelectedForegroundBrush=CodeFgBrush`；不再写模板、不再用 `AppComboBoxItem`（已删）。下拉层是 `KxShadowCard`（独立投影留白），Popup 偏移由控件按 `EffectiveShadowMargin` 补偿，**不要再手写 Popup Offset** |
 
 ### tab / 页签切换动效（硬性，不要等用户提醒）
 
@@ -467,7 +470,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.53**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.54**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

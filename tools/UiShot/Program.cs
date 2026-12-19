@@ -56,7 +56,7 @@ namespace UiShot
 
                 // 不使用 App.xaml.cs 的启动链（它会连接设备并 Show 窗口），
                 // 这里手动装配与 App.xaml 完全一致的资源：
-                //   3 个字典（主题 / 控件样式 / 弹窗外壳）+ 10 个转换器。
+                //   3 个字典（主题 / 控件样式 / 弹窗外壳）+ App.xaml 里的转换器资源。
                 // 绝对 pack URI 显式带 RFIDPostPro 程序集名，避免 WPF 去 UiShot.exe 里找。
                 Application app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -67,7 +67,6 @@ namespace UiShot
 
                 app.Resources["BoolToVis"] = new TrueToVisibilityConverter();
                 app.Resources["InverseBool"] = new InverseBoolConverter();
-                app.Resources["InverseBoolToVis"] = new InverseBoolToVisibilityConverter();
                 app.Resources["FilterValue"] = new FilterValueConverter();
                 app.Resources["StringToVis"] = new StringToVisibilityConverter();
                 app.Resources["ConnToBrush"] = new ConnectionToBrushConverter();

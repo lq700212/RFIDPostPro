@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
         xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
         xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -118,7 +119,7 @@
     </Style>
 
     <!-- 连接方式：行内下拉，比表单下拉矮（表格行只有 58 高） -->
-    <Style x:Key="DeviceTransportCombo" TargetType="ComboBox" BasedOn="{StaticResource AppComboBox}">
+    <Style x:Key="DeviceTransportCombo" TargetType="{x:Type ui:KxSelectBox}" BasedOn="{StaticResource AppComboBox}">
       <Setter Property="Height" Value="30" />
       <Setter Property="Padding" Value="9,0" />
       <Setter Property="FontSize" Value="12.5" />
@@ -270,12 +271,12 @@
                           <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <ComboBox Grid.Column="0" Style="{StaticResource DeviceTransportCombo}"
-                                  ItemsSource="{Binding TransportOptions}"
-                                  SelectedItem="{Binding TransportInput, Mode=TwoWay}"
-                                  DisplayMemberPath="Label"
-                                  AutomationProperties.Name="{Binding TransportAutomationName}"
-                                  ToolTip="{DynamicResource 'TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连'}" />
+                        <ui:KxSelectBox Grid.Column="0" Style="{StaticResource DeviceTransportCombo}"
+                                        ItemsSource="{Binding TransportOptions}"
+                                        SelectedItem="{Binding TransportInput, Mode=TwoWay}"
+                                        DisplayMemberPath="Label"
+                                        AutomationProperties.Name="{Binding TransportAutomationName}"
+                                        ToolTip="{DynamicResource 'TCP 客户端 = 上位机主动连读写器；TCP 服务端 = 上位机监听、等读写器接入；串口 = 485/232 直连'}" />
 
                         <Grid Grid.Column="1" Margin="8,0,0,0"
                               Visibility="{Binding IsTcpTransport, Converter={StaticResource BoolToVis}}">
