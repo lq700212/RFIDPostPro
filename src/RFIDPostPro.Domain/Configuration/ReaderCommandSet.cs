@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Domain.Configuration
@@ -153,7 +154,7 @@ namespace RFIDPostPro.Domain.Configuration
         /// </summary>
         public string Validate()
         {
-            string[] names = { "读固件", "设天线", "盘存", "快速轮询", "心跳" };
+            string[] names = { LocCore.T("读固件"), LocCore.T("设天线"), LocCore.T("盘存"), LocCore.T("快速轮询"), LocCore.T("心跳") };
             string[] templates = { GetFirmware, SetAntenna, Inventory, FastInventory, Heartbeat };
 
             for (int i = 0; i < templates.Length; i++)
@@ -164,12 +165,12 @@ namespace RFIDPostPro.Domain.Configuration
                     StringSplitOptions.RemoveEmptyEntries);
                 if (tokens.Length == 0 || tokens[0].Length != 2
                     || !Uri.IsHexDigit(tokens[0][0]) || !Uri.IsHexDigit(tokens[0][1]))
-                    return "「" + names[i] + "」命令模板必须以两位十六进制命令码开头，例如 74 {ant}";
+                    return LocCore.F("「{0}」命令模板必须以两位十六进制命令码开头，例如 74 {1}", names[i], "{ant}");
 
                 byte[] rendered;
                 string error;
                 if (!HexTemplate.TryRender(templates[i], DummyVars, out rendered, out error))
-                    return "「" + names[i] + "」命令模板第 " + error;
+                    return LocCore.F("「{0}」命令模板第 {1}", names[i], error);
             }
 
             return null;

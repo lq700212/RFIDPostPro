@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Protocols
 {
@@ -148,11 +149,11 @@ namespace RFIDPostPro.Domain.Protocols
 
             IFrameChecksum algo = ResolveChecksum(format, checksum);
             if (prefix.Length < format.PrefixLength)
-                throw new ArgumentException("命令模板太短：至少要有 LEN 与命令码");
+                throw new ArgumentException(LocCore.T("命令模板太短：至少要有 LEN 与命令码"));
 
             int total = prefix.Length + algo.Size;
             if (total - format.LengthOffset < 0 || total - format.LengthOffset > 255)
-                throw new ArgumentException("命令模板太长：按 LEN 口径算出的长度超出 0~255");
+                throw new ArgumentException(LocCore.T("命令模板太长：按 LEN 口径算出的长度超出 0~255"));
 
             byte[] frame = new byte[total];
             Array.Copy(prefix, frame, prefix.Length);

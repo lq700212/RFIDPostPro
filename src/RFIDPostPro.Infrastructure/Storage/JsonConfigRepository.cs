@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Storage
 {
@@ -51,7 +52,7 @@ namespace RFIDPostPro.Infrastructure.Storage
         public JsonConfigRepository(string configPath)
         {
             if (string.IsNullOrWhiteSpace(configPath))
-                throw new ArgumentException("配置路径不能为空", nameof(configPath));
+                throw new ArgumentException(LocCore.T("配置路径不能为空"), nameof(configPath));
 
             _path = Path.IsPathRooted(configPath)
                 ? configPath
@@ -110,7 +111,7 @@ namespace RFIDPostPro.Infrastructure.Storage
                     AppSettings def = DefaultSettingsFactory.Create();
                     Save(def);
                     settings = def;
-                    LastWarning = "未找到配置文件，已生成默认配置：" + _path;
+                    LastWarning = LocCore.F("未找到配置文件，已生成默认配置：{0}", _path);
                     return false;
                 }
 
@@ -119,7 +120,7 @@ namespace RFIDPostPro.Infrastructure.Storage
                 {
                     settings = DefaultSettingsFactory.Create();
                     Save(settings);
-                    LastWarning = "配置文件为空，已重置为默认配置";
+                    LastWarning = LocCore.T("配置文件为空，已重置为默认配置");
                     return false;
                 }
 
@@ -128,7 +129,7 @@ namespace RFIDPostPro.Infrastructure.Storage
                 {
                     settings = DefaultSettingsFactory.Create();
                     Save(settings);
-                    LastWarning = "配置文件内容为空对象，已重置为默认配置";
+                    LastWarning = LocCore.T("配置文件内容为空对象，已重置为默认配置");
                     return false;
                 }
 
@@ -144,9 +145,11 @@ namespace RFIDPostPro.Infrastructure.Storage
                 settings = DefaultSettingsFactory.Create();
                 Save(settings);
 
-                LastWarning = "配置文件解析失败，已重置为默认配置"
-                    + (backup == null ? "" : "（原文件备份为 " + Path.GetFileName(backup) + "）")
-                    + "：" + ex.Message;
+                string backupNote = backup == null
+                    ? ""
+                    : LocCore.F("（原文件备份为 {0}）", Path.GetFileName(backup));
+                LastWarning = LocCore.F("配置文件解析失败，已重置为默认配置{0}：{1}",
+                    backupNote, ex.Message);
                 return false;
             }
         }

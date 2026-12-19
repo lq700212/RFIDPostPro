@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Protocols
 {
@@ -32,8 +33,8 @@ namespace RFIDPostPro.Domain.Protocols
 
         public override string ToString()
         {
-            return "天线" + Antenna + " EPC=" + (Epc ?? "") +
-                   (RssiDbm == RssiUnknown ? "" : " " + RssiDbm + "dBm");
+            if (RssiDbm == RssiUnknown) return LocCore.F("天线{0} EPC={1}", Antenna, Epc ?? "");
+            return LocCore.F("天线{0} EPC={1} {2}dBm", Antenna, Epc ?? "", RssiDbm);
         }
     }
 
@@ -117,7 +118,7 @@ namespace RFIDPostPro.Domain.Protocols
 
             if (frame == null || tag == null)
             {
-                error = "帧或解析规则为空";
+                error = LocCore.T("帧或解析规则为空");
                 return false;
             }
 
@@ -126,7 +127,7 @@ namespace RFIDPostPro.Domain.Protocols
             int epcLength = TryGetEpcLength(data, tag, out epcOffset);
             if (epcLength < 2)
             {
-                error = "数据区长度 " + data.Length + " 算不出合法的 EPC 长度，请检查「前导 / 尾部字节数」";
+                error = LocCore.F("数据区长度 {0} 算不出合法的 EPC 长度，请检查「前导 / 尾部字节数」", data.Length);
                 return false;
             }
 

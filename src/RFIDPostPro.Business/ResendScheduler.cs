@@ -5,6 +5,7 @@ using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Storage;
 
@@ -186,7 +187,7 @@ namespace RFIDPostPro.Business
                 }
                 catch (Exception ex)
                 {
-                    RaiseWarning("上报线程异常：" + ex.Message);
+                    RaiseWarning(LocCore.F("上报线程异常：{0}", ex.Message));
                     try { Thread.Sleep(500); } catch { }
                 }
             }
@@ -235,13 +236,15 @@ namespace RFIDPostPro.Business
             _inFlight = inFlight;
             _replySignal.Reset();
 
-            RaiseTrace(true, line, (inFlight.ResendCount > 0 ? "重发 " : "上报 ")
-                + inFlight.CarrierId + "&" + inFlight.StationId);
+            RaiseTrace(true, line, inFlight.ResendCount > 0
+                ? LocCore.F("重发 {0}&{1}", inFlight.CarrierId, inFlight.StationId)
+                : LocCore.F("上报 {0}&{1}", inFlight.CarrierId, inFlight.StationId),
+                inFlight.ResendCount > 0);
 
             if (!_mes.SendLine(line))
             {
                 TimeoutTotal++;
-                FinishAttempt(inFlight, "发送失败：" + _mes.LastError, MesResult.None);
+                FinishAttempt(inFlight, LocCore.F("发送失败：{0}", _mes.LastError), MesResult.None);
                 return;
             }
 
@@ -254,7 +257,7 @@ namespace RFIDPostPro.Business
                 ok.Result = MesResult.Rec;
                 ok.CarrierId = inFlight.CarrierId;
                 ok.StationId = inFlight.StationId;
-                ok.RawText = "（无应答模式：发出即成功）";
+                ok.RawText = LocCore.T("（无应答模式：发出即成功）");
                 ApplyReply(inFlight, ok);
                 return;
             }
@@ -277,7 +280,7 @@ namespace RFIDPostPro.Business
             if (reply == null)
             {
                 TimeoutTotal++;
-                FinishAttempt(inFlight, "等待服务器回复超时（" + timeout + "ms）", MesResult.None);
+                FinishAttempt(inFlight, LocCore.F("等待服务器回复超时（{0}ms）", timeout), MesResult.None);
                 return;
             }
 
@@ -303,14 +306,14 @@ namespace RFIDPostPro.Business
 
             if (_business.RetryOnReject)
             {
-                FinishAttempt(record, "服务器拒绝：" + reply.RawText, MesResult.Err);
+                FinishAttempt(record, LocCore.F("服务器拒绝：{0}", reply.RawText), MesResult.Err);
                 return;
             }
 
             record.MesResult = MesResult.Err;
             record.Status = ReadStatus.Rejected;
             record.AckedAt = DateTime.Now;
-            record.LastError = "服务器拒绝：" + reply.RawText;
+            record.LastError = LocCore.F("服务器拒绝：{0}", reply.RawText);
             _queue.Complete(record.Id);
             RaiseRecordUpdated(record);
         }
@@ -347,8 +350,8 @@ namespace RFIDPostPro.Business
             }
 
             RaiseRecordUpdated(record);
-            RaiseWarning("记录 " + record.CarrierId + "&" + record.StationId
-                + " 上报失败（" + reason + "），已重发 " + record.ResendCount + " 次仍无有效回复，放弃。");
+            RaiseWarning(LocCore.F("记录 {0}&{1} 上报失败（{2}），已重发 {3} 次仍无有效回复，放弃。",
+                record.CarrierId, record.StationId, reason, record.ResendCount));
         }
 
         /// <summary>
@@ -395,7 +398,7 @@ namespace RFIDPostPro.Business
             catch { }
         }
 
-        private void RaiseTrace(bool isSend, string text, string note, bool abnormal = false)
+        private void RaiseTrace(bool isSend, string text, string note, bool isResend, bool abnormal = false)
         {
             EventHandler<CommTraceEventArgs> handler = Trace;
             if (handler == null) return;
@@ -405,6 +408,7 @@ namespace RFIDPostPro.Business
             e.Channel = "MES";
             e.Raw = _encoding.GetBytes(text ?? "");
             e.Note = note;
+            e.IsResend = isResend;
             e.IsAbnormal = abnormal;
 
             try { handler(this, e); }

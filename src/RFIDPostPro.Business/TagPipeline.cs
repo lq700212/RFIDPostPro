@@ -4,6 +4,7 @@ using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Business
@@ -27,7 +28,13 @@ namespace RFIDPostPro.Business
         Duplicate = 4,
 
         /// <summary>该读点配置为"只采集、不上报"（如缓存位），标签被有意丢弃。</summary>
-        Suppressed = 5
+        Suppressed = 5,
+
+        /// <summary>
+        /// 解析得出的载体号不像本线载体号（超过「载体号最大位数」）。
+        /// 典型：工位附近贴的 ASCII 文本标签（CUX_PMES041M）被按十进制规则转成 29 位大数。
+        /// </summary>
+        InvalidCarrier = 6
     }
 
     /// <summary>标签被丢弃的通知（诊断页）。</summary>
@@ -87,10 +94,14 @@ namespace RFIDPostPro.Business
         private readonly bool _reportLeave;
         private readonly TimeSpan _window;
         private readonly Dictionary<string, long> _unmappedNotice = new Dictionary<string, long>();
+        private readonly Dictionary<string, long> _invalidNotice = new Dictionary<string, long>();
         private readonly object _noticeLock = new object();
 
         /// <summary>未映射天线的告警间隔：同一根天线 30 秒内只提示一次。</summary>
         private const int UnmappedNoticeIntervalMs = 30000;
+
+        /// <summary>载体号超限的告警间隔：同一个异常标签 30 秒内只提示一次（常驻标签每轮都会读到）。</summary>
+        private const int InvalidCarrierNoticeIntervalMs = 30000;
 
         private long _parseFailures;
         private long _unmappedCount;
@@ -100,6 +111,7 @@ namespace RFIDPostPro.Business
         private long _routeWarned;
         private long _recordCreated;
         private long _suppressed;
+        private long _invalidCarrier;
 
         /// <summary>解析不出载体号的累计次数。</summary>
         public long ParseFailures { get { return Interlocked.Read(ref _parseFailures); } }
@@ -124,6 +136,9 @@ namespace RFIDPostPro.Business
 
         /// <summary>读点配置为"只采集、不上报"而有意丢弃的累计次数（缓存位等）。</summary>
         public long SuppressedCount { get { return Interlocked.Read(ref _suppressed); } }
+
+        /// <summary>载体号超过「载体号最大位数」被判为非本线标签丢弃的累计次数。</summary>
+        public long InvalidCarrierCount { get { return Interlocked.Read(ref _invalidCarrier); } }
 
         /// <summary>当前正在跟踪的「载体 + 工位」数量（在场类策略才有意义）。</summary>
         public int PresenceCount { get { return _presence.Count; } }
@@ -195,7 +210,7 @@ namespace RFIDPostPro.Business
             if (mapping == null || !mapping.IsMapped)
             {
                 Interlocked.Increment(ref _unmappedCount);
-                RaiseSkipped(reader, tag, TagSkipStage.Unmapped, "天线" + tag.Antenna + " 未映射工位");
+                RaiseSkipped(reader, tag, TagSkipStage.Unmapped, LocCore.F("天线{0} 未映射工位", tag.Antenna));
                 NoticeUnmapped(reader, tag.Antenna, now);
                 return null;
             }
@@ -209,12 +224,21 @@ namespace RFIDPostPro.Business
                 return null;
             }
 
-            // ③ 载体号
-            string carrierId;
-            if (!_carrierParser.TryParse(tag.Epc, out carrierId))
+            // ③ 载体号（含「最大位数」闸门：超过上限判为非本线标签，不进入后续过账）
+            string carrierId, rejectReason;
+            if (!_carrierParser.TryParse(tag.Epc, out carrierId, out rejectReason))
             {
-                Interlocked.Increment(ref _parseFailures);
-                RaiseSkipped(reader, tag, TagSkipStage.ParseFailure, "按当前规则解析不出载体号");
+                if (rejectReason != null)
+                {
+                    Interlocked.Increment(ref _invalidCarrier);
+                    RaiseSkipped(reader, tag, TagSkipStage.InvalidCarrier, rejectReason);
+                    NoticeInvalidCarrier(reader, tag, rejectReason, now);
+                }
+                else
+                {
+                    Interlocked.Increment(ref _parseFailures);
+                    RaiseSkipped(reader, tag, TagSkipStage.ParseFailure, LocCore.T("按当前规则解析不出载体号"));
+                }
                 return null;
             }
 
@@ -228,7 +252,7 @@ namespace RFIDPostPro.Business
             {
                 Interlocked.Increment(ref _suppressed);
                 RaiseSkipped(reader, tag, TagSkipStage.Suppressed,
-                    carrierId + " 读点「" + PointLabel(mapping) + "」仅采集、不上报");
+                    LocCore.F("{0} 读点「{1}」仅采集、不上报", carrierId, PointLabel(mapping)));
                 return null;
             }
 
@@ -246,8 +270,8 @@ namespace RFIDPostPro.Business
                     }
 
                     Interlocked.Increment(ref _routeWarned);
-                    RaiseWarning(violation + "，来源 " + reader.Name + "/天线" + tag.Antenna
-                        + "（仅告警，照常上报）");
+                    RaiseWarning(LocCore.F("{0}，来源 {1}/天线{2}（仅告警，照常上报）",
+                        violation, reader.Name, tag.Antenna));
                 }
             }
 
@@ -258,14 +282,14 @@ namespace RFIDPostPro.Business
                 if (_dedup != null && !_dedup.TryAccept(carrierId, stationId, _window))
                 {
                     Interlocked.Increment(ref _dedupRejected);
-                    RaiseSkipped(reader, tag, TagSkipStage.Duplicate, carrierId + " 在时间窗内已上报");
+                    RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在时间窗内已上报", carrierId));
                     return null;
                 }
             }
             else if (!_presence.ShouldReport(carrierId, stationId, tag, reader, now, out state))
             {
                 Interlocked.Increment(ref _dedupRejected);
-                RaiseSkipped(reader, tag, TagSkipStage.Duplicate, carrierId + " 在场期间不重复上报");
+                RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在场期间不重复上报", carrierId));
                 return null;
             }
 
@@ -335,7 +359,7 @@ namespace RFIDPostPro.Business
         {
             if (mapping == null) return "";
             return string.IsNullOrWhiteSpace(mapping.PointName)
-                ? "天线" + mapping.Index
+                ? LocCore.F("天线{0}", mapping.Index)
                 : mapping.PointName.Trim();
         }
 
@@ -368,8 +392,42 @@ namespace RFIDPostPro.Business
 
             if (raise)
             {
-                RaiseWarning("设备[" + reader.Name + "] 天线" + antenna + " 未映射工位，已忽略读到的标签"
-                    + "（该口不应轮询，请检查天线映射与现场串读）");
+                RaiseWarning(LocCore.F("设备[{0}] 天线{1} 未映射工位，已忽略读到的标签（该口不应轮询，请检查天线映射与现场串读）",
+                    reader.Name, antenna));
+            }
+        }
+
+        /// <summary>
+        /// 载体号超限的告警：同一设备 + 天线 + 异常标签（EPC 前 16 个十六进制字符）30 秒内只报一次。
+        /// 这类标签往往是常驻在工位旁的（每轮都读到），不节流会把日志刷满。
+        /// 带上原始 EPC，现场能直接看出是哪个标签、贴在哪。
+        /// </summary>
+        private void NoticeInvalidCarrier(ReaderConfig reader, TagReply tag, string reason, long now)
+        {
+            string epc = tag == null || tag.Epc == null ? "" : tag.Epc.Trim();
+            string prefix = epc.Length > 16 ? epc.Substring(0, 16) : epc;
+
+            string key = (reader == null ? "" : reader.Id) + "/"
+                + (tag == null ? -1 : tag.Antenna) + "/" + prefix;
+            bool raise = false;
+
+            lock (_noticeLock)
+            {
+                long last;
+                if (!_invalidNotice.TryGetValue(key, out last) || unchecked(now - last) >= InvalidCarrierNoticeIntervalMs)
+                {
+                    _invalidNotice[key] = now;
+                    raise = true;
+                }
+            }
+
+            if (raise)
+            {
+                RaiseWarning(LocCore.F("设备[{0}] 天线{1} 读到疑似非本线标签（{2}），已忽略；原始数据 {3}",
+                    reader == null ? "" : reader.Name,
+                    tag == null ? -1 : tag.Antenna,
+                    reason,
+                    epc.Length == 0 ? LocCore.T("（空）") : epc));
             }
         }
 

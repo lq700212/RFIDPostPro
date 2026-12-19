@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
@@ -75,9 +76,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 switch (_cfg.TransportValue)
                 {
-                    case MesTransport.TcpServer: return "TCP 服务端";
-                    case MesTransport.Serial: return "串口";
-                    default: return "TCP 客户端";
+                    case MesTransport.TcpServer: return LocCore.T("TCP 服务端");
+                    case MesTransport.Serial: return LocCore.T("串口");
+                    default: return LocCore.T("TCP 客户端");
                 }
             }
         }
@@ -133,7 +134,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 }
                 catch (Exception ex)
                 {
-                    _lastError = "发送失败：" + ex.Message;
+                    _lastError = LocCore.F("发送失败：{0}", ex.Message);
                     // 不能调 Disconnect()：那个入口用于主动断开、会把 _lastError 清空，
                     // 这里必须保留"发送失败"原因给断开日志用（内联同一套收尾）。
                     lock (_sync)
@@ -200,7 +201,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         private void ReadLoop(int generation)
         {
-            string reason = "对端关闭连接";
+            string reason = LocCore.T("对端关闭连接");
             long linkGeneration = LinkGeneration();
 
             try
@@ -226,7 +227,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             }
             catch (Exception ex)
             {
-                reason = "接收失败：" + ex.Message;
+                reason = LocCore.F("接收失败：{0}", ex.Message);
             }
 
             // ---- 线程退出后的收尾（C# 不允许在 finally 里 return，所以放在这里）----
@@ -403,12 +404,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     }
                 }
 
-                _lastError = "HTTP 请求失败：" + ex.Message;
+                _lastError = LocCore.F("HTTP 请求失败：{0}", ex.Message);
                 return false;
             }
             catch (Exception ex)
             {
-                _lastError = "HTTP 请求失败：" + ex.Message;
+                _lastError = LocCore.F("HTTP 请求失败：{0}", ex.Message);
                 return false;
             }
         }
@@ -466,7 +467,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public bool NeedsReconnect { get { return false; } }
 
-        public string TransportText { get { return "不上报"; } }
+        public string TransportText { get { return LocCore.T("不上报"); } }
 
         public string LastError { get { return null; } }
 

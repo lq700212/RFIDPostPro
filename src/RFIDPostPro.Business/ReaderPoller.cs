@@ -4,6 +4,7 @@ using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Business
@@ -149,17 +150,17 @@ namespace RFIDPostPro.Business
             {
                 case InventoryMode.Passive:
                     if (_inventoryCommand < 0 && _fastInventoryCommand < 0)
-                        return "被动接收模式需要至少一条盘存命令模板（用来认应答的命令字）";
+                        return LocCore.T("被动接收模式需要至少一条盘存命令模板（用来认应答的命令字）");
                     return null;
 
                 case InventoryMode.FastRoundRobin:
                     if (_fastInventoryCommand < 0)
-                        return "快速轮询模式需要配置快速轮询命令模板";
+                        return LocCore.T("快速轮询模式需要配置快速轮询命令模板");
                     return Build(_commands.FastInventory, vars, out _fastInventoryFrame);
 
                 default:
                     if (_inventoryCommand < 0)
-                        return "逐口轮询模式需要配置盘存命令模板";
+                        return LocCore.T("逐口轮询模式需要配置盘存命令模板");
                     return Build(_commands.Inventory, vars, out _inventoryFrame);
             }
         }
@@ -177,7 +178,7 @@ namespace RFIDPostPro.Business
 
             if (_buildError != null)
             {
-                RaiseWarning("设备[" + _cfg.Name + "] 的命令模板无效，无法采集：" + _buildError);
+                RaiseWarning(LocCore.F("设备[{0}] 的命令模板无效，无法采集：{1}", _cfg.Name, _buildError));
                 return;
             }
 
@@ -262,7 +263,7 @@ namespace RFIDPostPro.Business
                 {
                     // 线程绝不能死：任何异常都吃掉继续下一轮
                     FailCount++;
-                    RaiseWarning("设备[" + _cfg.Name + "] 轮询异常：" + ex.Message);
+                    RaiseWarning(LocCore.F("设备[{0}] 轮询异常：{1}", _cfg.Name, ex.Message));
                     try { Thread.Sleep(500); } catch { }
                 }
             }
@@ -296,25 +297,27 @@ namespace RFIDPostPro.Business
                 byte[] selectFrame = ReaderCommandSet.BuildFrame(_commands.SetAntenna, vars, _format, _checksum, out error);
                 if (selectFrame == null)
                 {
-                    Fail("设天线命令模板无效：" + error);
+                    Fail(LocCore.F("设天线命令模板无效：{0}", error));
                     return;
                 }
 
-                RaiseAttempt(true, selectFrame, "设天线 " + antenna, false);
+                RaiseAttempt(true, selectFrame, LocCore.F("设天线 {0}", antenna), false);
 
                 ReaderFrame selectReply = _client.Transact(selectFrame, (byte)_setAntennaCommand, _readTimeoutMs);
                 if (selectReply == null)
                 {
-                    Fail("设天线无应答：" + SafeLastError());
+                    Fail(LocCore.F("设天线无应答：{0}", SafeLastError()));
                     return;
                 }
 
                 bool ok = selectReply.IsSuccess(_format);
-                RaiseAttempt(false, selectReply.Raw, ok ? "设天线应答：成功" : "设天线应答：" + ReaderErrorCode.Describe(selectReply.StatusCode), !ok);
+                RaiseAttempt(false, selectReply.Raw, ok
+                    ? LocCore.T("设天线应答：成功")
+                    : LocCore.F("设天线应答：{0}", ReaderErrorCode.Describe(selectReply.StatusCode)), !ok);
 
                 if (!ok)
                 {
-                    Fail("设天线被拒绝：" + ReaderErrorCode.Describe(selectReply.StatusCode));
+                    Fail(LocCore.F("设天线被拒绝：{0}", ReaderErrorCode.Describe(selectReply.StatusCode)));
                     return;
                 }
             }
@@ -322,14 +325,14 @@ namespace RFIDPostPro.Business
             // ② 盘存（一问多答：标签帧多条 + 结束帧一条）
             // 发送侧也要进报文流：只记"设天线"会让导出抓包看起来没发盘存命令，
             // 现场排查时误以为程序漏发了（v0.0.26 修）。
-            RaiseAttempt(true, _inventoryFrame, "盘存（天线 " + antenna + "）", false);
+            RaiseAttempt(true, _inventoryFrame, LocCore.F("盘存（天线 {0}）", antenna), false);
 
             List<ReaderFrame> frames = _client.TransactMulti(_inventoryFrame, (byte)_inventoryCommand,
                 _inventoryTimeoutMs, IsEndFrame);
 
             if (frames.Count == 0)
             {
-                Fail("盘存无应答：" + SafeLastError());
+                Fail(LocCore.F("盘存无应答：{0}", SafeLastError()));
                 return;
             }
 
@@ -351,20 +354,21 @@ namespace RFIDPostPro.Business
                     }
                     else
                     {
-                        RaiseAttempt(false, frames[i].Raw, "标签应答解析失败：" + error, true);
+                        RaiseAttempt(false, frames[i].Raw, LocCore.F("标签应答解析失败：{0}", error), true);
                     }
                 }
                 else if (kind == InventoryReplyKind.Error)
                 {
-                    RaiseAttempt(false, frames[i].Raw, "盘存返回错误：" + DescribeError(frames[i]), true);
+                    RaiseAttempt(false, frames[i].Raw, LocCore.F("盘存返回错误：{0}", DescribeError(frames[i])), true);
                 }
                 else if (kind == InventoryReplyKind.End)
                 {
-                    RaiseAttempt(false, frames[i].Raw, "盘存结束帧", false);
+                    RaiseAttempt(false, frames[i].Raw, LocCore.T("盘存结束帧"), false);
                 }
                 else if (kind == InventoryReplyKind.Unknown)
                 {
-                    RaiseAttempt(false, frames[i].Raw, "未知的盘存应答（数据区 " + (frames[i].Data == null ? 0 : frames[i].Data.Length) + " 字节）", false);
+                    RaiseAttempt(false, frames[i].Raw, LocCore.F("未知的盘存应答（数据区 {0} 字节）",
+                        frames[i].Data == null ? 0 : frames[i].Data.Length), false);
                 }
             }
 
@@ -380,14 +384,14 @@ namespace RFIDPostPro.Business
         /// <summary>快速轮询：一条命令让读写器轮转全部启用的天线。</summary>
         private void FastInventory()
         {
-            RaiseAttempt(true, _fastInventoryFrame, "快速盘存", false);
+            RaiseAttempt(true, _fastInventoryFrame, LocCore.T("快速盘存"), false);
 
             List<ReaderFrame> frames = _client.TransactMulti(_fastInventoryFrame, (byte)_fastInventoryCommand,
                 _inventoryTimeoutMs, IsEndFrame);
 
             if (frames.Count == 0)
             {
-                Fail("快速轮询无应答：" + SafeLastError());
+                Fail(LocCore.F("快速轮询无应答：{0}", SafeLastError()));
                 return;
             }
 
@@ -407,7 +411,7 @@ namespace RFIDPostPro.Business
                 }
                 else
                 {
-                    RaiseAttempt(false, frames[i].Raw, "标签应答解析失败：" + error, true);
+                    RaiseAttempt(false, frames[i].Raw, LocCore.F("标签应答解析失败：{0}", error), true);
                 }
             }
 
@@ -433,7 +437,7 @@ namespace RFIDPostPro.Business
                 if (kind != InventoryReplyKind.Tag)
                 {
                     if (kind == InventoryReplyKind.Error)
-                        RaiseAttempt(false, e.Frame.Raw, "上传错误帧：" + DescribeError(e.Frame), true);
+                        RaiseAttempt(false, e.Frame.Raw, LocCore.F("上传错误帧：{0}", DescribeError(e.Frame)), true);
                     return;
                 }
 
@@ -441,7 +445,7 @@ namespace RFIDPostPro.Business
                 string error;
                 if (!TagReplyParser.TryParseTag(e.Frame, _settings.TagReply, 0, out tag, out error))
                 {
-                    RaiseAttempt(false, e.Frame.Raw, "标签应答解析失败：" + error, true);
+                    RaiseAttempt(false, e.Frame.Raw, LocCore.F("标签应答解析失败：{0}", error), true);
                     return;
                 }
 
@@ -453,15 +457,15 @@ namespace RFIDPostPro.Business
             }
             catch (Exception ex)
             {
-                RaiseWarning("设备[" + _cfg.Name + "] 处理上传帧异常：" + ex.Message);
+                RaiseWarning(LocCore.F("设备[{0}] 处理上传帧异常：{1}", _cfg.Name, ex.Message));
             }
         }
 
         /// <summary>标签帧的可读注释（诊断页报文流）。</summary>
         private static string DescribeTag(TagReply tag)
         {
-            string rssi = tag.RssiDbm == TagReply.RssiUnknown ? "" : "  " + tag.RssiDbm + " dBm";
-            return "标签  EPC=" + tag.Epc + "  天线" + tag.Antenna + rssi;
+            string rssi = tag.RssiDbm == TagReply.RssiUnknown ? "" : LocCore.F("  {0} dBm", tag.RssiDbm);
+            return LocCore.F("标签  EPC={0}  天线{1}{2}", tag.Epc, tag.Antenna, rssi);
         }
 
         /// <summary>
@@ -513,11 +517,11 @@ namespace RFIDPostPro.Business
         /// <summary>错误码帧的可读释义（兼容"天线号 + 错误码"的两字节形式）。</summary>
         private static string DescribeError(ReaderFrame frame)
         {
-            if (frame == null || frame.Data == null || frame.Data.Length == 0) return "无数据";
+            if (frame == null || frame.Data == null || frame.Data.Length == 0) return LocCore.T("无数据");
 
             // 两字节的 0x8A 形式是「天线号 + 0x22 天线未连接」
             if (frame.Data.Length == 2 && frame.Data[1] == 0x22)
-                return "天线 " + frame.Data[0] + " 未连接（0x22）";
+                return LocCore.F("天线 {0} 未连接（0x22）", frame.Data[0]);
 
             return ReaderErrorCode.Describe(frame.StatusCode);
         }
@@ -539,7 +543,8 @@ namespace RFIDPostPro.Business
             if (unchecked(now - _lastWarnTick) > 30000)
             {
                 _lastWarnTick = now;
-                RaiseWarning("设备[" + _cfg.Name + "] 连续 " + FailThreshold + " 轮没有正常应答（最近一次：" + reason + "），已断开等待重连");
+                RaiseWarning(LocCore.F("设备[{0}] 连续 {1} 轮没有正常应答（最近一次：{2}），已断开等待重连",
+                    _cfg.Name, FailThreshold, reason));
             }
         }
 
@@ -573,11 +578,11 @@ namespace RFIDPostPro.Business
             try
             {
                 string err = _client.LastError;
-                return string.IsNullOrEmpty(err) ? "未知原因" : err;
+                return string.IsNullOrEmpty(err) ? LocCore.T("未知原因") : err;
             }
             catch
             {
-                return "未知原因";
+                return LocCore.T("未知原因");
             }
         }
 

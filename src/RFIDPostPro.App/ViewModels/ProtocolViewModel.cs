@@ -887,12 +887,17 @@ namespace RFIDPostPro.App.ViewModels
                 ? Loc.T("前缀过滤：通过")
                 : Loc.F("前缀过滤：会被丢弃 —— {0}", reject));
 
-            string carrier;
-            if (parser.TryParse(raw, out carrier))
+            string carrier, carrierReject;
+            if (parser.TryParse(raw, out carrier, out carrierReject))
             {
                 sb.AppendLine(business.CarrierPadWidth > 0
                     ? Loc.F("载体号：{0}（{1} 位，已按补零宽度补齐）", carrier, carrier.Length)
                     : Loc.F("载体号：{0}（{1} 位）", carrier, carrier.Length));
+            }
+            else if (carrierReject != null)
+            {
+                sb.AppendLine(Loc.F("载体号：{0} —— {1}，这张标签会被丢弃（疑似非本线标签）。",
+                    carrier, carrierReject));
             }
             else
             {

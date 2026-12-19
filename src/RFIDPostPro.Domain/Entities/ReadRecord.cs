@@ -1,5 +1,6 @@
 using System;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Entities
 {
@@ -86,7 +87,7 @@ namespace RFIDPostPro.Domain.Entities
             get
             {
                 string name = string.IsNullOrWhiteSpace(ReaderName) ? ReaderId : ReaderName;
-                return name + "/天线" + Antenna;
+                return LocCore.F("{0}/天线{1}", name, Antenna);
             }
         }
 

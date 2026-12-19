@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Entities
 {
@@ -89,7 +90,7 @@ namespace RFIDPostPro.Domain.Entities
             get
             {
                 return string.IsNullOrWhiteSpace(PointName)
-                    ? "天线" + Index
+                    ? LocCore.F("天线{0}", Index)
                     : PointName.Trim();
             }
         }
@@ -234,7 +235,7 @@ namespace RFIDPostPro.Domain.Entities
                         return (string.IsNullOrWhiteSpace(SerialPort) ? "COM?" : SerialPort) + " @ " + Math.Max(300, BaudRate);
 
                     case Configuration.ReaderTransport.TcpServer:
-                        return "监听 : " + Port + (string.IsNullOrWhiteSpace(Ip) ? "" : "（仅 " + Ip + "）");
+                        return string.IsNullOrWhiteSpace(Ip) ? LocCore.F("监听 : {0}", Port) : LocCore.F("监听 : {0}（仅 {1}）", Port, Ip);
 
                     default:
                         return (Ip ?? "") + " : " + Port;
@@ -249,9 +250,9 @@ namespace RFIDPostPro.Domain.Entities
             {
                 switch (TransportValue)
                 {
-                    case Configuration.ReaderTransport.Serial: return "串口";
-                    case Configuration.ReaderTransport.TcpServer: return "TCP 服务端";
-                    default: return "TCP 客户端";
+                    case Configuration.ReaderTransport.Serial: return LocCore.T("串口");
+                    case Configuration.ReaderTransport.TcpServer: return LocCore.T("TCP 服务端");
+                    default: return LocCore.T("TCP 客户端");
                 }
             }
         }

@@ -47,13 +47,16 @@ namespace RFIDPostPro.Business
         /// </summary>
         public static string FormatUpload(string line, bool resend)
         {
-            return (resend ? LocCore.T("重发数据 ") : LocCore.T("上传数据 ")) + (line ?? "");
+            // 整句模板：不能拼"重发数据 " + line，外语语序各不相同
+            return resend
+                ? LocCore.F("重发数据 {0}", line ?? "")
+                : LocCore.F("上传数据 {0}", line ?? "");
         }
 
         /// <summary>服务器回复原文：<c>服务器回复数据  REC@X0028&amp;0006_1:OK</c>（两个空格，同参考程序）。</summary>
         public static string FormatMesReply(string rawLine)
         {
-            return LocCore.T("服务器回复数据  ") + (rawLine ?? "");
+            return LocCore.F("服务器回复数据  {0}", rawLine ?? "");
         }
     }
 }

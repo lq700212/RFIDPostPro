@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Domain.Configuration
@@ -205,24 +206,24 @@ namespace RFIDPostPro.Domain.Configuration
         /// </summary>
         public string Validate()
         {
-            if (Header < 0 || Header > 255) return "帧头必须是 0~255";
-            if (LengthOffset < 0 || LengthOffset > 8) return "LEN 口径偏移必须是 0~8";
-            if (ChecksumStart < 0 || ChecksumStart > 2) return "校验起始位置必须是 0~2（0 帧头 / 1 LEN / 2 地址或命令）";
+            if (Header < 0 || Header > 255) return LocCore.T("帧头必须是 0~255");
+            if (LengthOffset < 0 || LengthOffset > 8) return LocCore.T("LEN 口径偏移必须是 0~8");
+            if (ChecksumStart < 0 || ChecksumStart > 2) return LocCore.T("校验起始位置必须是 0~2（0 帧头 / 1 LEN / 2 地址或命令）");
             if (ChecksumStart > HeaderSize + 1 && ChecksumStart != 0)
-                return "没有帧头的协议，校验起始位置只能是 0 或 1";
-            if (ReplyCommandXor < 0 || ReplyCommandXor > 255) return "应答命令异或值必须是 0~255";
-            if (SuccessCode < -1 || SuccessCode > 255) return "成功状态码必须是 -1 或 0~255";
+                return LocCore.T("没有帧头的协议，校验起始位置只能是 0 或 1");
+            if (ReplyCommandXor < 0 || ReplyCommandXor > 255) return LocCore.T("应答命令异或值必须是 0~255");
+            if (SuccessCode < -1 || SuccessCode > 255) return LocCore.T("成功状态码必须是 -1 或 0~255");
 
             // 最短帧必须能容纳帧头 + LEN + 地址 + 命令 + 校验，且 LEN 算出来在 0~255
             int minLenValue = MinFrameLength - LengthOffset;
-            if (minLenValue < 0) return "按这个 LEN 口径，最短一帧的 LEN 会是负数，请检查口径偏移";
+            if (minLenValue < 0) return LocCore.T("按这个 LEN 口径，最短一帧的 LEN 会是负数，请检查口径偏移");
 
             string[] parts = SettingEnums.ParseList(ReplyHeaders);
             byte[] parsed;
             for (int i = 0; i < parts.Length; i++)
             {
                 if (!HexTemplate.TryParseBytes(parts[i], out parsed) || parsed.Length != 1)
-                    return "应答帧头「" + parts[i] + "」不是一位字节的十六进制（如 E4）";
+                    return LocCore.F("应答帧头「{0}」不是一位字节的十六进制（如 E4）", parts[i]);
             }
 
             return null;
@@ -253,10 +254,8 @@ namespace RFIDPostPro.Domain.Configuration
         /// <summary>给人看的口径摘要（体检报告与诊断页用）。</summary>
         public override string ToString()
         {
-            return (HasHeader ? "帧头 " + Header.ToString("X2") : "无帧头")
-                   + " · LEN+" + LengthOffset
-                   + " · " + ChecksumAlgorithm
-                   + " · 校验" + ChecksumSize + "字节";
+            string head = HasHeader ? LocCore.F("帧头 {0}", Header.ToString("X2")) : LocCore.T("无帧头");
+            return LocCore.F("{0} · LEN+{1} · {2} · 校验{3}字节", head, LengthOffset, ChecksumAlgorithm, ChecksumSize);
         }
     }
 }

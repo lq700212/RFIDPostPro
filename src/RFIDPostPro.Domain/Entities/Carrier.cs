@@ -1,4 +1,5 @@
 using System;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Entities
 {
@@ -48,7 +49,7 @@ namespace RFIDPostPro.Domain.Entities
         public Carrier(string carrierId)
         {
             if (string.IsNullOrWhiteSpace(carrierId))
-                throw new ArgumentException("载体号不能为空", nameof(carrierId));
+                throw new ArgumentException(LocCore.T("载体号不能为空"), nameof(carrierId));
 
             CarrierId = carrierId;
             FirstSeenAt = DateTime.Now;

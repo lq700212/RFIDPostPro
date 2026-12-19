@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Security
 {
@@ -76,7 +77,7 @@ namespace RFIDPostPro.Infrastructure.Security
         public UserAccountStore(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath))
-                throw new ArgumentException("账号文件路径不能为空。", nameof(filePath));
+                throw new ArgumentException(LocCore.T("账号文件路径不能为空。"), nameof(filePath));
             _filePath = filePath;
         }
 
@@ -216,12 +217,12 @@ namespace RFIDPostPro.Infrastructure.Security
             string target = (name ?? "").Trim();
             if (target.Length == 0)
             {
-                error = "请先选择账号。";
+                error = LocCore.T("请先选择账号。");
                 return false;
             }
             if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinPasswordLength)
             {
-                error = "密码至少 " + MinPasswordLength + " 位。";
+                error = LocCore.F("密码至少 {0} 位。", MinPasswordLength);
                 return false;
             }
 
@@ -236,14 +237,14 @@ namespace RFIDPostPro.Infrastructure.Security
                     a.PasswordHash = HashPassword(newPassword);
                     if (!SaveCore(accounts))
                     {
-                        error = "账号文件写入失败，请检查 data 目录权限。";
+                        error = LocCore.T("账号文件写入失败，请检查 data 目录权限。");
                         return false;
                     }
                     error = "";
                     return true;
                 }
             }
-            error = "账号不存在。";
+            error = LocCore.T("账号不存在。");
             return false;
         }
 
@@ -257,18 +258,18 @@ namespace RFIDPostPro.Infrastructure.Security
             string target = (name ?? "").Trim();
             if (!IsValidAccountName(target))
             {
-                error = "账号名需 1~" + MaxAccountNameLength + " 位，仅限字母、数字、下划线、点、减号。";
+                error = LocCore.F("账号名需 1~{0} 位，仅限字母、数字、下划线、点、减号。", MaxAccountNameLength);
                 return false;
             }
             if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
             {
-                error = "密码至少 " + MinPasswordLength + " 位。";
+                error = LocCore.F("密码至少 {0} 位。", MinPasswordLength);
                 return false;
             }
             if (role == UserRole.Developer)
             {
                 // dev 是唯一最高权限，不开放创建第二份；避免现场出现两个"最高权限"。
-                error = "最高权限账号不可重复创建。";
+                error = LocCore.T("最高权限账号不可重复创建。");
                 return false;
             }
 
@@ -279,7 +280,7 @@ namespace RFIDPostPro.Infrastructure.Security
                 {
                     if (string.Equals((a.Name ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase))
                     {
-                        error = "账号「" + target + "」已存在。";
+                        error = LocCore.F("账号「{0}」已存在。", target);
                         return false;
                     }
                 }
@@ -294,7 +295,7 @@ namespace RFIDPostPro.Infrastructure.Security
 
                 if (!SaveCore(accounts))
                 {
-                    error = "账号文件写入失败，请检查 data 目录权限。";
+                    error = LocCore.T("账号文件写入失败，请检查 data 目录权限。");
                     return false;
                 }
             }
@@ -310,12 +311,12 @@ namespace RFIDPostPro.Infrastructure.Security
             string target = (name ?? "").Trim();
             if (target.Length == 0)
             {
-                error = "请先选择账号。";
+                error = LocCore.T("请先选择账号。");
                 return false;
             }
             if (string.Equals(target, DeveloperName, StringComparison.OrdinalIgnoreCase))
             {
-                error = "dev 是最高权限账号，不能删除。";
+                error = LocCore.T("dev 是最高权限账号，不能删除。");
                 return false;
             }
 
@@ -330,21 +331,21 @@ namespace RFIDPostPro.Infrastructure.Security
 
                     if (accounts[i].BuiltIn)
                     {
-                        error = "内置账号不能删除。";
+                        error = LocCore.T("内置账号不能删除。");
                         return false;
                     }
 
                     accounts.RemoveAt(i);
                     if (!SaveCore(accounts))
                     {
-                        error = "账号文件写入失败，请检查 data 目录权限。";
+                        error = LocCore.T("账号文件写入失败，请检查 data 目录权限。");
                         return false;
                     }
                     error = "";
                     return true;
                 }
             }
-            error = "账号不存在。";
+            error = LocCore.T("账号不存在。");
             return false;
         }
 
@@ -397,9 +398,9 @@ namespace RFIDPostPro.Infrastructure.Security
         {
             switch (role)
             {
-                case UserRole.Developer: return "最高权限";
-                case UserRole.Admin: return "管理员";
-                default: return "普通账号";
+                case UserRole.Developer: return LocCore.T("最高权限");
+                case UserRole.Admin: return LocCore.T("管理员");
+                default: return LocCore.T("普通账号");
             }
         }
 

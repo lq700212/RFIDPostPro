@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Domain.Configuration
@@ -67,13 +68,13 @@ namespace RFIDPostPro.Domain.Configuration
         {
             string error;
 
-            error = Reader == null ? "缺少 reader 段" : Reader.Validate();
+            error = Reader == null ? LocCore.T("缺少 reader 段") : Reader.Validate();
             if (error != null) return error;
 
-            error = Mes == null ? "缺少 mes 段" : Mes.Validate();
+            error = Mes == null ? LocCore.T("缺少 mes 段") : Mes.Validate();
             if (error != null) return error;
 
-            error = Business == null ? "缺少 business 段" : Business.Validate();
+            error = Business == null ? LocCore.T("缺少 business 段") : Business.Validate();
             if (error != null) return error;
 
             return null;
@@ -185,36 +186,36 @@ namespace RFIDPostPro.Domain.Configuration
         /// </summary>
         public string Validate()
         {
-            if (Frame == null) return "缺少 reader.frame（帧格式）";
-            if (Commands == null) return "缺少 reader.commands（命令模板）";
-            if (TagReply == null) return "缺少 reader.tagReply（应答解析）";
+            if (Frame == null) return LocCore.T("缺少 reader.frame（帧格式）");
+            if (Commands == null) return LocCore.T("缺少 reader.commands（命令模板）");
+            if (TagReply == null) return LocCore.T("缺少 reader.tagReply（应答解析）");
 
             string error = Frame.Validate();
-            if (error != null) return "帧格式：" + error;
+            if (error != null) return LocCore.F("帧格式：{0}", error);
 
             error = Commands.Validate();
-            if (error != null) return "命令模板：" + error;
+            if (error != null) return LocCore.F("命令模板：{0}", error);
 
             error = TagReply.Validate();
-            if (error != null) return "应答解析：" + error;
+            if (error != null) return LocCore.F("应答解析：{0}", error);
 
-            if (ConnectTimeoutMs < 100 || ConnectTimeoutMs > 60000) return "连接超时必须是 100~60000 毫秒";
-            if (ReadTimeoutMs < 50 || ReadTimeoutMs > 10000) return "应答超时必须是 50~10000 毫秒";
-            if (PollIntervalMs < 0 || PollIntervalMs > 60000) return "轮询间隔必须是 0~60000 毫秒";
-            if (FrameRetry < 1 || FrameRetry > 10) return "帧级重试必须是 1~10";
-            if (Address < 0 || Address > 254) return "设备地址必须是 0~254";
-            if (InventorySession < 0 || InventorySession > 3) return "盘存 Session 必须是 0~3";
-            if (InventoryTarget < 0 || InventoryTarget > 1) return "盘存 Target 必须是 0 或 1";
-            if (InventoryRepeat < 1 || InventoryRepeat > 255) return "盘存重复次数必须是 1~255";
-            if (FastInventoryStay < 1 || FastInventoryStay > 255) return "快速轮询停留次数必须是 1~255";
-            if (FastInventoryIntervalMs < 0 || FastInventoryIntervalMs > 255) return "快速轮询间隔必须是 0~255 毫秒";
-            if (InventoryTimeoutMs < 100 || InventoryTimeoutMs > 30000) return "盘存超时必须是 100~30000 毫秒";
-            if (HeartbeatIntervalSeconds < 0 || HeartbeatIntervalSeconds > 3600) return "心跳周期必须是 0~3600 秒";
+            if (ConnectTimeoutMs < 100 || ConnectTimeoutMs > 60000) return LocCore.T("连接超时必须是 100~60000 毫秒");
+            if (ReadTimeoutMs < 50 || ReadTimeoutMs > 10000) return LocCore.T("应答超时必须是 50~10000 毫秒");
+            if (PollIntervalMs < 0 || PollIntervalMs > 60000) return LocCore.T("轮询间隔必须是 0~60000 毫秒");
+            if (FrameRetry < 1 || FrameRetry > 10) return LocCore.T("帧级重试必须是 1~10");
+            if (Address < 0 || Address > 254) return LocCore.T("设备地址必须是 0~254");
+            if (InventorySession < 0 || InventorySession > 3) return LocCore.T("盘存 Session 必须是 0~3");
+            if (InventoryTarget < 0 || InventoryTarget > 1) return LocCore.T("盘存 Target 必须是 0 或 1");
+            if (InventoryRepeat < 1 || InventoryRepeat > 255) return LocCore.T("盘存重复次数必须是 1~255");
+            if (FastInventoryStay < 1 || FastInventoryStay > 255) return LocCore.T("快速轮询停留次数必须是 1~255");
+            if (FastInventoryIntervalMs < 0 || FastInventoryIntervalMs > 255) return LocCore.T("快速轮询间隔必须是 0~255 毫秒");
+            if (InventoryTimeoutMs < 100 || InventoryTimeoutMs > 30000) return LocCore.T("盘存超时必须是 100~30000 毫秒");
+            if (HeartbeatIntervalSeconds < 0 || HeartbeatIntervalSeconds > 3600) return LocCore.T("心跳周期必须是 0~3600 秒");
 
             // 采集方式为"快速轮询"时必须配了快速轮询命令
             if (InventoryModeValue == RFIDPostPro.Domain.Configuration.InventoryMode.FastRoundRobin
                 && Commands.GetCommandCode(Commands.FastInventory) < 0)
-                return "采集方式选了「快速轮询」，但快速轮询命令模板是空的或不以命令码开头";
+                return LocCore.T("采集方式选了「快速轮询」，但快速轮询命令模板是空的或不以命令码开头");
 
             return null;
         }
@@ -388,37 +389,37 @@ namespace RFIDPostPro.Domain.Configuration
             switch (TransportValue)
             {
                 case MesTransport.TcpClient:
-                    if (string.IsNullOrWhiteSpace(Ip)) return "MES 的 IP 不能为空";
-                    if (Port < 1 || Port > 65535) return "MES 端口必须是 1~65535";
+                    if (string.IsNullOrWhiteSpace(Ip)) return LocCore.T("MES 的 IP 不能为空");
+                    if (Port < 1 || Port > 65535) return LocCore.T("MES 端口必须是 1~65535");
                     break;
 
                 case MesTransport.TcpServer:
-                    if (Port < 1 || Port > 65535) return "MES 监听端口必须是 1~65535";
+                    if (Port < 1 || Port > 65535) return LocCore.T("MES 监听端口必须是 1~65535");
                     break;
 
                 case MesTransport.Serial:
-                    if (string.IsNullOrWhiteSpace(SerialPort)) return "MES 串口名不能为空";
+                    if (string.IsNullOrWhiteSpace(SerialPort)) return LocCore.T("MES 串口名不能为空");
                     break;
 
                 case MesTransport.Http:
                     if (string.IsNullOrWhiteSpace(Url) || (!Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                                                         && !Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
-                        return "MES 的 HTTP 地址必须以 http:// 或 https:// 开头";
+                        return LocCore.T("MES 的 HTTP 地址必须以 http:// 或 https:// 开头");
                     if (!string.Equals(HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
-                        return "HTTP 方法只能是 GET 或 POST";
+                        return LocCore.T("HTTP 方法只能是 GET 或 POST");
                     break;
             }
 
-            if (string.IsNullOrWhiteSpace(MessageTemplate)) return "上行报文模板不能为空";
+            if (string.IsNullOrWhiteSpace(MessageTemplate)) return LocCore.T("上行报文模板不能为空");
 
             // 按流水号核对应答的前提：报文里得带着流水号，否则服务器无从回显
             if (EchoModeValue == Domain.Configuration.EchoMode.Sequence
                 && (MessageTemplate ?? "").IndexOf("{seq}", StringComparison.OrdinalIgnoreCase) < 0)
-                return "回显校验选了「按流水号」，但上行报文模板里没有 {seq} 占位符";
+                return LocCore.T("回显校验选了「按流水号」，但上行报文模板里没有 {seq} 占位符");
 
-            if (ConnectTimeoutMs < 100 || ConnectTimeoutMs > 60000) return "MES 连接超时必须是 100~60000 毫秒";
-            if (SendTimeoutMs < 100 || SendTimeoutMs > 60000) return "MES 上报超时必须是 100~60000 毫秒";
+            if (ConnectTimeoutMs < 100 || ConnectTimeoutMs > 60000) return LocCore.T("MES 连接超时必须是 100~60000 毫秒");
+            if (SendTimeoutMs < 100 || SendTimeoutMs > 60000) return LocCore.T("MES 上报超时必须是 100~60000 毫秒");
 
             return null;
         }
@@ -442,6 +443,11 @@ namespace RFIDPostPro.Domain.Configuration
             CarrierLength = 4;
             CarrierPadWidth = 4;
             CarrierDecimalBytes = 12;
+            // 载体号最大位数：本线盘子号 4 位（补零后），留余量默认 8。
+            // 2026-12-19 现场日志：工位附近贴了 ASCII 文本标签（CUX_PMES041M / *PTM_NWLE001），
+            // 按「前 12 字节转十进制」会变成 29 位大数并被当成载体号上报 MES；
+            // 长度上限就是拦这类「解码规则不适用于本标签」的情况。
+            CarrierMaxLength = 8;
 
             // —— 标签过滤 ——
             RssiMinDbm = 0;
@@ -491,6 +497,23 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>载体号不足这么多位时左补零（如 4 位补零：<c>244</c> → <c>0244</c>）；0 = 不补。</summary>
         public int CarrierPadWidth { get; set; }
+
+        /// <summary>
+        /// 载体号最大位数：解析结果超过这么多位就判为「不是本线标签」丢弃（0 = 不限制）。
+        /// 本线盘子号 4 位（补零后），留余量默认 8。
+        ///
+        /// <para>
+        /// 【为什么需要这道闸门】解码规则只适用于本线标签。现场若混入 ASCII 文本标签
+        /// （如 <c>CUX_PMES041M</c>），「前 12 字节转十进制」会得到 29 位大数，
+        /// 看着像载体号、实际不是盘子号，上报 MES 只会换来超时与重发积压。
+        /// 长度上限比前缀黑名单通用——不需要预先知道标签内容。
+        /// </para>
+        /// <para>
+        /// 【换线注意】载体号本身超过 8 位的线（如 10 位物料码）必须把它调大或填 0，
+        /// 否则合法标签会被拦掉。它不能小于 <see cref="CarrierPadWidth"/>。
+        /// </para>
+        /// </summary>
+        public int CarrierMaxLength { get; set; }
 
         /// <summary>
         /// 解码方式为「十六进制转十进制」时，只把前 N 个字节当整数（0 = 整串）。
@@ -637,7 +660,7 @@ namespace RFIDPostPro.Domain.Configuration
         public string Validate()
         {
             string error = new CarrierParser(this).LastError;
-            if (error != null) return "EPC 解析正则：" + error;
+            if (error != null) return LocCore.F("EPC 解析正则：{0}", error);
 
             try
             {
@@ -645,22 +668,25 @@ namespace RFIDPostPro.Domain.Configuration
             }
             catch (ArgumentException ex)
             {
-                return "工位号格式正则无效：" + ex.Message;
+                return LocCore.F("工位号格式正则无效：{0}", ex.Message);
             }
 
-            if (CarrierLastN < 1 || CarrierLastN > 64) return "载体号取末几位必须是 1~64";
-            if (CarrierLength < 1 || CarrierLength > 64) return "载体号截取长度必须是 1~64";
-            if (CarrierStart < 0 || CarrierStart > 64) return "载体号截取起点必须是 0~64";
-            if (CarrierPadWidth < 0 || CarrierPadWidth > 64) return "载体号补零宽度必须是 0~64";
-            if (CarrierDecimalBytes < 0 || CarrierDecimalBytes > 64) return "十进制取前 N 字节必须是 0~64";
-            if (RssiMinDbm > 0) return "信号门限填负数（如 -70），0 表示不过滤";
-            if (DedupWindowSeconds < 1 || DedupWindowSeconds > 3600) return "去重窗口必须是 1~3600 秒";
-            if (RepeatIntervalSeconds < 1 || RepeatIntervalSeconds > 3600) return "周期重报间隔必须是 1~3600 秒";
-            if (ConfirmCount < 1 || ConfirmCount > 50) return "稳定确认次数必须是 1~50";
-            if (LeaveTimeoutSeconds < 1 || LeaveTimeoutSeconds > 3600) return "离开判定时间必须是 1~3600 秒";
-            if (ResendIntervalSeconds < 1 || ResendIntervalSeconds > 600) return "重发间隔必须是 1~600 秒";
-            if (ResendMaxTimes < 0 || ResendMaxTimes > 20) return "重发次数必须是 0~20";
-            if (RouteCheckEnabled && RouteStationList.Length == 0) return "开启了工艺路线校验，但路线里一个工位都没写";
+            if (CarrierLastN < 1 || CarrierLastN > 64) return LocCore.T("载体号取末几位必须是 1~64");
+            if (CarrierLength < 1 || CarrierLength > 64) return LocCore.T("载体号截取长度必须是 1~64");
+            if (CarrierStart < 0 || CarrierStart > 64) return LocCore.T("载体号截取起点必须是 0~64");
+            if (CarrierPadWidth < 0 || CarrierPadWidth > 64) return LocCore.T("载体号补零宽度必须是 0~64");
+            if (CarrierDecimalBytes < 0 || CarrierDecimalBytes > 64) return LocCore.T("十进制取前 N 字节必须是 0~64");
+            if (CarrierMaxLength < 0 || CarrierMaxLength > 128) return LocCore.T("载体号最大位数必须是 0~128（0 = 不限制）");
+            if (CarrierMaxLength > 0 && CarrierMaxLength < CarrierPadWidth)
+                return LocCore.T("载体号最大位数不能小于补零宽度（补零后必然超限）");
+            if (RssiMinDbm > 0) return LocCore.T("信号门限填负数（如 -70），0 表示不过滤");
+            if (DedupWindowSeconds < 1 || DedupWindowSeconds > 3600) return LocCore.T("去重窗口必须是 1~3600 秒");
+            if (RepeatIntervalSeconds < 1 || RepeatIntervalSeconds > 3600) return LocCore.T("周期重报间隔必须是 1~3600 秒");
+            if (ConfirmCount < 1 || ConfirmCount > 50) return LocCore.T("稳定确认次数必须是 1~50");
+            if (LeaveTimeoutSeconds < 1 || LeaveTimeoutSeconds > 3600) return LocCore.T("离开判定时间必须是 1~3600 秒");
+            if (ResendIntervalSeconds < 1 || ResendIntervalSeconds > 600) return LocCore.T("重发间隔必须是 1~600 秒");
+            if (ResendMaxTimes < 0 || ResendMaxTimes > 20) return LocCore.T("重发次数必须是 0~20");
+            if (RouteCheckEnabled && RouteStationList.Length == 0) return LocCore.T("开启了工艺路线校验，但路线里一个工位都没写");
 
             return null;
         }

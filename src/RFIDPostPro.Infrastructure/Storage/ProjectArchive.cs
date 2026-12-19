@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Storage
 {
@@ -68,7 +69,7 @@ namespace RFIDPostPro.Infrastructure.Storage
         public static void Save(AppSettings settings, string path, string appVersion)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
-            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("导出路径为空", nameof(path));
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException(LocCore.T("导出路径为空"), nameof(path));
 
             AppSettings copy = JsonConfigRepository.Clone(settings);
 
@@ -109,7 +110,7 @@ namespace RFIDPostPro.Infrastructure.Storage
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
-                error = "文件不存在：" + path;
+                error = LocCore.F("文件不存在：{0}", path);
                 return false;
             }
 
@@ -119,7 +120,7 @@ namespace RFIDPostPro.Infrastructure.Storage
                 string json = File.ReadAllText(path, Encoding.UTF8);
                 if (string.IsNullOrWhiteSpace(json))
                 {
-                    error = "档案文件是空的";
+                    error = LocCore.T("档案文件是空的");
                     return false;
                 }
 
@@ -127,26 +128,26 @@ namespace RFIDPostPro.Infrastructure.Storage
             }
             catch (Exception ex)
             {
-                error = "档案解析失败：" + ex.Message;
+                error = LocCore.F("档案解析失败：{0}", ex.Message);
                 return false;
             }
 
             if (archive == null || archive.Settings == null)
             {
-                error = "档案里没有配置内容（不是本软件导出的项目档案？）";
+                error = LocCore.T("档案里没有配置内容（不是本软件导出的项目档案？）");
                 return false;
             }
 
             if (!string.Equals(archive.Format, FormatId, StringComparison.Ordinal))
             {
-                error = "不是本软件的项目档案（缺少格式标识 " + FormatId + "）";
+                error = LocCore.F("不是本软件的项目档案（缺少格式标识 {0}）", FormatId);
                 return false;
             }
 
             if (archive.Version > FormatVersion)
             {
-                error = "档案版本 " + archive.Version + " 高于当前软件支持的 " + FormatVersion
-                        + "，请升级软件后再导入";
+                error = LocCore.F("档案版本 {0} 高于当前软件支持的 {1}，请升级软件后再导入",
+                    archive.Version, FormatVersion);
                 return false;
             }
 
@@ -155,14 +156,17 @@ namespace RFIDPostPro.Infrastructure.Storage
             string validateError = loaded.Validate();
             if (validateError != null)
             {
-                error = "档案内容校验未通过：" + validateError;
+                error = LocCore.F("档案内容校验未通过：{0}", validateError);
                 return false;
             }
 
             settings = loaded;
-            summary = Describe(loaded)
-                      + (string.IsNullOrWhiteSpace(archive.ExportedAt) ? "" : "；导出于 " + archive.ExportedAt)
-                      + (string.IsNullOrWhiteSpace(archive.AppVersion) ? "" : "（软件 v" + archive.AppVersion + "）");
+            string summaryText = Describe(loaded);
+            if (!string.IsNullOrWhiteSpace(archive.ExportedAt))
+                summaryText = LocCore.F("{0}；导出于 {1}", summaryText, archive.ExportedAt);
+            if (!string.IsNullOrWhiteSpace(archive.AppVersion))
+                summaryText = LocCore.F("{0}（软件 v{1}）", summaryText, archive.AppVersion);
+            summary = summaryText;
             return true;
         }
 
@@ -197,11 +201,11 @@ namespace RFIDPostPro.Infrastructure.Storage
             int stations = settings.Stations == null ? 0 : settings.Stations.Count;
 
             string mes = settings.Mes == null || string.IsNullOrWhiteSpace(settings.Mes.Transport)
-                ? "不上报"
+                ? LocCore.T("不上报")
                 : settings.Mes.Transport;
 
-            return devices + " 台设备 / " + antennas + " 个天线口 / " + stations + " 个工位 / "
-                   + mapped + " 个已映射 · MES " + mes;
+            return LocCore.F("{0} 台设备 / {1} 个天线口 / {2} 个工位 / {3} 个已映射 · MES {4}",
+                devices, antennas, stations, mapped, mes);
         }
     }
 }

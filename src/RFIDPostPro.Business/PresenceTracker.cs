@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Business
@@ -271,9 +272,9 @@ namespace RFIDPostPro.Business
                 if (index == last + 1) return true;
 
                 violation = index <= last
-                    ? "载体 " + carrierId + " 从「" + _route[last] + "」倒退到「" + stationId + "」"
-                    : "载体 " + carrierId + " 应从「" + _route[last] + "」进入下一站「" + _route[last + 1]
-                      + "」，实际到了「" + stationId + "」（跳过 " + (index - last - 1) + " 站）";
+                    ? LocCore.F("载体 {0} 从「{1}」倒退到「{2}」", carrierId, _route[last], stationId)
+                    : LocCore.F("载体 {0} 应从「{1}」进入下一站「{2}」，实际到了「{3}」（跳过 {4} 站）",
+                        carrierId, _route[last], _route[last + 1], stationId, index - last - 1);
                 return false;
             }
         }
@@ -338,16 +339,16 @@ namespace RFIDPostPro.Business
         /// <param name="rssiDbm">信号强度（<see cref="TagReply.RssiUnknown"/> = 没有）</param>
         public string Reject(string epc, int rssiDbm)
         {
-            if (string.IsNullOrEmpty(epc)) return "标签数据为空";
+            if (string.IsNullOrEmpty(epc)) return LocCore.T("标签数据为空");
 
             string hex = epc.Trim().ToUpperInvariant();
 
             if (_rssiMin < 0 && rssiDbm != TagReply.RssiUnknown && rssiDbm < _rssiMin)
-                return "信号 " + rssiDbm + " dBm 弱于门限 " + _rssiMin + " dBm";
+                return LocCore.F("信号 {0} dBm 弱于门限 {1} dBm", rssiDbm, _rssiMin);
 
-            if (StartsWithAny(hex, _ignore)) return "命中忽略前缀";
+            if (StartsWithAny(hex, _ignore)) return LocCore.T("命中忽略前缀");
 
-            if (_allow.Length > 0 && !StartsWithAny(hex, _allow)) return "不在允许的前缀内";
+            if (_allow.Length > 0 && !StartsWithAny(hex, _allow)) return LocCore.T("不在允许的前缀内");
 
             return null;
         }

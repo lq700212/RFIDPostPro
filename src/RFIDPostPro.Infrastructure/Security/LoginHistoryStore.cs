@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Security
 {
@@ -48,7 +49,7 @@ namespace RFIDPostPro.Infrastructure.Security
         public LoginHistoryStore(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath))
-                throw new ArgumentException("登录历史文件路径不能为空。", nameof(filePath));
+                throw new ArgumentException(LocCore.T("登录历史文件路径不能为空。"), nameof(filePath));
 
             _filePath = filePath;
             LoadCore();

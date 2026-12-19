@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Infrastructure.Storage
 {
@@ -54,12 +55,12 @@ namespace RFIDPostPro.Infrastructure.Storage
                 Directory.CreateDirectory(dir);
 
                 string path = Path.Combine(dir,
-                    "读取记录_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
+                    LocCore.F("读取记录_{0}.csv", DateTime.Now.ToString("yyyyMMdd_HHmmss")));
 
                 StringBuilder sb = new StringBuilder();
 
-                // 表头
-                sb.AppendLine("时间,载体号,工位号,工位名称,来源设备,天线,重发次数,结果,确认时间");
+                // 表头（导出文件给客户/Excel 读，随当前界面语言切换）
+                sb.AppendLine(LocCore.T("时间,载体号,工位号,工位名称,来源设备,天线,重发次数,结果,确认时间"));
 
                 for (int i = 0; i < records.Count; i++)
                 {
@@ -105,9 +106,9 @@ namespace RFIDPostPro.Infrastructure.Storage
                 case MesResult.Rec: return "REC";
                 case MesResult.Err: return "ERR";
                 default:
-                    if (r.Status == ReadStatus.Failed) return "失败";
-                    if (r.Status == ReadStatus.Skipped) return "未上报";
-                    return r.ResendCount > 0 ? "重发中" : "待确认";
+                    if (r.Status == ReadStatus.Failed) return LocCore.T("失败");
+                    if (r.Status == ReadStatus.Skipped) return LocCore.T("未上报");
+                    return r.ResendCount > 0 ? LocCore.T("重发中") : LocCore.T("待确认");
             }
         }
 

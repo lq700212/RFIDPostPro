@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Domain.Configuration
@@ -128,20 +129,20 @@ namespace RFIDPostPro.Domain.Configuration
         /// </summary>
         public string Validate()
         {
-            if (LeadBytes < 0 || LeadBytes > 32) return "EPC 前导字节数必须是 0~32";
-            if (TailBytes < 0 || TailBytes > 32) return "EPC 尾部字节数必须是 0~32";
-            if (AntennaByte < -1 || AntennaByte > 63) return "天线号位置必须是 -1（用当前天线）或 0~63";
-            if (AntennaMask < 0 || AntennaMask > 255) return "天线号掩码必须是 0~255";
-            if (RssiByte < -2 || RssiByte > 63) return "RSSI 位置必须是 -2（无）/-1（末字节）/0~63";
-            if (MinTagDataLength < 2) return "标签应答最短长度至少为 2";
+            if (LeadBytes < 0 || LeadBytes > 32) return LocCore.T("EPC 前导字节数必须是 0~32");
+            if (TailBytes < 0 || TailBytes > 32) return LocCore.T("EPC 尾部字节数必须是 0~32");
+            if (AntennaByte < -1 || AntennaByte > 63) return LocCore.T("天线号位置必须是 -1（用当前天线）或 0~63");
+            if (AntennaMask < 0 || AntennaMask > 255) return LocCore.T("天线号掩码必须是 0~255");
+            if (RssiByte < -2 || RssiByte > 63) return LocCore.T("RSSI 位置必须是 -2（无）/-1（末字节）/0~63");
+            if (MinTagDataLength < 2) return LocCore.T("标签应答最短长度至少为 2");
             if (EpcLengthFromPc && (PcByte < 0 || PcByte + 1 >= Math.Max(MinTagDataLength, LeadBytes)))
-                return "PC 位置越界：PC 占两个字节，必须落在前导区内";
+                return LocCore.T("PC 位置越界：PC 占两个字节，必须落在前导区内");
 
             HashSet<int> end = EndLengths;
             HashSet<int> err = ErrorLengths;
             foreach (int n in end)
             {
-                if (err.Contains(n)) return "结束帧长度 " + n + " 与错误帧长度重复";
+                if (err.Contains(n)) return LocCore.F("结束帧长度 {0} 与错误帧长度重复", n);
             }
             return null;
         }

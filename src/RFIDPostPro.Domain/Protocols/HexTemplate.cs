@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Protocols
 {
@@ -45,20 +46,20 @@ namespace RFIDPostPro.Domain.Protocols
 
             if (string.IsNullOrWhiteSpace(template))
             {
-                error = "模板为空";
+                error = LocCore.T("模板为空");
                 return false;
             }
 
             string[] tokens = Tokenize(template);
             if (tokens.Length == 0)
             {
-                error = "模板里没有任何字节";
+                error = LocCore.T("模板里没有任何字节");
                 return false;
             }
 
             if (tokens.Length > MaxBytes)
             {
-                error = "模板超过 " + MaxBytes + " 个字节";
+                error = LocCore.F("模板超过 {0} 个字节", MaxBytes);
                 return false;
             }
 
@@ -74,7 +75,7 @@ namespace RFIDPostPro.Domain.Protocols
                     int found;
                     if (variables == null || !variables.TryGetValue(name, out found))
                     {
-                        error = "第 " + (i + 1) + " 个字节：未知的变量 {" + name + "}";
+                        error = LocCore.F("第 {0} 个字节：未知的变量 {{{1}}}", i + 1, name);
                         return false;
                     }
                     value = found;
@@ -83,7 +84,7 @@ namespace RFIDPostPro.Domain.Protocols
                 {
                     if (token.Length != 2 || !IsHexDigit(token[0]) || !IsHexDigit(token[1]))
                     {
-                        error = "第 " + (i + 1) + " 个字节「" + token + "」不是两位十六进制（变量要写成 {名称}）";
+                        error = LocCore.F("第 {0} 个字节「{1}」不是两位十六进制（变量要写成 {{名称}}）", i + 1, token);
                         return false;
                     }
                     value = (HexValue(token[0]) << 4) | HexValue(token[1]);
@@ -91,7 +92,7 @@ namespace RFIDPostPro.Domain.Protocols
 
                 if (value < 0 || value > 255)
                 {
-                    error = "第 " + (i + 1) + " 个字节：值 " + value + " 超出 0~255";
+                    error = LocCore.F("第 {0} 个字节：值 {1} 超出 0~255", i + 1, value);
                     return false;
                 }
 

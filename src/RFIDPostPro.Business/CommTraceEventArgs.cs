@@ -41,6 +41,12 @@ namespace RFIDPostPro.Business
         /// <summary>是否为校验失败（诊断页"校验失败"KPI 只统计它，不含超时）。</summary>
         public bool IsChecksumFailure { get; set; }
 
+        /// <summary>
+        /// 是否为重发（语言无关的结构化标记：运行日志"重发数据"由它决定，
+        /// 不能拿中文 Note 前缀判断——切外语后比较会失效）。
+        /// </summary>
+        public bool IsResend { get; set; }
+
         public CommTraceEventArgs()
         {
             Time = DateTime.Now;

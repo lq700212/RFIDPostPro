@@ -8,6 +8,7 @@ using System.Threading;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
@@ -185,10 +186,10 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 Report(progress, new ProbeStep
                 {
                     Key = "config",
-                    Title = "配置核对",
+                    Title = LocCore.T("配置核对"),
                     Level = ProbeLevel.Fail,
-                    Detail = "没有选择要检测的设备。",
-                    Advice = "先在左上角下拉框选择一台读写器。"
+                    Detail = LocCore.T("没有选择要检测的设备。"),
+                    Advice = LocCore.T("先在左上角下拉框选择一台读写器。")
                 });
                 return;
             }
@@ -211,7 +212,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             // ② 本机网段（串口没有 IP，不适用）
             if (target.IsSerial)
-                Report(progress, Skipped("subnet", "本机网络环境", "串口设备，不需要网段检查。"));
+                Report(progress, Skipped("subnet", LocCore.T("本机网络环境"), LocCore.T("串口设备，不需要网段检查。")));
             else
                 Report(progress, CheckSubnet(target.Ip));
 
@@ -219,7 +220,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             // ③ ping（失败只算警告：很多读写器默认禁 ICMP；串口不适用）
             if (target.IsSerial)
-                Report(progress, Skipped("ping", "物理连通（Ping）", "串口设备，不需要 ping。"));
+                Report(progress, Skipped("ping", LocCore.T("物理连通（Ping）"), LocCore.T("串口设备，不需要 ping。")));
             else
                 Report(progress, CheckPing(target.Ip, ct));
 
@@ -235,9 +236,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             if (tcp.Level != ProbeLevel.Pass)
             {
-                string reason = "连接没建立，协议层无法检测。";
-                Report(progress, Skipped("firmware", "读取固件版本", reason));
-                Report(progress, Skipped("antenna", "读取工作天线", reason));
+                string reason = LocCore.T("连接没建立，协议层无法检测。");
+                Report(progress, Skipped("firmware", LocCore.T("读取固件版本"), reason));
+                Report(progress, Skipped("antenna", LocCore.T("读取工作天线"), reason));
                 return;
             }
 
@@ -245,18 +246,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep firmware = new ProbeStep
             {
                 Key = "firmware",
-                Title = "读取固件版本",
+                Title = LocCore.T("读取固件版本"),
                 Level = ProbeLevel.Running,
-                Detail = "正在发送 0x72 命令…"
+                Detail = LocCore.T("正在发送 0x72 命令…")
             };
             Report(progress, firmware);
 
             ProbeStep antenna = new ProbeStep
             {
                 Key = "antenna",
-                Title = "读取工作天线",
+                Title = LocCore.T("读取工作天线"),
                 Level = ProbeLevel.Running,
-                Detail = "等待上一步完成…"
+                Detail = LocCore.T("等待上一步完成…")
             };
 
             if (viaProduction)
@@ -273,9 +274,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (firmware.Level == ProbeLevel.Pass && target.ConfiguredLengthOffset != detectedOffset)
                 {
                     firmware.Level = ProbeLevel.Warn;
-                    firmware.Detail += "。注意：设备实际按「LEN+" + detectedOffset + "」应答，"
-                                     + "而当前配置是「LEN+" + target.ConfiguredLengthOffset + "」，采集时帧会被切错。";
-                    firmware.Advice = "到「通用配置 → 帧格式」把「长度口径」改成 " + detectedOffset + "，或确认设备型号。";
+                    firmware.Detail += LocCore.F("。注意：设备实际按「LEN+{0}」应答，而当前配置是「LEN+{1}」，采集时帧会被切错。",
+                        detectedOffset, target.ConfiguredLengthOffset);
+                    firmware.Advice = LocCore.F("到「通用配置 → 帧格式」把「长度口径」改成 {0}，或确认设备型号。", detectedOffset);
                 }
             }
 
@@ -283,8 +284,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (firmware.Level == ProbeLevel.Pass)
                 Report(progress, antenna);
             else
-                Report(progress, Skipped("antenna", "读取工作天线",
-                    "固件版本都没读到，先解决协议应答问题。"));
+                Report(progress, Skipped("antenna", LocCore.T("读取工作天线"),
+                    LocCore.T("固件版本都没读到，先解决协议应答问题。")));
         }
 
         /// <summary>
@@ -297,7 +298,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             if (steps == null || steps.Count == 0)
             {
-                return "还没有开始检测。";
+                return LocCore.T("还没有开始检测。");
             }
 
             ProbeStep config = Find(steps, "config");
@@ -312,8 +313,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (config != null && config.Level == ProbeLevel.Fail)
             {
                 level = ProbeLevel.Fail;
-                nextAction = "先把设备 IP / 端口填对，再点一次「开始检测」。";
-                return "配置不完整，检测没法继续。";
+                nextAction = LocCore.T("先把设备 IP / 端口填对，再点一次「开始检测」。");
+                return LocCore.T("配置不完整，检测没法继续。");
             }
 
             if (tcp == null || tcp.Level != ProbeLevel.Pass)
@@ -322,21 +323,21 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (viaProduction)
                 {
                     level = ProbeLevel.Fail;
-                    nextAction = "连接当前不可用。先看「设备与通讯」页和运行日志里的断线原因，恢复后再体检。";
-                    return "连接不可用：现在连不上设备。";
+                    nextAction = LocCore.T("连接当前不可用。先看「设备与通讯」页和运行日志里的断线原因，恢复后再体检。");
+                    return LocCore.T("连接不可用：现在连不上设备。");
                 }
 
                 // 网段不对是最常见、也最容易自己修的一种
                 if (subnet != null && string.Equals(subnet.Tag, "subnet-mismatch", StringComparison.Ordinal))
                 {
                     level = ProbeLevel.Fail;
-                    nextAction = "先把工控机网卡改成和设备同网段（见第 2 步的建议），再点一次「开始检测」。";
-                    return "网络不通：工控机和读写器不在同一网段。";
+                    nextAction = LocCore.T("先把工控机网卡改成和设备同网段（见第 2 步的建议），再点一次「开始检测」。");
+                    return LocCore.T("网络不通：工控机和读写器不在同一网段。");
                 }
 
                 level = ProbeLevel.Fail;
-                nextAction = "按第 3、4 步的建议检查网线、供电和端口，再点一次「开始检测」。";
-                return "网络不通：连不上设备的 TCP 端口。";
+                nextAction = LocCore.T("按第 3、4 步的建议检查网线、供电和端口，再点一次「开始检测」。");
+                return LocCore.T("网络不通：连不上设备的 TCP 端口。");
             }
 
             if (firmware == null || firmware.Level == ProbeLevel.Fail)
@@ -345,37 +346,37 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                 if (firmware != null && string.Equals(firmware.Tag, "production-failed", StringComparison.Ordinal))
                 {
-                    nextAction = "连接是通的，但设备没有正常应答协议命令。看下方「报文流」抓包确认设备到底有没有回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。";
-                    return "连接是通的，但设备没有正常应答协议命令。";
+                    nextAction = LocCore.T("连接是通的，但设备没有正常应答协议命令。看下方「报文流」抓包确认设备到底有没有回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。");
+                    return LocCore.T("连接是通的，但设备没有正常应答协议命令。");
                 }
 
                 if (firmware != null && string.Equals(firmware.Tag, "reply-mismatch", StringComparison.Ordinal))
                 {
-                    nextAction = "设备有应答，但回的不是 0x72（收到的是别的命令的报文）。先停止采集，再点一次「开始检测」；停采集后仍这样，把第 5 步报文发厂家。";
-                    return "端口通了，但收到的不是 0x72 的应答（是别的命令的报文）。";
+                    nextAction = LocCore.T("设备有应答，但回的不是 0x72（收到的是别的命令的报文）。先停止采集，再点一次「开始检测」；停采集后仍这样，把第 5 步报文发厂家。");
+                    return LocCore.T("端口通了，但收到的不是 0x72 的应答（是别的命令的报文）。");
                 }
 
-                nextAction = "端口是通的，但设备不按 R2000 协议应答。先停止采集后重试；仍失败再把第 5 步的报文发给设备厂家确认型号与协议版本。";
-                return "网络通了，但读写器不回应协议命令。";
+                nextAction = LocCore.T("端口是通的，但设备不按 R2000 协议应答。先停止采集后重试；仍失败再把第 5 步的报文发给设备厂家确认型号与协议版本。");
+                return LocCore.T("网络通了，但读写器不回应协议命令。");
             }
 
             if (firmware.Level == ProbeLevel.Warn)
             {
                 level = ProbeLevel.Warn;
-                nextAction = firmware.Advice ?? "按第 5 步的建议修改帧格式配置后重新检测。";
-                return "设备能通讯，但当前配置的帧格式与设备不一致。";
+                nextAction = firmware.Advice ?? LocCore.T("按第 5 步的建议修改帧格式配置后重新检测。");
+                return LocCore.T("设备能通讯，但当前配置的帧格式与设备不一致。");
             }
 
             if (antenna != null && antenna.Level == ProbeLevel.Pass)
             {
                 level = ProbeLevel.Pass;
-                nextAction = "通讯已经通了。切到下方「报文流」，点「开始抓包」就能看到实时收发。";
-                return "通讯正常：网络、端口、协议、天线全部通过。";
+                nextAction = LocCore.T("通讯已经通了。切到下方「报文流」，点「开始抓包」就能看到实时收发。");
+                return LocCore.T("通讯正常：网络、端口、协议、天线全部通过。");
             }
 
             level = ProbeLevel.Warn;
-            nextAction = "固件能读到说明通讯正常，工作天线读不到可能是该型号不支持 0x75 命令，可忽略。";
-            return "通讯基本正常，仅工作天线未能读出。";
+            nextAction = LocCore.T("固件能读到说明通讯正常，工作天线读不到可能是该型号不支持 0x75 命令，可忽略。");
+            return LocCore.T("通讯基本正常，仅工作天线未能读出。");
         }
 
         // ==================== ① 配置 ====================
@@ -385,7 +386,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep s = new ProbeStep
             {
                 Key = "config",
-                Title = "配置核对",
+                Title = LocCore.T("配置核对"),
                 Level = ProbeLevel.Pass
             };
 
@@ -395,16 +396,16 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (!t.Enabled)
                 {
                     s.Level = ProbeLevel.Warn;
-                    s.Detail = "串口设备「" + Safe(t.DeviceName) + "」在配置里是停用状态。";
-                    s.Advice = "停用的设备采集时不会连接。如果现场要用，先在「设备与通讯」页启用它。";
+                    s.Detail = LocCore.F("串口设备「{0}」在配置里是停用状态。", Safe(t.DeviceName));
+                    s.Advice = LocCore.T("停用的设备采集时不会连接。如果现场要用，先在「设备与通讯」页启用它。");
                     return s;
                 }
 
-                s.Detail = "串口设备「" + Safe(t.DeviceName) + "」。";
+                s.Detail = LocCore.F("串口设备「{0}」。", Safe(t.DeviceName));
                 if (!viaProduction)
                 {
                     s.Level = ProbeLevel.Fail;
-                    s.Advice = "串口没有 IP，需要设备已启动才能检测：先启动采集（确认设备已启用），再点「开始检测」。";
+                    s.Advice = LocCore.T("串口没有 IP，需要设备已启动才能检测：先启动采集（确认设备已启用），再点「开始检测」。");
                 }
                 return s;
             }
@@ -412,8 +413,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (string.IsNullOrWhiteSpace(t.Ip))
             {
                 s.Level = ProbeLevel.Fail;
-                s.Detail = "设备「" + Safe(t.DeviceName) + "」没有填 IP 地址。";
-                s.Advice = "打开「设备与通讯」页，编辑这台设备并填写 IP。";
+                s.Detail = LocCore.F("设备「{0}」没有填 IP 地址。", Safe(t.DeviceName));
+                s.Advice = LocCore.T("打开「设备与通讯」页，编辑这台设备并填写 IP。");
                 return s;
             }
 
@@ -421,37 +422,37 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (!TryParseIpv4(t.Ip, out dummy))
             {
                 s.Level = ProbeLevel.Fail;
-                s.Detail = "IP「" + t.Ip + "」不是合法的 IPv4 地址。";
-                s.Advice = "格式应为 192.168.0.178 这样四段数字，每段 0~255。";
+                s.Detail = LocCore.F("IP「{0}」不是合法的 IPv4 地址。", t.Ip);
+                s.Advice = LocCore.T("格式应为 192.168.0.178 这样四段数字，每段 0~255。");
                 return s;
             }
 
             if (t.Port <= 0 || t.Port > 65535)
             {
                 s.Level = ProbeLevel.Fail;
-                s.Detail = "端口「" + t.Port + "」不合法。";
-                s.Advice = "R2000 模块出厂默认端口是 4001。";
+                s.Detail = LocCore.F("端口「{0}」不合法。", t.Port);
+                s.Advice = LocCore.T("R2000 模块出厂默认端口是 4001。");
                 return s;
             }
 
             if (!t.Enabled)
             {
                 s.Level = ProbeLevel.Warn;
-                s.Detail = "设备「" + Safe(t.DeviceName) + "」在配置里是停用状态（" + t.Ip + " : " + t.Port + "）。";
-                s.Advice = "停用的设备采集时不会连接。如果现场要用，先在「设备与通讯」页启用它。";
+                s.Detail = LocCore.F("设备「{0}」在配置里是停用状态（{1} : {2}）。", Safe(t.DeviceName), t.Ip, t.Port);
+                s.Advice = LocCore.T("停用的设备采集时不会连接。如果现场要用，先在「设备与通讯」页启用它。");
                 return s;
             }
 
-            s.Detail = "设备「" + Safe(t.DeviceName) + "」 → " + t.Ip + " : " + t.Port;
+            s.Detail = LocCore.F("设备「{0}」 → {1} : {2}", Safe(t.DeviceName), t.Ip, t.Port);
             if (t.MappedAntennas <= 0)
             {
                 s.Level = ProbeLevel.Warn;
-                s.Detail += "（已启用，但还没有天线映射到工位）";
-                s.Advice = "通讯正常也读不到业务数据：去「工位映射」页把天线口配到工位。";
+                s.Detail += LocCore.T("（已启用，但还没有天线映射到工位）");
+                s.Advice = LocCore.T("通讯正常也读不到业务数据：去「工位映射」页把天线口配到工位。");
             }
             else
             {
-                s.Detail += "（已启用，" + t.MappedAntennas + " 个天线口已映射工位）";
+                s.Detail += LocCore.F("（已启用，{0} 个天线口已映射工位）", t.MappedAntennas);
             }
             return s;
         }
@@ -470,7 +471,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep s = new ProbeStep
             {
                 Key = "subnet",
-                Title = "本机网络环境",
+                Title = LocCore.T("本机网络环境"),
                 Level = ProbeLevel.Pass
             };
 
@@ -478,7 +479,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (!TryParseIpv4(targetIp, out targetValue))
             {
                 s.Level = ProbeLevel.Warn;
-                s.Detail = "无法解析目标 IP，跳过网段检查。";
+                s.Detail = LocCore.T("无法解析目标 IP，跳过网段检查。");
                 return s;
             }
 
@@ -486,8 +487,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (nics.Count == 0)
             {
                 s.Level = ProbeLevel.Warn;
-                s.Detail = "本机没有找到已启用的 IPv4 网卡。";
-                s.Advice = "检查网线是否插好，网卡是否被禁用。";
+                s.Detail = LocCore.T("本机没有找到已启用的 IPv4 网卡。");
+                s.Advice = LocCore.T("检查网线是否插好，网卡是否被禁用。");
                 return s;
             }
 
@@ -509,18 +510,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (matched != null)
             {
                 s.Level = ProbeLevel.Pass;
-                s.Detail = "本机 " + matched.Address + "/" + MaskToPrefix(matched.Mask) +
-                           "（" + matched.Name + "）与 " + targetIp + " 同网段。";
+                s.Detail = LocCore.F("本机 {0}/{1}（{2}）与 {3} 同网段。",
+                    matched.Address, MaskToPrefix(matched.Mask), matched.Name, targetIp);
                 return s;
             }
 
             // 没命中：把本机现有网段列出来，让人一眼看出该改哪张网卡
             s.Level = ProbeLevel.Warn;
             s.Tag = "subnet-mismatch";
-            s.Detail = "本机所有网卡都没有和 " + targetIp + " 同网段。";
-            s.Advice = "把连接读写器的那张网卡改成 " + SuggestLocalIp(targetIp) +
-                       "、掩码 255.255.255.0；或者确认设备实际 IP 是不是这个。";
-            s.Evidence = "本机现有网卡：" + DescribeNics(nics);
+            s.Detail = LocCore.F("本机所有网卡都没有和 {0} 同网段。", targetIp);
+            s.Advice = LocCore.F("把连接读写器的那张网卡改成 {0}、掩码 255.255.255.0；或者确认设备实际 IP 是不是这个。",
+                SuggestLocalIp(targetIp));
+            s.Evidence = LocCore.F("本机现有网卡：{0}", DescribeNics(nics));
             return s;
         }
 
@@ -531,7 +532,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep s = new ProbeStep
             {
                 Key = "ping",
-                Title = "物理连通（Ping）",
+                Title = LocCore.T("物理连通（Ping）"),
                 Level = ProbeLevel.Warn
             };
 
@@ -577,22 +578,24 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (ok == 3)
             {
                 s.Level = ProbeLevel.Pass;
-                s.Detail = "收到 3/3 个 ICMP 应答，平均 " + (totalMs / 3) + " ms。";
+                s.Detail = LocCore.F("收到 3/3 个 ICMP 应答，平均 {0} ms。", totalMs / 3);
                 return s;
             }
 
             if (ok > 0)
             {
                 s.Level = ProbeLevel.Warn;
-                s.Detail = "只收到 " + ok + "/3 个 ICMP 应答，网络可能不稳定。";
-                s.Advice = "换一根网线或换交换机端口；检查是否有 IP 冲突。";
+                s.Detail = LocCore.F("只收到 {0}/3 个 ICMP 应答，网络可能不稳定。", ok);
+                s.Advice = LocCore.T("换一根网线或换交换机端口；检查是否有 IP 冲突。");
                 return s;
             }
 
             // 全不通不算失败：R2000 模块和很多工业交换机默认禁 ICMP
             s.Level = ProbeLevel.Warn;
-            s.Detail = "ICMP 无应答" + (string.IsNullOrEmpty(lastError) ? "。" : "（" + lastError + "）。");
-            s.Advice = "很多读写器默认禁 ping，这不代表不通——继续看下一步的 TCP 端口检测。";
+            s.Detail = string.IsNullOrEmpty(lastError)
+                ? LocCore.T("ICMP 无应答。")
+                : LocCore.F("ICMP 无应答（{0}）。", lastError);
+            s.Advice = LocCore.T("很多读写器默认禁 ping，这不代表不通——继续看下一步的 TCP 端口检测。");
             return s;
         }
 
@@ -637,7 +640,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep s = new ProbeStep
             {
                 Key = "tcp",
-                Title = t.IsSerial ? "串口连接" : "TCP 连接",
+                Title = t.IsSerial ? LocCore.T("串口连接") : LocCore.T("TCP 连接"),
                 Level = ProbeLevel.Fail,
                 Tag = "via-production"
             };
@@ -649,9 +652,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (connected)
             {
                 s.Level = ProbeLevel.Pass;
-                s.Detail = "连接正常（"
-                         + (t.IsSerial ? Safe(t.DeviceName) : t.Ip + " : " + t.Port)
-                         + "）。";
+                s.Detail = t.IsSerial
+                    ? LocCore.F("连接正常（{0}）。", Safe(t.DeviceName))
+                    : LocCore.F("连接正常（{0} : {1}）。", t.Ip, t.Port);
                 return s;
             }
 
@@ -663,8 +666,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             }
             catch (Exception ex)
             {
-                s.Detail = "连接不可用：" + Safe(ex.Message);
-                s.Advice = "先看「设备与通讯」页的断线原因和运行日志。";
+                s.Detail = LocCore.F("连接不可用：{0}", Safe(ex.Message));
+                s.Advice = LocCore.T("先看「设备与通讯」页的断线原因和运行日志。");
                 return s;
             }
             long cost = Environment.TickCount - start;
@@ -672,11 +675,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (ok)
             {
                 s.Level = ProbeLevel.Pass;
-                s.Detail = "连接原来断着，已自动重连成功，耗时 " + cost + " ms。";
+                s.Detail = LocCore.F("连接原来断着，已自动重连成功，耗时 {0} ms。", cost);
                 return s;
             }
 
-            s.Detail = "连接不可用：" + Safe(client.LastError ?? "连接失败");
+            s.Detail = LocCore.F("连接不可用：{0}", Safe(client.LastError ?? LocCore.T("连接失败")));
             s.Advice = BuildTcpAdvice(client.LastError);
             return s;
         }
@@ -688,7 +691,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             ProbeStep s = new ProbeStep
             {
                 Key = "tcp",
-                Title = "TCP 端口 " + port,
+                Title = LocCore.F("TCP 端口 {0}", port),
                 Level = ProbeLevel.Fail
             };
 
@@ -703,11 +706,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (connected)
                 {
                     s.Level = ProbeLevel.Pass;
-                    s.Detail = "TCP 连接成功，耗时 " + cost + " ms。";
+                    s.Detail = LocCore.F("TCP 连接成功，耗时 {0} ms。", cost);
                     return s;
                 }
 
-                s.Detail = "TCP 连接失败：" + Safe(error);
+                s.Detail = LocCore.F("TCP 连接失败：{0}", Safe(error));
                 s.Advice = BuildTcpAdvice(error);
                 return s;
             }
@@ -721,16 +724,17 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             string e = (error ?? "").ToLowerInvariant();
 
+            // 这些中文关键字匹配的是 .NET 中文系统的异常文本（SocketError 描述），属技术判断，不翻译
             if (e.IndexOf("拒绝") >= 0 || e.IndexOf("refused") >= 0)
-                return "目标主机是活的，但该端口没有服务在监听。确认端口号（R2000 默认 4001）和设备是否已完成启动。";
+                return LocCore.T("目标主机是活的，但该端口没有服务在监听。确认端口号（R2000 默认 4001）和设备是否已完成启动。");
 
             if (e.IndexOf("超时") >= 0 || e.IndexOf("timeout") >= 0)
-                return "最常见的原因是网段不对、网线/交换机不通、设备没上电（12V 单独供电），或被防火墙拦截。先确认前两步。";
+                return LocCore.T("最常见的原因是网段不对、网线/交换机不通、设备没上电（12V 单独供电），或被防火墙拦截。先确认前两步。");
 
             if (e.IndexOf("无法访问") >= 0 || e.IndexOf("unreachable") >= 0)
-                return "路由不可达。工控机与设备不在同一网段时，需要网关或静态路由。";
+                return LocCore.T("路由不可达。工控机与设备不在同一网段时，需要网关或静态路由。");
 
-            return "检查网线、交换机端口、设备供电（12V）和工控机防火墙。";
+            return LocCore.T("检查网线、交换机端口、设备供电（12V）和工控机防火墙。");
         }
 
         // ==================== ⑤⑥ 协议层 ====================
@@ -768,8 +772,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "配置里没有有效的「读固件」命令模板。";
-                firmware.Advice = "到「通用配置 → 读写器命令」把「读固件」填成 72，保存后再体检。";
+                firmware.Detail = LocCore.T("配置里没有有效的「读固件」命令模板。");
+                firmware.Advice = LocCore.T("到「通用配置 → 读写器命令」把「读固件」填成 72，保存后再体检。");
                 return;
             }
 
@@ -780,8 +784,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "读固件命令模板无效：" + Safe(error);
-                firmware.Advice = "到「通用配置 → 读写器命令」修正模板后再体检。";
+                firmware.Detail = LocCore.F("读固件命令模板无效：{0}", Safe(error));
+                firmware.Advice = LocCore.T("到「通用配置 → 读写器命令」修正模板后再体检。");
                 return;
             }
 
@@ -790,7 +794,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (ct.IsCancellationRequested)
             {
                 firmware.Level = ProbeLevel.Skip;
-                firmware.Detail = "已取消。";
+                firmware.Detail = LocCore.T("已取消。");
                 return;
             }
 
@@ -798,24 +802,24 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "读固件没有应答：" + Safe(client.LastError ?? "没有应答");
-                firmware.Advice = "连接是通的，但设备没有回读固件命令。看下方「报文流」抓包确认设备是否回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。";
-                firmware.Evidence = "发送：" + ToHex(request);
+                firmware.Detail = LocCore.F("读固件没有应答：{0}", Safe(client.LastError ?? LocCore.T("没有应答")));
+                firmware.Advice = LocCore.T("连接是通的，但设备没有回读固件命令。看下方「报文流」抓包确认设备是否回包：有回包多半是帧格式/命令模板配错，没回包再查设备与网线。");
+                firmware.Evidence = LocCore.F("发送：{0}", ToHex(request));
                 return;
             }
 
             firmware.Tag = "via-production";
-            firmware.Evidence = "发送：" + ToHex(request) + "\r\n接收：" + reply.ToHexText();
+            firmware.Evidence = LocCore.F("发送：{0}\r\n接收：{1}", ToHex(request), reply.ToHexText());
 
             // Transact 已按 IsReplyTo 过滤，这里再防御一次：命令字必须对得上
             if (reply.Command != (byte)command)
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "收到命令字 0x" + reply.Command.ToString("X2")
-                                + " 的报文，不是 0x" + command.ToString("X2") + " 的应答。";
-                firmware.Advice = "把上面的报文发厂家确认协议；同时确认设备地址 0x"
-                                + address.ToString("X2") + " 是否配置正确。";
+                firmware.Detail = LocCore.F("收到命令字 0x{0} 的报文，不是 0x{1} 的应答。",
+                    reply.Command.ToString("X2"), command.ToString("X2"));
+                firmware.Advice = LocCore.F("把上面的报文发厂家确认协议；同时确认设备地址 0x{0} 是否配置正确。",
+                    address.ToString("X2"));
                 return;
             }
 
@@ -823,22 +827,22 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (data.Length >= 2)
             {
                 firmware.Level = ProbeLevel.Pass;
-                firmware.Detail = "应答正常：固件版本 V" + data[0] + "." + data[1] + "。";
+                firmware.Detail = LocCore.F("应答正常：固件版本 V{0}.{1}。", data[0], data[1]);
             }
             else if (data.Length == 1)
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "设备返回错误码 0x" + data[0].ToString("X2") + "，拿不到版本号。";
-                firmware.Advice = "按手册查这个错误码；读固件一般不会带错误码，优先确认设备地址 0x"
-                                + address.ToString("X2") + " 是否与设备一致。";
+                firmware.Detail = LocCore.F("设备返回错误码 0x{0}，拿不到版本号。", data[0].ToString("X2"));
+                firmware.Advice = LocCore.F("按手册查这个错误码；读固件一般不会带错误码，优先确认设备地址 0x{0} 是否与设备一致。",
+                    address.ToString("X2"));
             }
             else
             {
                 firmware.Level = ProbeLevel.Fail;
                 firmware.Tag = "production-failed";
-                firmware.Detail = "收到 0x" + reply.Command.ToString("X2") + " 应答，但数据区为空，拿不到版本号。";
-                firmware.Advice = "把上面的报文发厂家确认协议格式。";
+                firmware.Detail = LocCore.F("收到 0x{0} 应答，但数据区为空，拿不到版本号。", reply.Command.ToString("X2"));
+                firmware.Advice = LocCore.T("把上面的报文发厂家确认协议格式。");
             }
 
             if (firmware.Level != ProbeLevel.Pass) return;
@@ -846,7 +850,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
             // ---- 0x75 读工作天线（按配置帧格式现场拼）----
             antenna.Level = ProbeLevel.Running;
-            antenna.Detail = "正在发送 0x75 命令…";
+            antenna.Detail = LocCore.T("正在发送 0x75 命令…");
 
             byte[] antReq = ReaderFrame.Build(address, CmdGetWorkAntenna, null, format, null);
             ReaderFrame antReply = client.Transact(antReq, CmdGetWorkAntenna, readTimeoutMs);
@@ -854,28 +858,28 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (antReply == null)
             {
                 antenna.Level = ProbeLevel.Warn;
-                antenna.Detail = "没有读到工作天线（部分型号不实现该命令）。";
-                antenna.Advice = "这一条不影响采集，可以忽略。";
-                antenna.Evidence = "发送：" + ToHex(antReq)
-                                 + "\r\n结果：" + Safe(client.LastError ?? "无应答");
+                antenna.Detail = LocCore.T("没有读到工作天线（部分型号不实现该命令）。");
+                antenna.Advice = LocCore.T("这一条不影响采集，可以忽略。");
+                antenna.Evidence = LocCore.F("发送：{0}\r\n结果：{1}",
+                    ToHex(antReq), Safe(client.LastError ?? LocCore.T("无应答")));
                 return;
             }
 
             antenna.Tag = "via-production";
-            antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n接收：" + antReply.ToHexText();
+            antenna.Evidence = LocCore.F("发送：{0}\r\n接收：{1}", ToHex(antReq), antReply.ToHexText());
 
             byte[] antData = antReply.Data ?? new byte[0];
             if (antReply.Command == CmdGetWorkAntenna && antData.Length >= 1)
             {
                 antenna.Level = ProbeLevel.Pass;
-                antenna.Detail = "应答正常：当前工作天线口 " + (antData[0] + 1)
-                               + "（原始值 0x" + antData[0].ToString("X2") + "）。";
+                antenna.Detail = LocCore.F("应答正常：当前工作天线口 {0}（原始值 0x{1}）。",
+                    antData[0] + 1, antData[0].ToString("X2"));
             }
             else
             {
                 antenna.Level = ProbeLevel.Warn;
-                antenna.Detail = "有回包，但内容不是标准的工作天线下标。";
-                antenna.Advice = "不影响采集，可忽略。";
+                antenna.Detail = LocCore.T("有回包，但内容不是标准的工作天线下标。");
+                antenna.Advice = LocCore.T("不影响采集，可忽略。");
             }
         }
 
@@ -899,7 +903,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (!TimeoutConnector.TryConnect(tcp, ip, port, 2500, out connectError))
                 {
                     firmware.Level = ProbeLevel.Fail;
-                    firmware.Detail = "建立 TCP 连接失败：" + Safe(connectError);
+                    firmware.Detail = LocCore.F("建立 TCP 连接失败：{0}", Safe(connectError));
                     return;
                 }
 
@@ -919,7 +923,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     if (ct.IsCancellationRequested)
                     {
                         firmware.Level = ProbeLevel.Skip;
-                        firmware.Detail = "已取消。";
+                        firmware.Detail = LocCore.T("已取消。");
                         return;
                     }
 
@@ -931,24 +935,26 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         {
                             // 收到过报文，但没有一条是 0x72 的应答：典型的多连接串包。
                             firmware.Tag = "reply-mismatch";
-                            firmware.Detail = "已发出 0x72 读固件命令，收到的却是别的命令的应答（没有 0x72）。";
-                            firmware.Advice = "设备有回包，但都不是 0x72 的应答，疑似多路连接抢应答：先停止采集后重试；停采集后仍这样，把下面的报文发给设备厂家。";
-                            firmware.Evidence = "发送：" + ToHex(request) + "\r\n期间收到但不是 0x72 的报文：" + ignoredFrames;
+                            firmware.Detail = LocCore.T("已发出 0x72 读固件命令，收到的却是别的命令的应答（没有 0x72）。");
+                            firmware.Advice = LocCore.T("设备有回包，但都不是 0x72 的应答，疑似多路连接抢应答：先停止采集后重试；停采集后仍这样，把下面的报文发给设备厂家。");
+                            firmware.Evidence = LocCore.F("发送：{0}\r\n期间收到但不是 0x72 的报文：{1}",
+                                ToHex(request), ignoredFrames);
                         }
                         else
                         {
                             firmware.Tag = "no-reply";
-                            firmware.Detail = "已发出 0x72 读固件命令，但在 " + readTimeoutMs + " ms 内没有收到任何回包。";
-                            firmware.Advice = "TCP 端口是通的，但设备不回应协议命令。可能是端口被别的服务占用、设备型号不是 R2000 兼容协议，或设备还在启动中；也确认一下没有其它软件（旧版程序 / 厂家工具）连着同一台设备。";
-                            firmware.Evidence = "发送：" + ToHex(request);
+                            firmware.Detail = LocCore.F("已发出 0x72 读固件命令，但在 {0} ms 内没有收到任何回包。", readTimeoutMs);
+                            firmware.Advice = LocCore.T("TCP 端口是通的，但设备不回应协议命令。可能是端口被别的服务占用、设备型号不是 R2000 兼容协议，或设备还在启动中；也确认一下没有其它软件（旧版程序 / 厂家工具）连着同一台设备。");
+                            firmware.Evidence = LocCore.F("发送：{0}", ToHex(request));
                         }
                         return;
                     }
 
-                    firmware.Evidence = "发送：" + ToHex(request) + "\r\n接收：" + ToHex(reply) +
-                                        "\r\n帧长口径：" + format + "；校验：" + (checksumOk ? "两补数校验通过" : "不匹配");
+                    firmware.Evidence = LocCore.F("发送：{0}\r\n接收：{1}\r\n帧长口径：{2}；校验：{3}",
+                        ToHex(request), ToHex(reply), format,
+                        checksumOk ? LocCore.T("两补数校验通过") : LocCore.T("不匹配"));
                     if (!string.IsNullOrEmpty(ignoredFrames))
-                        firmware.Evidence += "\r\n期间忽略的无关帧：" + ignoredFrames;
+                        firmware.Evidence += LocCore.F("\r\n期间忽略的无关帧：{0}", ignoredFrames);
                     firmware.Detail = DescribeFirmware(reply, format);
 
                     if (reply.Length >= MinFrameLength && reply[3] == CmdGetFirmware && reply.Length - 5 >= 2)
@@ -957,7 +963,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     {
                         firmware.Level = ProbeLevel.Fail;
                         firmware.Tag = "bad-reply";
-                        firmware.Advice = "收到了 0x72 命令字的回包，但数据区长度或校验不符合标准 R2000 口径。把上面的十六进制报文发给厂家确认协议。";
+                        firmware.Advice = LocCore.T("收到了 0x72 命令字的回包，但数据区长度或校验不符合标准 R2000 口径。把上面的十六进制报文发给厂家确认协议。");
                     }
 
                     if (firmware.Level != ProbeLevel.Pass) return;
@@ -965,7 +971,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                     // ---- 0x75 读工作天线 ----
                     antenna.Level = ProbeLevel.Running;
-                    antenna.Detail = "正在发送 0x75 命令…";
+                    antenna.Detail = LocCore.T("正在发送 0x75 命令…");
 
                     byte[] antReq = BuildStandardFrame(ReaderAddress, CmdGetWorkAntenna, null);
                     string antFormat;
@@ -978,44 +984,46 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     if (antReply == null)
                     {
                         antenna.Level = ProbeLevel.Warn;
-                        antenna.Advice = "这一条不影响采集，可以忽略。";
+                        antenna.Advice = LocCore.T("这一条不影响采集，可以忽略。");
 
                         if (!string.IsNullOrEmpty(antIgnored))
                         {
-                            antenna.Detail = "0x75 读工作天线没有收到本命令的应答（期间收到过别的命令报文，已忽略）。";
-                            antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n期间忽略的无关帧：" + antIgnored;
+                            antenna.Detail = LocCore.T("0x75 读工作天线没有收到本命令的应答（期间收到过别的命令报文，已忽略）。");
+                            antenna.Evidence = LocCore.F("发送：{0}\r\n期间忽略的无关帧：{1}", ToHex(antReq), antIgnored);
                         }
                         else
                         {
-                            antenna.Detail = "0x75 读工作天线没有回包（部分型号不实现该命令）。";
-                            antenna.Evidence = "发送：" + ToHex(antReq);
+                            antenna.Detail = LocCore.T("0x75 读工作天线没有回包（部分型号不实现该命令）。");
+                            antenna.Evidence = LocCore.F("发送：{0}", ToHex(antReq));
                         }
                         return;
                     }
 
-                    antenna.Evidence = "发送：" + ToHex(antReq) + "\r\n接收：" + ToHex(antReply) +
-                                       "\r\n帧长口径：" + antFormat + "；校验：" + (antChecksumOk ? "两补数校验通过" : "不匹配");
+                    antenna.Evidence = LocCore.F("发送：{0}\r\n接收：{1}\r\n帧长口径：{2}；校验：{3}",
+                        ToHex(antReq), ToHex(antReply), antFormat,
+                        antChecksumOk ? LocCore.T("两补数校验通过") : LocCore.T("不匹配"));
                     if (!string.IsNullOrEmpty(antIgnored))
-                        antenna.Evidence += "\r\n期间忽略的无关帧：" + antIgnored;
+                        antenna.Evidence += LocCore.F("\r\n期间忽略的无关帧：{0}", antIgnored);
 
                     if (antReply.Length >= MinFrameLength && antReply[3] == CmdGetWorkAntenna && antReply.Length - 5 >= 1)
                     {
                         antenna.Level = ProbeLevel.Pass;
-                        antenna.Detail = "当前工作天线口：" + (antReply[4] + 1) + "（原始值 0x" + antReply[4].ToString("X2") + "）。";
+                        antenna.Detail = LocCore.F("当前工作天线口：{0}（原始值 0x{1}）。",
+                            antReply[4] + 1, antReply[4].ToString("X2"));
                     }
                     else
                     {
                         antenna.Level = ProbeLevel.Warn;
-                        antenna.Detail = "有回包，但内容不是标准的工作天线下标。";
-                        antenna.Advice = "不影响采集，可忽略。";
+                        antenna.Detail = LocCore.T("有回包，但内容不是标准的工作天线下标。");
+                        antenna.Advice = LocCore.T("不影响采集，可忽略。");
                     }
                 }
             }
             catch (Exception ex)
             {
                 firmware.Level = ProbeLevel.Fail;
-                firmware.Detail = "协议检测异常：" + ex.Message;
-                firmware.Advice = "把这条错误信息和上面的报文一起发给厂家。";
+                firmware.Detail = LocCore.F("协议检测异常：{0}", ex.Message);
+                firmware.Advice = LocCore.T("把这条错误信息和上面的报文一起发给厂家。");
             }
             finally
             {
@@ -1028,25 +1036,23 @@ namespace RFIDPostPro.Infrastructure.Tcp
             // 防御：命令字不对时绝不能把数据字节硬拼成"固件版本"（会拼出 V150.100 这种假版本号）
             if (reply.Length < MinFrameLength || reply[3] != CmdGetFirmware)
             {
-                return "收到 " + reply.Length + " 字节报文，但命令字是 0x"
-                       + (reply.Length >= 4 ? reply[3].ToString("X2") : "??")
-                       + "，不是 0x72，不能当固件版本解析。";
+                return LocCore.F("收到 {0} 字节报文，但命令字是 0x{1}，不是 0x72，不能当固件版本解析。",
+                    reply.Length, reply.Length >= 4 ? reply[3].ToString("X2") : "??");
             }
 
             int dataLen = reply.Length - MinFrameLength;
 
             if (dataLen >= 2)
             {
-                return "设备应答正常：固件版本 V" + reply[4] + "." + reply[5] +
-                       "（" + format + "）。";
+                return LocCore.F("设备应答正常：固件版本 V{0}.{1}（{2}）。", reply[4], reply[5], format);
             }
 
             if (dataLen == 1)
             {
-                return "设备返回错误码 0x" + reply[4].ToString("X2") + "（" + format + "）。";
+                return LocCore.F("设备返回错误码 0x{0}（{1}）。", reply[4].ToString("X2"), format);
             }
 
-            return "收到 " + reply.Length + " 字节回包，但数据区长度异常（" + format + "）。";
+            return LocCore.F("收到 {0} 字节回包，但数据区长度异常（{1}）。", reply.Length, format);
         }
 
         // ==================== 帧构造与解析 ====================
@@ -1245,7 +1251,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     {
                         if (IsExpectedCommand(standard, expectedCommand))
                         {
-                            format = "标准 R2000（LEN+2）";
+                            format = LocCore.T("标准 R2000（LEN+2）");
                             checksumOk = true;
                             lengthOffset = 2;
                             buffer.RemoveRange(0, standard.Length);
@@ -1261,7 +1267,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     //    但命令字不匹配时仍然丢弃——不能把校验错的无关帧当回包。
                     if (IsExpectedCommand(standard, expectedCommand))
                     {
-                        format = "标准 R2000（LEN+2）";
+                        format = LocCore.T("标准 R2000（LEN+2）");
                         checksumOk = false;
                         lengthOffset = 2;
                         buffer.RemoveRange(0, standard.Length);
@@ -1294,7 +1300,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         private static string JoinIgnored(List<string> ignored)
         {
             if (ignored == null || ignored.Count == 0) return null;
-            return string.Join("；", ignored.ToArray());
+            return string.Join(LocCore.T("；"), ignored.ToArray());
         }
 
         private static byte[] CopyRange(List<byte> source, int start, int count)
@@ -1358,14 +1364,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         private static string DescribeNics(List<LocalNic> nics)
         {
-            if (nics == null || nics.Count == 0) return "（无）";
+            if (nics == null || nics.Count == 0) return LocCore.T("（无）");
 
             List<string> parts = new List<string>();
             for (int i = 0; i < nics.Count; i++)
             {
-                parts.Add(nics[i].Address + "/" + MaskToPrefix(nics[i].Mask) + "（" + nics[i].Name + "）");
+                parts.Add(LocCore.F("{0}/{1}（{2}）", nics[i].Address, MaskToPrefix(nics[i].Mask), nics[i].Name));
             }
-            return string.Join("、", parts.ToArray());
+            return string.Join(LocCore.T("、"), parts.ToArray());
         }
 
         /// <summary>把 <c>255.255.255.0</c> 转成 <c>24</c>，只为显示好看。</summary>

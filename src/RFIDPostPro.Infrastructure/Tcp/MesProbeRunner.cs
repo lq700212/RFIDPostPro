@@ -249,7 +249,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     {
                         Key = v.Key,
                         Outcome = MesProbeOutcome.Skipped,
-                        Detail = "对照组已证明链路不通，跳过（不必再打）"
+                        Detail = LocCore.T("对照组已证明链路不通，跳过（不必再打）")
                     };
                 }
                 else
@@ -297,13 +297,13 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (string.IsNullOrWhiteSpace(host))
             {
                 result.Outcome = MesProbeOutcome.ConnectFailed;
-                result.Detail = "目标 IP 为空";
+                result.Detail = LocCore.T("目标 IP 为空");
                 return result;
             }
             if (port < 1 || port > 65535)
             {
                 result.Outcome = MesProbeOutcome.ConnectFailed;
-                result.Detail = "端口不在 1~65535 范围内";
+                result.Detail = LocCore.T("端口不在 1~65535 范围内");
                 return result;
             }
 
@@ -323,8 +323,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 if (!connected)
                 {
                     result.Outcome = MesProbeOutcome.ConnectFailed;
-                    result.Detail = "连接失败：" + (connectError ?? "未知原因")
-                                    + "（" + result.ConnectElapsedMs + " ms）";
+                    result.Detail = LocCore.F("连接失败：{0}（{1} ms）",
+                        connectError ?? LocCore.T("未知原因"), result.ConnectElapsedMs);
                     return result;
                 }
 
@@ -343,7 +343,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     catch (Exception ex)
                     {
                         result.Outcome = MesProbeOutcome.Error;
-                        result.Detail = "发送失败：" + ex.Message;
+                        result.Detail = LocCore.F("发送失败：{0}", ex.Message);
                         return result;
                     }
                 }
@@ -379,8 +379,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
                             swReply.Stop();
                             result.Outcome = MesProbeOutcome.ClosedRst;
                             result.ElapsedMs = received.Count > 0 ? firstByteMs : swReply.ElapsedMilliseconds;
-                            result.Detail = "连接被重置（RST / 10054）"
-                                            + (received.Count > 0 ? "，重置前收到 " + received.Count + " 字节" : "，零字节");
+                            result.Detail = received.Count > 0
+                                ? LocCore.F("连接被重置（RST / 10054），重置前收到 {0} 字节", received.Count)
+                                : LocCore.T("连接被重置（RST / 10054），零字节");
                             result.ReceivedBytes = received.ToArray();
                             if (received.Count > 0) result.ReceivedText = Encoding.ASCII.GetString(result.ReceivedBytes);
                             return result;
@@ -389,7 +390,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         swReply.Stop();
                         result.Outcome = MesProbeOutcome.Error;
                         result.ElapsedMs = swReply.ElapsedMilliseconds;
-                        result.Detail = "接收失败：" + ex.Message;
+                        result.Detail = LocCore.F("接收失败：{0}", ex.Message);
                         result.ReceivedBytes = received.ToArray();
                         return result;
                     }
@@ -398,7 +399,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         swReply.Stop();
                         result.Outcome = MesProbeOutcome.Error;
                         result.ElapsedMs = swReply.ElapsedMilliseconds;
-                        result.Detail = "接收异常：" + ex.Message;
+                        result.Detail = LocCore.F("接收异常：{0}", ex.Message);
                         result.ReceivedBytes = received.ToArray();
                         return result;
                     }
@@ -413,12 +414,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         {
                             result.ReceivedText = Encoding.ASCII.GetString(result.ReceivedBytes);
                             result.Outcome = MesProbeOutcome.ReplyReceived;
-                            result.Detail = "收到 " + received.Count + " 字节后对端关闭（FIN）";
+                            result.Detail = LocCore.F("收到 {0} 字节后对端关闭（FIN）", received.Count);
                         }
                         else
                         {
                             result.Outcome = MesProbeOutcome.ClosedFin;
-                            result.Detail = "对端正常关闭（FIN），零字节——典型是解析失败后主动 close()";
+                            result.Detail = LocCore.T("对端正常关闭（FIN），零字节——典型是解析失败后主动 close()");
                         }
                         return result;
                     }
@@ -437,13 +438,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     result.ReceivedText = Encoding.ASCII.GetString(result.ReceivedBytes);
                     result.Outcome = MesProbeOutcome.ReplyReceived;
-                    result.Detail = "收到 " + received.Count + " 字节";
+                    result.Detail = LocCore.F("收到 {0} 字节", received.Count);
                 }
                 else
                 {
                     result.Outcome = MesProbeOutcome.Timeout;
-                    result.Detail = Math.Max(300, replyTimeoutMs) + " ms 内没有任何字节，连接仍保持"
-                                    + (variant.Payload == null ? "（对照组：证明服务接受连接但不会主动发数据）" : "");
+                    object waitMs = Math.Max(300, replyTimeoutMs);
+                    result.Detail = variant.Payload == null
+                        ? LocCore.F("{0} ms 内没有任何字节，连接仍保持（对照组：证明服务接受连接但不会主动发数据）", waitMs)
+                        : LocCore.F("{0} ms 内没有任何字节，连接仍保持", waitMs);
                 }
 
                 return result;
@@ -451,7 +454,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             catch (Exception ex)
             {
                 result.Outcome = MesProbeOutcome.Error;
-                result.Detail = "异常：" + ex.Message;
+                result.Detail = LocCore.F("异常：{0}", ex.Message);
                 return result;
             }
             finally
@@ -479,7 +482,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (results == null || results.Count == 0)
             {
                 nextAction = "";
-                return "还没开始：点「报文对照诊断」会按 7 种格式依次打一遍。";
+                return LocCore.T("还没开始：点「报文对照诊断」会按 7 种格式依次打一遍。");
             }
 
             MesProbeResult control = null;
@@ -515,9 +518,10 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (firstReply != null)
             {
                 tone = "Ok";
-                nextAction = "把这一组的格式对应到「通用配置 → MES 对接」的模板与工位号设置，再回生产验证。";
-                return "找到能收到回包的格式了：第 " + IndexOf(results, firstReply) + " 组，服务器回了 "
-                       + (string.IsNullOrWhiteSpace(firstReply.ReceivedText) ? "（空）" : firstReply.ReceivedText.Trim()) + "。";
+                nextAction = LocCore.T("把这一组的格式对应到「通用配置 → MES 对接」的模板与工位号设置，再回生产验证。");
+                return LocCore.F("找到能收到回包的格式了：第 {0} 组，服务器回了 {1}。",
+                    IndexOf(results, firstReply),
+                    string.IsNullOrWhiteSpace(firstReply.ReceivedText) ? LocCore.T("（空）") : firstReply.ReceivedText.Trim());
             }
 
             // ② 对照组就失败 → 链路问题，与报文无关
@@ -527,38 +531,33 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 tone = "Ng";
                 if (control.Outcome == MesProbeOutcome.ConnectFailed)
                 {
-                    nextAction = "核对 IP / 端口是否正确、MES 服务是否在跑、本机与 MES 是否同网段可路由。";
-                    return "连都连不上（" + control.Detail + "）。这一组没发任何字节，所以与报文格式无关。";
+                    nextAction = LocCore.T("核对 IP / 端口是否正确、MES 服务是否在跑、本机与 MES 是否同网段可路由。");
+                    return LocCore.F("连都连不上（{0}）。这一组没发任何字节，所以与报文格式无关。", control.Detail);
                 }
 
-                nextAction = "确认没有其他程序或旧连接占用 6001 后重测；同时让 MES 工程师核对服务端日志"
-                             + "（是否限制单连接、是否拒绝本机连接、是否有端口映射或防火墙策略）。";
-                return "只连接、一字节未发就被重置（" + control.Detail + "）——服务端没有接受这次连接"
-                       + "（可能是单连接限制、已有别的客户端占用，或对本机的策略限制），尚未验证报文格式；"
-                       + "请确认没有其他程序或旧连接占用 6001 后重测。";
+                nextAction = LocCore.T("确认没有其他程序或旧连接占用 6001 后重测；同时让 MES 工程师核对服务端日志（是否限制单连接、是否拒绝本机连接、是否有端口映射或防火墙策略）。");
+                return LocCore.F("只连接、一字节未发就被重置（{0}）——服务端没有接受这次连接（可能是单连接限制、已有别的客户端占用，或对本机的策略限制），尚未验证报文格式；请确认没有其他程序或旧连接占用 6001 后重测。", control.Detail);
             }
 
             // ③ 对照组活着，一发送就断 → 确认是报文问题
             if (control != null && control.Outcome == MesProbeOutcome.Timeout && (fin > 0 || rst > 0))
             {
                 tone = "Warn";
-                nextAction = "把本报告发给 MES 工程师核对报文口径（前后缀、工位号后缀、行结束符、编码）。";
-                return "对照证明链路是通的（不发送时连接能保持），但 7 种报文格式全都被断开——"
-                       + "确认是报文格式不被接受，需要 MES 侧给出准确的报文样例。";
+                nextAction = LocCore.T("把本报告发给 MES 工程师核对报文口径（前后缀、工位号后缀、行结束符、编码）。");
+                return LocCore.T("对照证明链路是通的（不发送时连接能保持），但 7 种报文格式全都被断开——确认是报文格式不被接受，需要 MES 侧给出准确的报文样例。");
             }
 
             // ④ 全部超时 → 服务收下了但一个字不回
             if (control != null && control.Outcome == MesProbeOutcome.Timeout && timeout == results.Count)
             {
                 tone = "Warn";
-                nextAction = "让 MES 工程师确认该端口是否需要「先发注册/心跳帧」才处理业务报文。";
-                return "所有格式都超时无回包，但连接都保持住了——服务接受了字节却不回应，"
-                       + "可能要求先建立会话或发别的握手帧。";
+                nextAction = LocCore.T("让 MES 工程师确认该端口是否需要「先发注册/心跳帧」才处理业务报文。");
+                return LocCore.T("所有格式都超时无回包，但连接都保持住了——服务接受了字节却不回应，可能要求先建立会话或发别的握手帧。");
             }
 
             tone = "Warn";
-            nextAction = "把整张表复制给 MES 工程师或开发者。";
-            return "结果不明确，请复制整张对照表发出去排查。";
+            nextAction = LocCore.T("把整张表复制给 MES 工程师或开发者。");
+            return LocCore.T("结果不明确，请复制整张对照表发出去排查。");
         }
 
         private static string IndexOf(IList<MesProbeResult> results, MesProbeResult target)
@@ -575,14 +574,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             switch (outcome)
             {
-                case MesProbeOutcome.ReplyReceived: return "有回包";
-                case MesProbeOutcome.ClosedFin: return "断开·FIN";
-                case MesProbeOutcome.ClosedRst: return "重置·RST";
-                case MesProbeOutcome.Timeout: return "超时无回";
-                case MesProbeOutcome.ConnectFailed: return "连不上";
-                case MesProbeOutcome.Error: return "异常";
-                case MesProbeOutcome.Skipped: return "跳过";
-                default: return "待测";
+                case MesProbeOutcome.ReplyReceived: return LocCore.T("有回包");
+                case MesProbeOutcome.ClosedFin: return LocCore.T("断开·FIN");
+                case MesProbeOutcome.ClosedRst: return LocCore.T("重置·RST");
+                case MesProbeOutcome.Timeout: return LocCore.T("超时无回");
+                case MesProbeOutcome.ConnectFailed: return LocCore.T("连不上");
+                case MesProbeOutcome.Error: return LocCore.T("异常");
+                case MesProbeOutcome.Skipped: return LocCore.T("跳过");
+                default: return LocCore.T("待测");
             }
         }
 

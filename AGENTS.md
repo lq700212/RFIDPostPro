@@ -234,6 +234,12 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 维吾尔文没镜像 | `Window` 的隐式样式在 WPF 里**不生效**（Window 不是 Control） | 代码里设 `FlowDirection`：已开窗口遍历改 + `Window.Loaded` 类处理器兜底新窗口 |
 | `Style.Setter.Value` 里写 `{loc:Loc}` 抛 `XamlParseException` | Setter.Value 不接受标记扩展包装 | 用两个 TextBlock + `Visibility` 转换器分支 |
 | 下拉里显示 `__all_stations__` | 哨兵值直接当显示文本 | 加 `ItemTemplate` + `FilterValue` 转换器，或改用 `LocalizedOption` |
+| 切泰语/俄语等后运行日志仍输出中文，`build_keys.py` 也收不进这些键 | 日志、通知、异常提示直接写裸中文字符串，没包 `LocCore.T/F`（不是语言包漏翻） | 所有写进日志、通知、错误提示的中文一律整句 `LocCore.T("...")` / `LocCore.F("...", args)`，禁止先拼接中文片段再查表（v0.0.55 已全量接入 Domain / Business / Infrastructure） |
+| 用中文前缀/文案做程序判定（`Note.StartsWith("重发")`）切外语后分支静默失效 | 把中文当机器可读标记 | 改用固定标志/枚举：`CommTraceEventArgs.IsResend` 由 `ResendScheduler.RaiseTrace` 置位、`AppHost` 读 `e.IsResend`；任何判断分支不碰文案 |
+| 键目录文件的文案漏进 `_keys.json` | `SettingLabels.cs` / `ProtocolCatalog.cs` 的中文是**数据键**（由 `LocCore.T(LabelKey/TipKey)` 动态查表），不是 `LocCore.T` 的直接字符串第一参数 | 键目录加入 `build_keys.py` 的 `CATALOG_FILES` 整文件收字面量；`SettingLabels` 的中文是键本身，**不需要再包一层 `LocCore.T`** |
+| 系统异常文本匹配被误翻后判断失效 | `LinkErrors.IsReadTimeout`（Socket 10060）与 `ReaderProbe` 的「拒绝 / 超时 / 无法访问」是对操作系统异常文本做技术匹配 | 这 4 处保留中文并注释说明不译；新增超时/拒绝判定一律看错误码（`SocketError`），不靠文本 |
+| 出厂配置 / 用户配置数据被扫进待翻清单 | `DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」、设备名（`设备一`…）是数据不是界面文案 | 按「不翻译的东西」保留；切语言后日志里设备名仍原样属于正常 |
+| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1737 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
 
 ### 不翻译的东西（有意为之）
 
@@ -470,7 +476,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.54**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.55**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

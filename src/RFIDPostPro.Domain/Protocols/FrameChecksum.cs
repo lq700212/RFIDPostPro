@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Protocols
 {
@@ -199,12 +200,12 @@ namespace RFIDPostPro.Domain.Protocols
         {
             switch (algorithm)
             {
-                case ChecksumAlgorithm.NegSum8: return "累加和取反加一（QBG985N / R2000 系）";
-                case ChecksumAlgorithm.Sum8: return "累加和低 8 位";
-                case ChecksumAlgorithm.Xor8: return "异或";
-                case ChecksumAlgorithm.Crc16Modbus: return "CRC16/Modbus（两字节）";
-                case ChecksumAlgorithm.Crc16Mcrf4xx: return "CRC16/MCRF4XX（两字节）";
-                default: return "不校验";
+                case ChecksumAlgorithm.NegSum8: return LocCore.T("累加和取反加一（QBG985N / R2000 系）");
+                case ChecksumAlgorithm.Sum8: return LocCore.T("累加和低 8 位");
+                case ChecksumAlgorithm.Xor8: return LocCore.T("异或");
+                case ChecksumAlgorithm.Crc16Modbus: return LocCore.T("CRC16/Modbus（两字节）");
+                case ChecksumAlgorithm.Crc16Mcrf4xx: return LocCore.T("CRC16/MCRF4XX（两字节）");
+                default: return LocCore.T("不校验");
             }
         }
     }

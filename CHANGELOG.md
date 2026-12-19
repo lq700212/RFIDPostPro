@@ -6,6 +6,48 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.55] — 2026-12-19 「日志/通知/错误提示全量国际化（8 语言）+ 载体号最大位数过滤拦截非盘子标签」
+
+### 国际化：运行日志与错误提示接入 `LocCore`（切泰语不再输出中文）
+
+- **根因**：Business / Infrastructure / Domain 中大量日志、通知、异常提示是裸中文字符串，
+  既不会被 `build_keys.py` 收进语言包键，切换外语后也原样输出中文。
+- **全量接入（整句模板，不拼接）**：Domain 12 文件、Business 7 文件、Infrastructure 9 文件
+  统一改为 `LocCore.T` / `LocCore.F`（含 `AppSettings` 校验提示、帧/模板/解析器错误、
+  轮询/在场/重发/连接监控、调试助手 `ReaderProbe` 82 处、MES 探针/自测、账号仓储与登录历史、
+  CSV 导出、配置与项目档案、操作日志）。
+- **机器判断去文案化**：`CommTraceEventArgs` 新增 `IsResend`（`ResendScheduler.RaiseTrace` 置位），
+  `AppHost` 改用 `e.IsResend`，不再用中文前缀 `Note.StartsWith("重发")` 判定。
+- **不译项（按规则有意保留）**：系统异常文本匹配判断（`LinkErrors.IsReadTimeout`、
+  `ReaderProbe` 的「拒绝 / 超时 / 无法访问」，已注释说明）、出厂配置数据
+  （`DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」）、
+  `SettingLabels.cs` / `ProtocolCatalog.cs` 键目录（`build_keys.py` `CATALOG_FILES` 整文件收键，
+  `SettingLabels` 的中文是键、经 `LocCore.T(LabelKey/TipKey)` 查表）、`LocCore` 调试输出。
+- **语言包**：`_keys.json` 重建为 1737 键（新增 467 条文案），7 份语言包各 1737 条译文
+  （en-US / zh-TW / ja-JP / ru-RU / th-TH / ug-CN / bo-CN），删除 3 条过时键；
+  `verify_packs.py` 七包全 PASS（键覆盖 / 无多余 / 占位符一致 / 无空值 / 无 CJK 残留 / 日语假名）。
+- **验证**：真机 `00_ExeBuild/appsettings.json → Ui.Language=th-TH` 启动 10 秒，新增运行日志
+  全部为泰语（仅保留子模块 Debug 专属 `[License]` 授权行与配置数据设备名）；
+  `tools/LocSwitchTest.exe` 同一窗口对象 zh-CN → en-US → ug-CN → zh-CN 四步
+  `FlowDirection` / `IsRtl` ALL PASS。
+
+### 新增：载体号最大位数过滤（拦截 ASCII/非盘子标签误解析）
+
+- `BusinessSettings.CarrierMaxLength`（`appsettings.json → business.carrierMaxLength`）：
+  默认 **8**，`0` = 不限制；校验范围 0~128，且 >0 时不得小于 `CarrierPadWidth`。
+- `CarrierParser.TryParse(rawTag, out carrierId, out rejectReason)`：解析结果超过最大位数时
+  返回 `false` 并给出原因；仍通过 out 参数返回 `carrierId` 供通用配置试算页显示原值。
+- `TagPipeline` 新增 `TagSkipStage.InvalidCarrier = 6`：非盘子标签（如 ASCII 标签被按十进制
+  解出超长载体号）不生成记录、不上报 MES，计入跳过统计并节流告警；
+  通用配置页 `ProtocolCatalog` / `ProtocolViewModel` 接入 `business.carrierMaxLength`。
+- **测试**：`tests/RFIDPostPro.Tests` 新增 6 条载体过滤断言（超限拦截与原值输出、文本标签拦截、
+  `0` 不限制放行、正常 4 位通过等），共 **139 通过 / 0 失败**。
+
+### 文档同步
+
+- 本 `CHANGELOG.md`、`AGENTS.md`（版本 / 已知坑位）、`Docs/00_项目总纲.md`（R7、`business` 8.3、日志 8.5）、
+  `README.md` 版本徽标、`RFIDPostPro.App.csproj`、`MainViewModel` 兜底版本字符串同步 v0.0.55。
+
 ## [0.0.54] — 2026-12-19 「WPF 全部下拉框换库控件 KxSelectBox：圆角卡片 + 独立投影 + 选中前景色」
 
 ### 修复：WPF 下拉框展开态观感差，并沉淀进库控件（2026-12-19 逐一目检）

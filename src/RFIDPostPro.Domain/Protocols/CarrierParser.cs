@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Localization;
 
 namespace RFIDPostPro.Domain.Protocols
 {
@@ -47,6 +48,7 @@ namespace RFIDPostPro.Domain.Protocols
         private readonly int _length;
         private readonly int _padWidth;
         private readonly int _decimalBytes;
+        private readonly int _maxLength;
 
         public CarrierParser(BusinessSettings settings)
         {
@@ -59,6 +61,9 @@ namespace RFIDPostPro.Domain.Protocols
             _length = Math.Max(1, settings.CarrierLength);
             _padWidth = Math.Max(0, settings.CarrierPadWidth);
             _decimalBytes = Math.Max(0, settings.CarrierDecimalBytes);
+            _maxLength = Math.Max(0, settings.CarrierMaxLength);
+            // 补零后长度必然达到 padWidth：上限比它小的话连正常载体号都会被拦，按 padWidth 兜底
+            if (_maxLength > 0 && _maxLength < _padWidth) _maxLength = _padWidth;
 
             string pattern = string.IsNullOrWhiteSpace(settings.EpcParseRegex)
                 ? DefaultPattern
@@ -68,7 +73,7 @@ namespace RFIDPostPro.Domain.Protocols
             {
                 Regex rx = new Regex(pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
                 if (!HasCarrierGroup(rx))
-                    throw new ArgumentException("正则缺少 carrier 命名组");
+                    throw new ArgumentException(LocCore.T("正则缺少 carrier 命名组"));
 
                 _regex = rx;
                 Pattern = pattern;
@@ -78,7 +83,7 @@ namespace RFIDPostPro.Domain.Protocols
             {
                 _regex = new Regex(DefaultPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
                 Pattern = DefaultPattern;
-                LastError = "EPC 解析正则无效，已回退为「整串透传」：" + ex.Message;
+                LastError = LocCore.F("EPC 解析正则无效，已回退为「整串透传」：{0}", ex.Message);
             }
         }
 
@@ -95,7 +100,28 @@ namespace RFIDPostPro.Domain.Protocols
         /// <param name="carrierId">输出的载体号</param>
         public bool TryParse(string rawTag, out string carrierId)
         {
+            string ignored;
+            return TryParse(rawTag, out carrierId, out ignored);
+        }
+
+        /// <summary>
+        /// 把标签原始数据解析成载体号，并在「解析得出但不像本线载体号」时给出原因。
+        ///
+        /// <para>
+        /// 【rejectReason 与返回 false 的区别】<br/>
+        /// 返回 false 且 <paramref name="rejectReason"/> 为 null = 按规则根本解析不出；<br/>
+        /// 返回 false 且 <paramref name="rejectReason"/> 非 null = 解析出来了（<paramref name="carrierId"/>
+        /// 仍有值，方便试算页显示），但超过 <see cref="BusinessSettings.CarrierMaxLength"/>，
+        /// 判为「解码规则不适用于这张标签」，管道应丢弃并给出可读原因。
+        /// </para>
+        /// </summary>
+        /// <param name="rawTag">标签数据（十六进制文本）</param>
+        /// <param name="carrierId">输出的载体号（超限时也给出，便于显示）</param>
+        /// <param name="rejectReason">超限原因（null = 没有超限）</param>
+        public bool TryParse(string rawTag, out string carrierId, out string rejectReason)
+        {
             carrierId = null;
+            rejectReason = null;
             if (string.IsNullOrWhiteSpace(rawTag)) return false;
 
             string decoded;
@@ -132,6 +158,15 @@ namespace RFIDPostPro.Domain.Protocols
                 extracted = extracted.PadLeft(_padWidth, '0');
 
             carrierId = extracted;
+
+            // 长度上限：拦「解码规则不适用于这张标签」的情况（如 ASCII 文本标签被转成 29 位大数）。
+            // 仍然输出 carrierId，让试算页能显示"解析出来是什么、为什么被丢"。
+            if (_maxLength > 0 && extracted.Length > _maxLength)
+            {
+                rejectReason = LocCore.F("载体号 {0} 共 {1} 位，超过上限 {2} 位", extracted, extracted.Length, _maxLength);
+                return false;
+            }
+
             return true;
         }
 

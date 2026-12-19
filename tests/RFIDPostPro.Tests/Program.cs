@@ -191,9 +191,12 @@ namespace RFIDPostPro.Tests
             regex.CarrierPadWidth = 4;
             Equal("正则 + 补零", "0244", ParseCarrier(regex, "244"));
 
-            // 默认规则（整串透传）必须任何标签都解析得出，不能静默丢弃
+            // 默认规则（整串透传）必须任何标签都解析得出，不能静默丢弃。
+            // 换线用整串 hex 透传时载体号就是 24 个字符，必须同步把「载体号最大位数」关掉（0），
+            // 否则会被本线出厂口径（默认 8）当成长串丢弃。
             BusinessSettings pass = new BusinessSettings();
             pass.EpcDecode = EpcDecodeMode.None.ToString();
+            pass.CarrierMaxLength = 0;
             Equal("默认整串透传", "E20034120133FE0001533435", ParseCarrier(pass, "E20034120133FE0001533435"));
 
             // 本线口径：24 字节 EPC 的前 12 字节是大端序列号，转十进制即盘子号。
@@ -203,8 +206,10 @@ namespace RFIDPostPro.Tests
             Equal("前 12 字节转十进制 1874", "1874", ParseCarrier(ptm, "000000000000000000000752E280117120000062E9FA09B1"));
 
             // 0 = 整串（老口径 / 短标签），不能因为新增截断把整串解析弄坏
+            // 整串十进制是 29 位，同样按换线口径关掉本线的最大位数闸门
             BusinessSettings wholeDecimal = new BusinessSettings();
             wholeDecimal.CarrierDecimalBytes = 0;
+            wholeDecimal.CarrierMaxLength = 0;
             Equal("整串转十进制", "69943858114809180173949416501", ParseCarrier(wholeDecimal, "E20034120133FE0001533435"));
 
             // 端到端：真实 24 字节 EPC → 载体号 1873 → 上报报文 @X1873&0004:OK
@@ -238,6 +243,31 @@ namespace RFIDPostPro.Tests
             TagFilter ignore = new TagFilter(ignoreCfg);
             True("忽略前缀命中", ignore.Reject("AA11", TagReply.RssiUnknown) != null);
             True("忽略前缀未命中", ignore.Reject("BB11", TagReply.RssiUnknown) == null);
+
+            // 载体号最大位数闸门（2026-12-19 现场日志）：ASCII 文本标签 "CUX_PMES041M"
+            // （43 55 58 5F 50 4D 45 53 30 34 31 4D）按「前 12 字节转十进制」会变成 29 位大数，
+            // 不是本线 4 位盘子号，必须判为非本线标签丢弃，不能当载体号上报。
+            BusinessSettings maxLen = new BusinessSettings();
+            string longCarrier, longReject;
+            bool longOk = new CarrierParser(maxLen).TryParse("4355585F504D45533034314D", out longCarrier, out longReject);
+            True("超长载体号被拦下", !longOk && longReject != null);
+            Equal("超长载体号仍给出原值（试算页要显示）", "20838671679174899935430848845", longCarrier);
+
+            // 另一个现场标签 "*PTM_NWLE001" → 29 位
+            string textCarrier, textReject;
+            bool textOk = new CarrierParser(maxLen).TryParse("2A50544D5F4E574C45303031", out textCarrier, out textReject);
+            True("文本标签被拦下", !textOk && textReject != null);
+
+            // 0 = 不限制：换线载体号本来就超 8 位时关掉这道闸门
+            BusinessSettings unlimited = new BusinessSettings();
+            unlimited.CarrierMaxLength = 0;
+            string allowedCarrier, ignoredReject;
+            True("0 = 不限制时放行",
+                new CarrierParser(unlimited).TryParse("4355585F504D45533034314D", out allowedCarrier, out ignoredReject));
+            Equal("不限制时原样输出", "20838671679174899935430848845", allowedCarrier);
+
+            // 正常 4 位盘子号在默认上限 8 下不受影响
+            True("正常 4 位载体号通过上限", ParseCarrier(maxLen, "000000000000000000000751E280117120000062E9FA09B1") == "1873");
         }
 
         private static string ParseCarrier(BusinessSettings settings, string raw)

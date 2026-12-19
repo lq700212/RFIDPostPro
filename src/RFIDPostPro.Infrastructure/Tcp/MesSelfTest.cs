@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Text;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
@@ -185,7 +186,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <summary>字节数组转大写 HEX（空格分隔）；空数组显示 "(空)"。</summary>
         public static string FormatHex(byte[] bytes)
         {
-            if (bytes == null || bytes.Length == 0) return "(空)";
+            if (bytes == null || bytes.Length == 0) return LocCore.T("(空)");
 
             StringBuilder sb = new StringBuilder(bytes.Length * 3 + 4);
             for (int i = 0; i < bytes.Length; i++)
@@ -199,9 +200,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <summary>把行结束符转成"可读文本 + HEX"，如 <c>\r\n（0D 0A）</c>。</summary>
         public static string DescribeEnding(string ending)
         {
-            if (string.IsNullOrEmpty(ending)) return "无（不带换行）";
+            if (string.IsNullOrEmpty(ending)) return LocCore.T("无（不带换行）");
             byte[] bytes = Encoding.ASCII.GetBytes(ending);
-            return TextTemplate.LineEndingToDisplay(ending) + "（" + FormatHex(bytes) + "）";
+            return LocCore.F("{0}（{1}）", TextTemplate.LineEndingToDisplay(ending), FormatHex(bytes));
         }
 
         /// <summary>编码枚举 → 界面标签。</summary>
@@ -242,14 +243,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 result.Tag = TagInvalidInput;
                 result.Level = MesSelfTestLevel.Fail;
-                result.Summary = "参数有误，未能发送：" + payloadError;
-                result.NextAction = "修正目标地址、端口、测试报文或超时后重试。";
+                result.Summary = LocCore.F("参数有误，未能发送：{0}", payloadError);
+                result.NextAction = LocCore.T("修正目标地址、端口、测试报文或超时后重试。");
                 result.Error = payloadError;
 
-                emit(Skip(KeyConnect, "连接 MES", "参数未通过，未连接"));
-                emit(Skip(KeySend, "发送测试报文", "参数未通过，未发送"));
-                emit(Skip(KeyReply, "等待服务器回包", "参数未通过，未等待"));
-                emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                emit(Skip(KeyConnect, LocCore.T("连接 MES"), LocCore.T("参数未通过，未连接")));
+                emit(Skip(KeySend, LocCore.T("发送测试报文"), LocCore.T("参数未通过，未发送")));
+                emit(Skip(KeyReply, LocCore.T("等待服务器回包"), LocCore.T("参数未通过，未等待")));
+                emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
                 return result;
             }
 
@@ -265,8 +266,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 // ---- 2. 连接 ----
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyConnect, Title = "连接 MES", Level = MesSelfTestLevel.Running,
-                    Detail = "正在连接 " + target + " …"
+                    Key = KeyConnect, Title = LocCore.T("连接 MES"), Level = MesSelfTestLevel.Running,
+                    Detail = LocCore.F("正在连接 {0} …", target)
                 });
 
                 string connectError;
@@ -279,19 +280,20 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyConnect, Title = "连接 MES", Level = MesSelfTestLevel.Fail,
-                        Detail = "连接失败：" + (connectError ?? "未知原因") + "（耗时 " + result.ConnectElapsedMs + " ms）",
-                        Advice = "检查目标 IP / 端口是否正确、网线与网段或路由是否通、防火墙是否放行该端口。"
-                                 + "可在命令行验证：Test-NetConnection " + host + " -Port " + port
+                        Key = KeyConnect, Title = LocCore.T("连接 MES"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("连接失败：{0}（耗时 {1} ms）",
+                            connectError ?? LocCore.T("未知原因"), result.ConnectElapsedMs),
+                        Advice = LocCore.F("检查目标 IP / 端口是否正确、网线与网段或路由是否通、防火墙是否放行该端口。可在命令行验证：Test-NetConnection {0} -Port {1}", host, port)
                     });
-                    emit(Skip(KeySend, "发送测试报文", "连接未建立，未发送"));
-                    emit(Skip(KeyReply, "等待服务器回包", "连接未建立，未等待"));
-                    emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                    emit(Skip(KeySend, LocCore.T("发送测试报文"), LocCore.T("连接未建立，未发送")));
+                    emit(Skip(KeyReply, LocCore.T("等待服务器回包"), LocCore.T("连接未建立，未等待")));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
 
                     result.Tag = TagConnectFailed;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "连不上 MES（" + target + "）：" + (connectError ?? "未知原因");
-                    result.NextAction = "检查 IP / 端口、网线与路由、防火墙放行；确认 MES 服务已启动。";
+                    result.Summary = LocCore.F("连不上 MES（{0}）：{1}",
+                        target, connectError ?? LocCore.T("未知原因"));
+                    result.NextAction = LocCore.T("检查 IP / 端口、网线与路由、防火墙放行；确认 MES 服务已启动。");
                     result.Error = connectError;
                     return result;
                 }
@@ -306,9 +308,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyConnect, Title = "连接 MES", Level = MesSelfTestLevel.Pass,
-                    Detail = "已连接 " + target + "（耗时 " + result.ConnectElapsedMs + " ms）",
-                    Evidence = localEndPoint.Length > 0 ? "本机出口：" + localEndPoint : ""
+                    Key = KeyConnect, Title = LocCore.T("连接 MES"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("已连接 {0}（耗时 {1} ms）", target, result.ConnectElapsedMs),
+                    Evidence = localEndPoint.Length > 0 ? LocCore.F("本机出口：{0}", localEndPoint) : ""
                 });
 
                 NetworkStream stream = tcp.GetStream();
@@ -334,34 +336,34 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeySend, Title = "发送测试报文", Level = MesSelfTestLevel.Fail,
-                        Detail = "发送失败：" + (sendError ?? "未知原因"),
-                        Advice = "连接已建立但写入失败，常见原因是服务器在收到报文前就断开了连接；稍后重试，或让 MES 工程师检查服务端状态。",
-                        Evidence = "发送 HEX：" + FormatHex(payload)
+                        Key = KeySend, Title = LocCore.T("发送测试报文"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("发送失败：{0}", sendError ?? LocCore.T("未知原因")),
+                        Advice = LocCore.T("连接已建立但写入失败，常见原因是服务器在收到报文前就断开了连接；稍后重试，或让 MES 工程师检查服务端状态。"),
+                        Evidence = LocCore.F("发送 HEX：{0}", FormatHex(payload))
                     });
-                    emit(Skip(KeyReply, "等待服务器回包", "发送失败，未等待"));
-                    emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                    emit(Skip(KeyReply, LocCore.T("等待服务器回包"), LocCore.T("发送失败，未等待")));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
 
                     result.Tag = TagSendFailed;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "连接成功，但发送报文失败：" + (sendError ?? "未知原因");
-                    result.NextAction = "重试一次；仍失败则把本报告发给 MES 工程师检查服务端连接处理。";
+                    result.Summary = LocCore.F("连接成功，但发送报文失败：{0}", sendError ?? LocCore.T("未知原因"));
+                    result.NextAction = LocCore.T("重试一次；仍失败则把本报告发给 MES 工程师检查服务端连接处理。");
                     result.Error = sendError;
                     return result;
                 }
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeySend, Title = "发送测试报文", Level = MesSelfTestLevel.Pass,
-                    Detail = "已发送 " + payload.Length + " 字节（耗时 " + swSend.ElapsedMilliseconds + " ms）",
-                    Evidence = "发送 HEX：" + FormatHex(payload)
+                    Key = KeySend, Title = LocCore.T("发送测试报文"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("已发送 {0} 字节（耗时 {1} ms）", payload.Length, swSend.ElapsedMilliseconds),
+                    Evidence = LocCore.F("发送 HEX：{0}", FormatHex(payload))
                 });
 
                 // ---- 4. 等待服务器回包 ----
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyReply, Title = "等待服务器回包", Level = MesSelfTestLevel.Running,
-                    Detail = "已发送，等待回复（最多 " + options.ReplyTimeoutMs + " ms）…"
+                    Key = KeyReply, Title = LocCore.T("等待服务器回包"), Level = MesSelfTestLevel.Running,
+                    Detail = LocCore.F("已发送，等待回复（最多 {0} ms）…", options.ReplyTimeoutMs)
                 });
 
                 List<byte> received = new List<byte>();
@@ -441,53 +443,52 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     long closeMs = swReply.ElapsedMilliseconds;
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyReply, Title = "等待服务器回包", Level = MesSelfTestLevel.Fail,
-                        Detail = "连接正常，但发送后 " + closeMs + " ms 服务器主动关闭了连接，没有返回任何字节"
-                                 + (string.IsNullOrEmpty(peerError) ? "（FIN）" : "（" + peerError + "）"),
-                        Advice = "典型现象：连接能建立、一发送就被断开且无回包。请让 MES 工程师核对服务端日志："
-                                 + "① 报文内容（盘子号 / 工位号）是否已录入、格式是否一致；"
-                                 + "② 本机来源 IP 是否在白名单；③ 服务端是否按行解析、是否认为报文非法。",
-                        Evidence = "本机出口：" + (localEndPoint.Length > 0 ? localEndPoint : "-")
+                        Key = KeyReply, Title = LocCore.T("等待服务器回包"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("连接正常，但发送后 {0} ms 服务器主动关闭了连接，没有返回任何字节{1}",
+                            closeMs,
+                            string.IsNullOrEmpty(peerError) ? LocCore.T("（FIN）") : LocCore.F("（{0}）", peerError)),
+                        Advice = LocCore.T("典型现象：连接能建立、一发送就被断开且无回包。请让 MES 工程师核对服务端日志：① 报文内容（盘子号 / 工位号）是否已录入、格式是否一致；② 本机来源 IP 是否在白名单；③ 服务端是否按行解析、是否认为报文非法。"),
+                        Evidence = LocCore.F("本机出口：{0}", localEndPoint.Length > 0 ? localEndPoint : "-")
                     });
-                    emit(Skip(KeyVerdict, "应答判定", "未收到应答，无法判定"));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("未收到应答，无法判定")));
 
                     result.Tag = TagClosedNoReply;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "连接是通的，但服务器收到报文后立刻断开、没有回包。";
-                    result.NextAction = "把本报告发给 MES 工程师：查服务端日志（报文格式、盘子号/工位号是否录入、来源 IP 白名单）。";
+                    result.Summary = LocCore.T("连接是通的，但服务器收到报文后立刻断开、没有回包。");
+                    result.NextAction = LocCore.T("把本报告发给 MES 工程师：查服务端日志（报文格式、盘子号/工位号是否录入、来源 IP 白名单）。");
                     return result;
                 }
 
                 if (received.Count == 0)
                 {
                     string why = timedOut
-                        ? "在 " + options.ReplyTimeoutMs + " ms 内没有收到任何回复"
-                        : "连接中断且没有收到任何回复";
+                        ? LocCore.F("在 {0} ms 内没有收到任何回复", options.ReplyTimeoutMs)
+                        : LocCore.T("连接中断且没有收到任何回复");
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyReply, Title = "等待服务器回包", Level = MesSelfTestLevel.Fail,
-                        Detail = "报文已发出，" + why
-                                 + (string.IsNullOrEmpty(peerError) ? "" : "（" + peerError + "）"),
-                        Advice = "确认 MES 是否会回包、是否配置了应答关键字；若服务端日志能看到报文，问题在回包逻辑；"
-                                 + "若看不到，核对上报端口是否正确。"
+                        Key = KeyReply, Title = LocCore.T("等待服务器回包"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("报文已发出，{0}{1}", why,
+                            string.IsNullOrEmpty(peerError) ? "" : LocCore.F("（{0}）", peerError)),
+                        Advice = LocCore.T("确认 MES 是否会回包、是否配置了应答关键字；若服务端日志能看到报文，问题在回包逻辑；若看不到，核对上报端口是否正确。")
                     });
-                    emit(Skip(KeyVerdict, "应答判定", "未收到应答，无法判定"));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("未收到应答，无法判定")));
 
                     result.Tag = TagTimeoutNoReply;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "报文已发出，但" + why + "。";
-                    result.NextAction = "让 MES 工程师确认是否收到了这帧、是否应该回包；也可以先点「本地回环自测」验证本机。";
+                    result.Summary = LocCore.F("报文已发出，但{0}。", why);
+                    result.NextAction = LocCore.T("让 MES 工程师确认是否收到了这帧、是否应该回包；也可以先点「本地回环自测」验证本机。");
                     return result;
                 }
 
                 string receivedText = result.ReceivedText ?? "";
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyReply, Title = "等待服务器回包", Level = MesSelfTestLevel.Pass,
-                    Detail = "收到 " + received.Count + " 字节（首字节耗时 " + result.ReplyElapsedMs + " ms）"
-                             + (peerClosed ? "，随后对端关闭连接" : ""),
-                    Evidence = "接收文本：" + TextTemplate.LineEndingToDisplay(receivedText)
-                               + "\n接收 HEX：" + FormatHex(result.ReceivedBytes)
+                    Key = KeyReply, Title = LocCore.T("等待服务器回包"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("收到 {0} 字节（首字节耗时 {1} ms）{2}",
+                        received.Count, result.ReplyElapsedMs,
+                        peerClosed ? LocCore.T("，随后对端关闭连接") : ""),
+                    Evidence = LocCore.F("接收文本：{0}\n接收 HEX：{1}",
+                        TextTemplate.LineEndingToDisplay(receivedText), FormatHex(result.ReceivedBytes))
                 });
 
                 // ---- 5. 应答判定 ----
@@ -522,14 +523,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 result.Tag = TagInvalidInput;
                 result.Level = MesSelfTestLevel.Fail;
-                result.Summary = "参数有误，未能回环自测：" + payloadError;
-                result.NextAction = "修正测试报文或行结束符 / 编码后重试。";
+                result.Summary = LocCore.F("参数有误，未能回环自测：{0}", payloadError);
+                result.NextAction = LocCore.T("修正测试报文或行结束符 / 编码后重试。");
                 result.Error = payloadError;
 
-                emit(Skip(KeyConnect, "启动本机回环", "参数未通过，未启动"));
-                emit(Skip(KeySend, "回环收发比对", "参数未通过，未发送"));
-                emit(Skip(KeyReply, "回读回环应答", "参数未通过，未读取"));
-                emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                emit(Skip(KeyConnect, LocCore.T("启动本机回环"), LocCore.T("参数未通过，未启动")));
+                emit(Skip(KeySend, LocCore.T("回环收发比对"), LocCore.T("参数未通过，未发送")));
+                emit(Skip(KeyReply, LocCore.T("回读回环应答"), LocCore.T("参数未通过，未读取")));
+                emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
                 return result;
             }
 
@@ -551,14 +552,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 client = new TcpClient();
                 string connectError;
                 if (!TimeoutConnector.TryConnect(client, "127.0.0.1", port, 2000, out connectError))
-                    throw new IOException("连接本机回环失败：" + (connectError ?? "未知原因"));
+                    throw new IOException(LocCore.F("连接本机回环失败：{0}",
+                        connectError ?? LocCore.T("未知原因")));
                 server = listener.AcceptTcpClient();
                 connectDone = true;
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyConnect, Title = "启动本机回环", Level = MesSelfTestLevel.Pass,
-                    Detail = "已在本机启动临时回环端点 127.0.0.1 : " + port + "（不经过网络）"
+                    Key = KeyConnect, Title = LocCore.T("启动本机回环"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("已在本机启动临时回环端点 127.0.0.1 : {0}（不经过网络）", port)
                 });
 
                 NetworkStream cstream = client.GetStream();
@@ -578,28 +580,30 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeySend, Title = "回环收发比对", Level = MesSelfTestLevel.Fail,
-                        Detail = "回环服务端收到的字节与预期不一致（预期 " + payload.Length + " 字节，实际 "
-                                 + serverGotBytes.Length + " 字节）",
-                        Advice = "说明本机发出的字节与预期不符（例如行结束符没有真正带上）。把本报告发给开发者。",
-                        Evidence = "预期 HEX：" + FormatHex(payload) + "\n实际 HEX：" + FormatHex(serverGotBytes)
+                        Key = KeySend, Title = LocCore.T("回环收发比对"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("回环服务端收到的字节与预期不一致（预期 {0} 字节，实际 {1} 字节）",
+                            payload.Length, serverGotBytes.Length),
+                        Advice = LocCore.T("说明本机发出的字节与预期不符（例如行结束符没有真正带上）。把本报告发给开发者。"),
+                        Evidence = LocCore.F("预期 HEX：{0}\n实际 HEX：{1}",
+                            FormatHex(payload), FormatHex(serverGotBytes))
                     });
-                    emit(Skip(KeyReply, "回读回环应答", "比对未通过"));
-                    emit(Skip(KeyVerdict, "应答判定", "比对未通过"));
+                    emit(Skip(KeyReply, LocCore.T("回读回环应答"), LocCore.T("比对未通过")));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("比对未通过")));
 
                     result.Tag = TagLoopbackFailed;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "本地回环比对失败：实际发出的字节与预期不一致。";
-                    result.NextAction = "把本报告发给开发者；可先核对行结束符、编码与报文内容。";
+                    result.Summary = LocCore.T("本地回环比对失败：实际发出的字节与预期不一致。");
+                    result.NextAction = LocCore.T("把本报告发给开发者；可先核对行结束符、编码与报文内容。");
                     return result;
                 }
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeySend, Title = "回环收发比对", Level = MesSelfTestLevel.Pass,
-                    Detail = "回环服务端收到的字节与预期完全一致（" + serverGotBytes.Length + " 字节）· 行结束符 "
-                             + DescribeEnding(ending),
-                    Evidence = "发送 HEX：" + FormatHex(payload) + "\n收到 HEX：" + FormatHex(serverGotBytes)
+                    Key = KeySend, Title = LocCore.T("回环收发比对"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("回环服务端收到的字节与预期完全一致（{0} 字节）· 行结束符 {1}",
+                        serverGotBytes.Length, DescribeEnding(ending)),
+                    Evidence = LocCore.F("发送 HEX：{0}\n收到 HEX：{1}",
+                        FormatHex(payload), FormatHex(serverGotBytes))
                 });
 
                 // 回环服务端回一条能命中成功关键字的应答
@@ -618,24 +622,24 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyReply, Title = "回读回环应答", Level = MesSelfTestLevel.Fail,
-                        Detail = "回环服务端已回包，但本机没有读到应答",
-                        Advice = "把本报告发给开发者。"
+                        Key = KeyReply, Title = LocCore.T("回读回环应答"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.T("回环服务端已回包，但本机没有读到应答"),
+                        Advice = LocCore.T("把本报告发给开发者。")
                     });
-                    emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
 
                     result.Tag = TagLoopbackFailed;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "本地回环回读失败：没有收到回环应答。";
-                    result.NextAction = "把本报告发给开发者。";
+                    result.Summary = LocCore.T("本地回环回读失败：没有收到回环应答。");
+                    result.NextAction = LocCore.T("把本报告发给开发者。");
                     return result;
                 }
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyReply, Title = "回读回环应答", Level = MesSelfTestLevel.Pass,
-                    Detail = "读到回环应答：" + TextTemplate.LineEndingToDisplay(clientGotText),
-                    Evidence = "应答 HEX：" + FormatHex(clientGotBytes)
+                    Key = KeyReply, Title = LocCore.T("回读回环应答"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("读到回环应答：{0}", TextTemplate.LineEndingToDisplay(clientGotText)),
+                    Evidence = LocCore.F("应答 HEX：{0}", FormatHex(clientGotBytes))
                 });
 
                 // 判定（尊重用户配置的成功 / 失败关键字）
@@ -645,16 +649,17 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Fail,
-                        Detail = "回环应答命中的是失败关键字（" + DisplayKeywords(options.FailureKeywords) + "），请检查关键字配置。",
-                        Advice = "成功关键字与失败关键字不能重叠；修正后重试。",
-                        Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(clientGotText)
+                        Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("回环应答命中的是失败关键字（{0}），请检查关键字配置。",
+                            DisplayKeywords(options.FailureKeywords)),
+                        Advice = LocCore.T("成功关键字与失败关键字不能重叠；修正后重试。"),
+                        Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(clientGotText))
                     });
 
                     result.Tag = TagLoopbackFailed;
                     result.Level = MesSelfTestLevel.Fail;
-                    result.Summary = "本地回环判定失败：回环应答被判定为失败关键字。";
-                    result.NextAction = "核对「成功关键字 / 失败关键字」设置是否冲突。";
+                    result.Summary = LocCore.T("本地回环判定失败：回环应答被判定为失败关键字。");
+                    result.NextAction = LocCore.T("核对「成功关键字 / 失败关键字」设置是否冲突。");
                     return result;
                 }
 
@@ -662,25 +667,26 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Warn,
-                        Detail = "回环应答没有命中成功关键字（" + DisplayKeywords(options.SuccessKeywords) + "），需要人工确认。",
-                        Advice = "核对「成功关键字」配置与真实服务器应答是否一致。",
-                        Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(clientGotText)
+                        Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Warn,
+                        Detail = LocCore.F("回环应答没有命中成功关键字（{0}），需要人工确认。",
+                            DisplayKeywords(options.SuccessKeywords)),
+                        Advice = LocCore.T("核对「成功关键字」配置与真实服务器应答是否一致。"),
+                        Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(clientGotText))
                     });
 
                     result.Tag = TagLoopbackFailed;
                     result.Level = MesSelfTestLevel.Warn;
                     result.Success = false;
-                    result.Summary = "本地回环通信正常，但应答未命中成功关键字。";
-                    result.NextAction = "核对「成功关键字」配置；本机发送字节本身与预期一致。";
+                    result.Summary = LocCore.T("本地回环通信正常，但应答未命中成功关键字。");
+                    result.NextAction = LocCore.T("核对「成功关键字」配置；本机发送字节本身与预期一致。");
                     return result;
                 }
 
                 emit(new MesSelfTestStep
                 {
-                    Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Pass,
-                    Detail = "回环应答命中成功关键字：" + TextTemplate.LineEndingToDisplay(clientGotText),
-                    Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(clientGotText)
+                    Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("回环应答命中成功关键字：{0}", TextTemplate.LineEndingToDisplay(clientGotText)),
+                    Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(clientGotText))
                 });
 
                 if (string.IsNullOrEmpty(ending))
@@ -688,16 +694,16 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     result.Tag = TagLoopbackOkNoEnding;
                     result.Level = MesSelfTestLevel.Warn;
                     result.Success = false;
-                    result.Summary = "本机回环正常，但发送字节末尾没有换行符（行结束符为空）。";
-                    result.NextAction = "多数 MES 按行读取，建议把行结束符改为 \\r\\n 后重测。";
+                    result.Summary = LocCore.T("本机回环正常，但发送字节末尾没有换行符（行结束符为空）。");
+                    result.NextAction = LocCore.T("多数 MES 按行读取，建议把行结束符改为 CRLF 后重测。");
                     return result;
                 }
 
                 result.Tag = TagLoopbackOk;
                 result.Level = MesSelfTestLevel.Pass;
                 result.Success = true;
-                result.Summary = "本机发送链路正常：发出的字节与预期完全一致，末尾带 " + DescribeEnding(ending) + "。";
-                result.NextAction = "本机这边没问题。点「开始自测」可直接验证 MES；若 MES 仍无回包，把报告发给 MES 工程师。";
+                result.Summary = LocCore.F("本机发送链路正常：发出的字节与预期完全一致，末尾带 {0}。", DescribeEnding(ending));
+                result.NextAction = LocCore.T("本机这边没问题。点「开始自测」可直接验证 MES；若 MES 仍无回包，把报告发给 MES 工程师。");
                 return result;
             }
             catch (Exception ex)
@@ -706,30 +712,30 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeyConnect, Title = "启动本机回环", Level = MesSelfTestLevel.Fail,
-                        Detail = "启动本机回环失败：" + ex.Message,
-                        Advice = "本机回环需要系统允许监听 127.0.0.1 临时端口；被安全软件拦截时可先点「开始自测」。"
+                        Key = KeyConnect, Title = LocCore.T("启动本机回环"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("启动本机回环失败：{0}", ex.Message),
+                        Advice = LocCore.T("本机回环需要系统允许监听 127.0.0.1 临时端口；被安全软件拦截时可先点「开始自测」。")
                     });
-                    emit(Skip(KeySend, "回环收发比对", "未启动回环"));
-                    emit(Skip(KeyReply, "回读回环应答", "未启动回环"));
-                    emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                    emit(Skip(KeySend, LocCore.T("回环收发比对"), LocCore.T("未启动回环")));
+                    emit(Skip(KeyReply, LocCore.T("回读回环应答"), LocCore.T("未启动回环")));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
                 }
                 else
                 {
                     emit(new MesSelfTestStep
                     {
-                        Key = KeySend, Title = "回环收发比对", Level = MesSelfTestLevel.Fail,
-                        Detail = "回环收发出错：" + ex.Message,
-                        Advice = "把本报告发给开发者。"
+                        Key = KeySend, Title = LocCore.T("回环收发比对"), Level = MesSelfTestLevel.Fail,
+                        Detail = LocCore.F("回环收发出错：{0}", ex.Message),
+                        Advice = LocCore.T("把本报告发给开发者。")
                     });
-                    emit(Skip(KeyReply, "回读回环应答", "收发出错"));
-                    emit(Skip(KeyVerdict, "应答判定", "没有可判定的应答"));
+                    emit(Skip(KeyReply, LocCore.T("回读回环应答"), LocCore.T("收发出错")));
+                    emit(Skip(KeyVerdict, LocCore.T("应答判定"), LocCore.T("没有可判定的应答")));
                 }
 
                 result.Tag = TagLoopbackFailed;
                 result.Level = MesSelfTestLevel.Fail;
-                result.Summary = "本地回环自测出错：" + ex.Message;
-                result.NextAction = "重试一次；仍失败则把本报告发给开发者，或直接点「开始自测」。";
+                result.Summary = LocCore.F("本地回环自测出错：{0}", ex.Message);
+                result.NextAction = LocCore.T("重试一次；仍失败则把本报告发给开发者，或直接点「开始自测」。");
                 result.Error = ex.Message;
                 return result;
             }
@@ -801,14 +807,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
             if (requireTarget)
             {
                 string host = (options.Host ?? "").Trim();
-                if (host.Length == 0) { error = "目标 IP 不能为空"; return InvalidPayload(error); }
-                if (options.Port < 1 || options.Port > 65535) { error = "端口必须是 1~65535"; return InvalidPayload(error); }
+                if (host.Length == 0) { error = LocCore.T("目标 IP 不能为空"); return InvalidPayload(error); }
+                if (options.Port < 1 || options.Port > 65535) { error = LocCore.T("端口必须是 1~65535"); return InvalidPayload(error); }
             }
-            if (string.IsNullOrWhiteSpace(options.MessageText)) { error = "测试报文不能为空"; return InvalidPayload(error); }
+            if (string.IsNullOrWhiteSpace(options.MessageText)) { error = LocCore.T("测试报文不能为空"); return InvalidPayload(error); }
             if (options.ConnectTimeoutMs < 100 || options.ConnectTimeoutMs > 60000)
-            { error = "连接超时必须是 100~60000 毫秒"; return InvalidPayload(error); }
+            { error = LocCore.T("连接超时必须是 100~60000 毫秒"); return InvalidPayload(error); }
             if (options.ReplyTimeoutMs < 100 || options.ReplyTimeoutMs > 60000)
-            { error = "等待回包超时必须是 100~60000 毫秒"; return InvalidPayload(error); }
+            { error = LocCore.T("等待回包超时必须是 100~60000 毫秒"); return InvalidPayload(error); }
 
             MesSettings settings = ToSettings(options);
             string lineEnding = MesMessageCodec.ResolveLineEnding(settings);
@@ -816,10 +822,10 @@ namespace RFIDPostPro.Infrastructure.Tcp
             string payloadText = MesMessageCodec.WithLineEnding(options.MessageText ?? "", settings);
             payload = encoding.GetBytes(payloadText);
 
-            if (payload.Length == 0) { error = "测试报文编码后为空"; return InvalidPayload(error); }
+            if (payload.Length == 0) { error = LocCore.T("测试报文编码后为空"); return InvalidPayload(error); }
 
-            string evidence = "发送文本：" + TextTemplate.LineEndingToDisplay(payloadText)
-                              + "\n发送 HEX：" + FormatHex(payload);
+            string evidence = LocCore.F("发送文本：{0}\n发送 HEX：{1}",
+                TextTemplate.LineEndingToDisplay(payloadText), FormatHex(payload));
 
             string messageText = options.MessageText ?? "";
             bool hasLineBreakInText = messageText.IndexOf('\n') >= 0 || messageText.IndexOf('\r') >= 0;
@@ -828,19 +834,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 return new MesSelfTestStep
                 {
-                    Key = KeyPayload, Title = "组装发送字节", Level = MesSelfTestLevel.Pass,
-                    Detail = "将发送 " + payload.Length + " 字节 · 编码 " + EncodingLabel(settings.EncodingValue)
-                             + " · 行结束符 " + DescribeEnding(lineEnding),
+                    Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Pass,
+                    Detail = LocCore.F("将发送 {0} 字节 · 编码 {1} · 行结束符 {2}",
+                        payload.Length, EncodingLabel(settings.EncodingValue), DescribeEnding(lineEnding)),
                     Evidence = evidence
                 };
             }
 
             return new MesSelfTestStep
             {
-                Key = KeyPayload, Title = "组装发送字节", Level = MesSelfTestLevel.Warn,
-                Detail = "将发送 " + payload.Length + " 字节 · 行结束符为空（报文末尾没有换行）",
-                Advice = "多数 MES 按行读取（读到换行才算一条完整报文），不带行结束符会让服务器一直等或直接断开。"
-                         + "建议把行结束符设为 \\r\\n。",
+                Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Warn,
+                Detail = LocCore.F("将发送 {0} 字节 · 行结束符为空（报文末尾没有换行）", payload.Length),
+                Advice = LocCore.T("多数 MES 按行读取（读到换行才算一条完整报文），不带行结束符会让服务器一直等或直接断开。建议把行结束符设为 CRLF（0D 0A）。"),
                 Evidence = evidence
             };
         }
@@ -849,9 +854,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             return new MesSelfTestStep
             {
-                Key = KeyPayload, Title = "组装发送字节", Level = MesSelfTestLevel.Fail,
-                Detail = "参数有误：" + error,
-                Advice = "修正参数后重试。"
+                Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Fail,
+                Detail = LocCore.F("参数有误：{0}", error),
+                Advice = LocCore.T("修正参数后重试。")
             };
         }
 
@@ -920,16 +925,16 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 result.Tag = TagReplyUnknown;
                 result.Level = MesSelfTestLevel.Warn;
                 result.Success = false;
-                result.Summary = "收到服务器回包，但没有命中成功或失败关键字，需要人工确认。";
-                result.NextAction = "核对「成功关键字 / 失败关键字」与服务器实际应答是否一致。";
+                result.Summary = LocCore.T("收到服务器回包，但没有命中成功或失败关键字，需要人工确认。");
+                result.NextAction = LocCore.T("核对「成功关键字 / 失败关键字」与服务器实际应答是否一致。");
 
                 return new MesSelfTestStep
                 {
-                    Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Warn,
-                    Detail = "收到回包，但未命中成功关键字（" + DisplayKeywords(options.SuccessKeywords)
-                             + "）或失败关键字（" + DisplayKeywords(options.FailureKeywords) + "）",
-                    Advice = "对照服务器原始应答核对关键字；成功关键字留空时「有应答即成功」。",
-                    Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(text)
+                    Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Warn,
+                    Detail = LocCore.F("收到回包，但未命中成功关键字（{0}）或失败关键字（{1}）",
+                        DisplayKeywords(options.SuccessKeywords), DisplayKeywords(options.FailureKeywords)),
+                    Advice = LocCore.T("对照服务器原始应答核对关键字；成功关键字留空时「有应答即成功」。"),
+                    Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(text))
                 };
             }
 
@@ -938,29 +943,29 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 result.Tag = TagReplyErr;
                 result.Level = MesSelfTestLevel.Fail;
                 result.Success = false;
-                result.Summary = "MES 已收到报文，但应答判定为失败（ERR）。";
-                result.NextAction = "按服务器应答内容核对报文（盘子号 / 工位号 / 格式）；把本报告发给 MES 工程师。";
+                result.Summary = LocCore.T("MES 已收到报文，但应答判定为失败（ERR）。");
+                result.NextAction = LocCore.T("按服务器应答内容核对报文（盘子号 / 工位号 / 格式）；把本报告发给 MES 工程师。");
 
                 return new MesSelfTestStep
                 {
-                    Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Fail,
-                    Detail = "服务器回复命中失败关键字：" + (matchedLine ?? text),
-                    Advice = "服务器收到了报文但拒收。按应答内容修改报文，或让 MES 工程师核对服务器日志与录入信息。",
-                    Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(matchedLine ?? text)
+                    Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Fail,
+                    Detail = LocCore.F("服务器回复命中失败关键字：{0}", matchedLine ?? text),
+                    Advice = LocCore.T("服务器收到了报文但拒收。按应答内容修改报文，或让 MES 工程师核对服务器日志与录入信息。"),
+                    Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(matchedLine ?? text))
                 };
             }
 
             result.Tag = TagReplyOk;
             result.Level = MesSelfTestLevel.Pass;
             result.Success = true;
-            result.Summary = "自测通过：MES 收到报文并返回了成功应答。";
+            result.Summary = LocCore.T("自测通过：MES 收到报文并返回了成功应答。");
             result.NextAction = "";
 
             return new MesSelfTestStep
             {
-                Key = KeyVerdict, Title = "应答判定", Level = MesSelfTestLevel.Pass,
-                Detail = "服务器回复命中成功关键字：" + (matchedLine ?? text),
-                Evidence = "应答原文：" + TextTemplate.LineEndingToDisplay(matchedLine ?? text)
+                Key = KeyVerdict, Title = LocCore.T("应答判定"), Level = MesSelfTestLevel.Pass,
+                Detail = LocCore.F("服务器回复命中成功关键字：{0}", matchedLine ?? text),
+                Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(matchedLine ?? text))
             };
         }
 
@@ -1037,7 +1042,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         private static string DisplayKeywords(string keywords)
         {
-            return string.IsNullOrWhiteSpace(keywords) ? "空（有应答即成功）" : keywords.Trim();
+            return string.IsNullOrWhiteSpace(keywords) ? LocCore.T("空（有应答即成功）") : keywords.Trim();
         }
     }
 }
