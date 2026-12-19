@@ -6,6 +6,29 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.56] — 2026-12-19 授权门禁接入采集起停 + 顶栏授权提示胶囊
+
+### 授权门禁：未授权 / 过期 / 指纹异常一律停止采集（v0.0.56）
+
+- **门禁口径只走一处**：采集起停判定唯一调用 `LicenseGate.IsProductionAllowed()`
+  （永久授权 / 试用期内 / Mock 恒放行），界面与业务层不自己读 `LicenseState.ini`。
+- **AppHost 门禁**：`Start()` 在锁内校验 `IsProductionAllowed()`，未通过时写本地化日志
+  （`LocCore.F`）、`RaiseNotice`、`RaiseLicenseBlocked`、`RaiseRunningChanged` 并返回，
+  保持 `_running=false`；成功启动与 `Stop()` 均触发 `RunningChanged`。
+- **Refresh 调用时机（只在 UI 线程、禁止每秒调）**：`Refresh()` 会采集 WMI 指纹并读写
+  授权文件（`data/LicenseState.ini`）。调用点统一为：`App.OnStartup` 首次（主窗构造前）、
+  `MainViewModel.StartCollecting()`、`ToggleCollecting()` 恢复前、激活成功回调
+  `OnActivated()`、1 秒定时器到点（约每小时一次）；每秒定时器只读缓存态
+  `IsProductionAllowed()`（零 IO），运行中失效立即 `_host.Stop()` 并写日志/通知。
+- **激活成功恢复采集**：`OpenActivateCommand` / `SettingsViewModel.OpenActivate()` 与
+  激活弹窗提交成功统一走 `MainViewModel.OnActivated()`：刷新设置页授权卡片与顶栏胶囊；
+  **仅当 `_licenseBlocked` 且已授权**时 `_host.Start()` 恢复采集（用户主动暂停不擅自拉起）。
+- **顶栏授权提示胶囊**：位于顶栏状态区最前（采集状态之前），`ChipPresenter` 显示最短状态：
+  永久授权隐藏；试用=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；
+  点击打开激活窗口（`IsHitTestVisibleInChrome=True` + `AutomationProperties.Name`）。
+- **文案国际化**：授权门禁新增 5 条日志/通知/提示文案已重建 `_keys.json`（1742 条），
+  7 个语言包各补 5 条，`verify_packs.py` 全 PASS。
+
 ## [0.0.55] — 2026-12-19 「日志/通知/错误提示全量国际化（8 语言）+ 载体号最大位数过滤拦截非盘子标签」
 
 ### 国际化：运行日志与错误提示接入 `LocCore`（切泰语不再输出中文）

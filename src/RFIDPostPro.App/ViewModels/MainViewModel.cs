@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Input;
+using Kaleidoscope.Security;
 using RFIDPostPro.App.Services;
 using RFIDPostPro.App.Services.Localization;
 using RFIDPostPro.Domain.Configuration;
@@ -57,10 +58,21 @@ namespace RFIDPostPro.App.ViewModels
         private string _mesStateToolTip = "";
         private UserAccount _currentUser;
 
+        // ---------- 授权门禁（顶栏胶囊 + 巡检 + 激活后恢复采集） ----------
+        /// <summary>授权状态定期重算间隔（库口径：巡检每小时 Refresh 一次，禁止每秒调）。</summary>
+        private static readonly TimeSpan LicenseRefreshInterval = TimeSpan.FromHours(1);
+        /// <summary>采集是否因授权门禁被拦停（区分用户主动暂停：激活成功后只恢复这一种）。</summary>
+        private bool _licenseBlocked;
+        private bool _hasLicenseNotice;
+        private string _licenseNoticeText = "";
+        private string _licenseNoticeTone = "Plain";
+        private string _licenseNoticeToolTip = "";
+        private DateTime _nextLicenseRefreshAt = DateTime.UtcNow.Add(LicenseRefreshInterval);
+
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.55";
+        private string _footVersionText = "v0.0.56";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -118,8 +130,8 @@ namespace RFIDPostPro.App.ViewModels
             GoProtocolCommand = new RelayCommand(() => SelectedPage = AppPage.Protocol);
             OpenActivateCommand = new RelayCommand(() =>
             {
-                DialogService.ShowActivate(Settings.RefreshLicense);
-                Settings.RefreshLicense();
+                // 激活成功统一回调 OnActivated（刷新授权展示 + 被门禁拦停的采集立即恢复）
+                DialogService.ShowActivate(OnActivated);
             });
             OpenMesCommand = new RelayCommand(() =>
             {
@@ -159,10 +171,24 @@ namespace RFIDPostPro.App.ViewModels
             host.RecordUpdated += (s, r) => UiInvoke(RefreshFoot);
             host.Notice += OnHostNotice;
 
-            // 运行时长定时刷新（1 秒一次，够用且不浪费）
+            // 授权门禁事件：Start 被拒 → 标记拦截态并刷新顶栏胶囊；
+            // 运行状态变化 → 顶栏重算（成功启动即清掉拦截标记）
+            host.RunningChanged += (s, e) => UiInvoke(() =>
+            {
+                if (_host.IsRunning) _licenseBlocked = false;
+                RefreshTopBar();
+            });
+            host.LicenseBlocked += (s, e) => UiInvoke(() =>
+            {
+                _licenseBlocked = true;
+                RefreshTopBar();
+            });
+
+            // 运行时长定时刷新（1 秒一次，够用且不浪费）；
+            // 同一拍顺带做授权门禁巡检（每秒只读缓存态，Refresh 低频调）
             System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
             timer.Interval = TimeSpan.FromSeconds(1);
-            timer.Tick += (s, e) => RefreshFoot();
+            timer.Tick += (s, e) => OnSecondTick();
             timer.Start();
 
             RefreshThemeText();
@@ -468,7 +494,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.55";
+                    return "v0.0.56";
                 }
             }
         }
@@ -569,6 +595,33 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
+        /// 是否显示顶栏授权提示胶囊。
+        /// <para>永久授权隐藏；试用 / 未激活 / 已过期 / 指纹异常显示（点击打开激活窗口）。</para>
+        /// </summary>
+        public bool HasLicenseNotice
+        {
+            get { return _hasLicenseNotice; }
+        }
+
+        /// <summary>顶栏授权提示胶囊文字（如"试用中 · 剩余 12 天"/"未激活"）。</summary>
+        public string LicenseNoticeText
+        {
+            get { return _licenseNoticeText; }
+        }
+
+        /// <summary>顶栏授权提示胶囊语义色（ChipPresenter.Tone）：试用=Warn、未激活/过期/指纹异常=Ng。</summary>
+        public string LicenseNoticeTone
+        {
+            get { return _licenseNoticeTone; }
+        }
+
+        /// <summary>顶栏授权提示胶囊悬停提示（状态 + 点击动作）。</summary>
+        public string LicenseNoticeToolTip
+        {
+            get { return _licenseNoticeToolTip; }
+        }
+
+        /// <summary>
         /// 当前是否深色主题。驱动顶栏日夜开关（KxThemeSwitchButton 双向绑定）。
         /// <para>
         /// 【为什么 setter 要切主题】控件在动画中途翻转 IsDarkTheme，TwoWay 绑定把新值
@@ -610,12 +663,37 @@ namespace RFIDPostPro.App.ViewModels
 
         // ================= 生命周期 =================
 
-        /// <summary>启动采集（App 在窗口 Loaded 后调）。</summary>
+        /// <summary>启动采集（App 在窗口显示后调，已在 UI 线程）。</summary>
         public void StartCollecting()
         {
-            _host.Start();
+            // 启动前在 UI 线程做一次完整授权重算（Refresh 会采指纹/读写授权文件，禁止每秒调）
+            RefreshLicenseNow();
+            _host.Start();      // 授权未通过时 Start 内部拒绝并触发 LicenseBlocked
             RefreshTopBar();
             RefreshFoot();
+        }
+
+        /// <summary>
+        /// 激活成功统一回调（激活弹窗提交成功后同步调用，已在 UI 线程）。
+        /// <para>
+        /// 刷新设置页授权卡片与顶栏胶囊；仅在"已授权且此前被授权门禁拦停"时恢复采集，
+        /// 用户主动暂停的采集不擅自拉起（激活后仍保持暂停，由用户自己点开始）。
+        /// </para>
+        /// </summary>
+        public void OnActivated()
+        {
+            try { Settings.RefreshLicense(); } catch { }   // 同步设置页授权卡片（内部含 Refresh）
+            RefreshTopBar();
+            RefreshFoot();
+
+            if (_licenseBlocked && LicenseGate.IsProductionAllowed())
+            {
+                _licenseBlocked = false;
+                _host.Start();   // 成功启动会触发 RunningChanged → 再次刷新顶栏
+                Logs?.AppendNotice(Loc.T("授权校验通过，已恢复采集"));
+                RefreshTopBar();
+                RefreshFoot();
+            }
         }
 
         /// <summary>退出时保存（配置 + 队列快照）。</summary>
@@ -633,6 +711,8 @@ namespace RFIDPostPro.App.ViewModels
 
         private void RefreshTopBar()
         {
+            RefreshLicenseNotice();
+
             bool running = _host.IsRunning;
             CollectingText = running ? Loc.T("采集中") : Loc.T("已停止");
             CollectingToolTip = running ? Loc.T("点击暂停采集") : Loc.T("点击开始采集");
@@ -749,7 +829,142 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.55";
+                FootVersionText = "v0.0.56";
+            }
+        }
+
+        /// <summary>
+        /// 每秒定时拍：刷新页脚 + 轻量授权门禁巡检。
+        /// <para>
+        /// 【为什么不能每秒调 LicenseGate.Refresh】Refresh 会采集 WMI 指纹并读写授权文件，
+        /// 只在 UI 线程且低频调（库口径：启动 / 每小时巡检 / 激活成功后）。
+        /// 每秒这里只读缓存态 IsProductionAllowed（零 IO），到点才 Refresh 一次。
+        /// </para>
+        /// </summary>
+        private void OnSecondTick()
+        {
+            RefreshFoot();
+
+            // 运行中授权失效（状态翻转 / 试用跨过到期日）→ 立即停止采集。
+            // 轻量检查只读缓存态（零 IO）；试用跨日瞬间刷一次 Refresh 把状态落成 Expired，
+            // 避免必须等满一小时的巡检周期才停采。
+            bool trialPastExpiry = IsTrialPastExpiry();
+            if (_host.IsRunning && (!LicenseGate.IsProductionAllowed() || trialPastExpiry))
+            {
+                if (trialPastExpiry) LicenseGate.Refresh();
+                StopCollectingByLicense();
+                return;
+            }
+
+            if (DateTime.UtcNow < _nextLicenseRefreshAt) return;
+
+            LicenseGate.Refresh();
+            _nextLicenseRefreshAt = DateTime.UtcNow.Add(LicenseRefreshInterval);
+
+            if (_host.IsRunning && !LicenseGate.IsProductionAllowed())
+                StopCollectingByLicense();
+            else
+                RefreshTopBar();   // 重算授权胶囊（试用剩余天数跨天、状态变化）
+        }
+
+        /// <summary>试用缓存态是否已跨过到期日（true 表示按口径已失效，只差 Refresh 落状态）。</summary>
+        private static bool IsTrialPastExpiry()
+        {
+            return LicenseGate.CurrentState == LicenseState.Trial
+                && DateTime.Now.Date > LicenseGate.TrialExpiry.Date;
+        }
+
+        /// <summary>在 UI 线程立即重算一次授权状态并重置巡检节拍。</summary>
+        private void RefreshLicenseNow()
+        {
+            LicenseGate.Refresh();
+            _nextLicenseRefreshAt = DateTime.UtcNow.Add(LicenseRefreshInterval);
+        }
+
+        /// <summary>运行中授权失效时停采：记拦截标记、写日志/通知并刷新顶栏。</summary>
+        private void StopCollectingByLicense()
+        {
+            _licenseBlocked = true;
+            _host.Stop();
+
+            string message = Loc.F("授权校验未通过（{0}），已停止采集", DescribeLicenseStateLabel());
+            try { _host.Logger?.Warn(message); } catch { }
+            Logs?.AppendNotice(message);
+
+            RefreshTopBar();
+            RefreshFoot();
+        }
+
+        /// <summary>
+        /// 重算顶栏授权提示胶囊（永久授权隐藏；试用/未激活/过期/指纹异常显示）。
+        /// 仅状态或文案变化时发通知，避免定时巡检每秒触发无谓绑定刷新。
+        /// </summary>
+        private void RefreshLicenseNotice()
+        {
+            bool visible;
+            string text;
+            string tone;
+
+            switch (LicenseGate.CurrentState)
+            {
+                case LicenseState.Permanent:
+                    visible = false;
+                    text = "";
+                    tone = "Plain";
+                    break;
+
+                case LicenseState.Trial:
+                    visible = true;
+                    {
+                        int days = Math.Max(0, (LicenseGate.TrialExpiry.Date - DateTime.Now.Date).Days);
+                        text = Loc.F("试用中 · 剩余 {0} 天", days);
+                    }
+                    tone = "Warn";
+                    break;
+
+                case LicenseState.Expired:
+                    visible = true;
+                    text = Loc.T("已过期");
+                    tone = "Ng";
+                    break;
+
+                case LicenseState.FingerprintError:
+                    visible = true;
+                    text = Loc.T("指纹异常");
+                    tone = "Ng";
+                    break;
+
+                default:
+                    visible = true;
+                    text = Loc.T("未激活");
+                    tone = "Ng";
+                    break;
+            }
+
+            string tip = visible ? Loc.F("授权状态：{0}，点击打开激活窗口", text) : "";
+
+            if (_hasLicenseNotice == visible && _licenseNoticeText == text
+                && _licenseNoticeTone == tone && _licenseNoticeToolTip == tip)
+                return;
+
+            _hasLicenseNotice = visible;
+            _licenseNoticeText = text;
+            _licenseNoticeTone = tone;
+            _licenseNoticeToolTip = tip;
+            RaiseAll(nameof(HasLicenseNotice), nameof(LicenseNoticeText),
+                     nameof(LicenseNoticeTone), nameof(LicenseNoticeToolTip));
+        }
+
+        /// <summary>授权状态短标签（日志/通知本地化用；不要直接上屏库内硬编码中文原因）。</summary>
+        private static string DescribeLicenseStateLabel()
+        {
+            switch (LicenseGate.CurrentState)
+            {
+                case LicenseState.Permanent: return Loc.T("已激活");
+                case LicenseState.Trial: return Loc.T("试用中");
+                case LicenseState.Expired: return Loc.T("已过期");
+                case LicenseState.FingerprintError: return Loc.T("指纹异常");
+                default: return Loc.T("未激活");
             }
         }
 
@@ -763,13 +978,27 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_host.IsRunning)
                 {
+                    // 用户主动暂停：清掉"被授权拦截"标记，避免激活成功后擅自恢复采集
+                    _licenseBlocked = false;
                     _host.Stop();
                     Logs?.AppendNotice(Loc.T("已暂停采集"));
                 }
                 else
                 {
-                    _host.Start();
-                    Logs?.AppendNotice(Loc.T("已恢复采集"));
+                    // 恢复采集前在 UI 线程重算授权（Refresh 禁止每秒调，只在用户动作节点调）
+                    RefreshLicenseNow();
+                    if (!LicenseGate.IsProductionAllowed())
+                    {
+                        _licenseBlocked = true;
+                        string message = Loc.F("授权校验未通过（{0}），无法启动采集", DescribeLicenseStateLabel());
+                        try { _host.Logger?.Warn(message); } catch { }
+                        Logs?.AppendNotice(message);
+                    }
+                    else
+                    {
+                        _host.Start();   // Start 内还会再查一次 IsProductionAllowed 兜底
+                        Logs?.AppendNotice(Loc.T("已恢复采集"));
+                    }
                 }
             }
             catch (Exception ex)

@@ -113,6 +113,11 @@ namespace RFIDPostPro.App
             // ④ 主题（配置里的 ui.theme）
             ThemeService.Apply(Host.Settings.Ui);
 
+            // ④之二 首次授权重算（UI 线程，必须在主窗 VM 构造前）：
+            //   主窗构造时顶栏就会读 LicenseGate.CurrentState 画授权胶囊，不先算会误显示"未激活"；
+            //   后续在开始采集 / 用户切换采集 / 激活成功后 / 每小时巡检再调 Refresh。
+            LicenseGate.Refresh();
+
             // ⑤ 主窗
             MainWindow window;
             try

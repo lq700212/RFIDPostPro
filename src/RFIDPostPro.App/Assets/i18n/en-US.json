@@ -1738,6 +1738,11 @@
     "（无应答模式：发出即成功）": "(No-reply mode: success as soon as sent)",
     "（无）": "(None)",
     "，存活 {0}ms": ", alive {0} ms",
-    "，随后对端关闭连接": ", then the peer closed the connection"
+    "，随后对端关闭连接": ", then the peer closed the connection",
+    "授权校验未通过（{0}），已停止采集": "License verification failed ({0}); collection stopped",
+    "授权校验未通过（{0}），已拒绝启动采集": "License verification failed ({0}); start of collection refused",
+    "授权校验未通过（{0}），无法启动采集": "License verification failed ({0}); cannot start collecting",
+    "授权校验通过，已恢复采集": "License verification passed; collection resumed",
+    "授权状态：{0}，点击打开激活窗口": "License status: {0}; click to open the activation window"
   }
 }

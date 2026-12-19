@@ -370,9 +370,8 @@ namespace RFIDPostPro.App.ViewModels
 
         private void OpenActivate()
         {
-            // 激活成功后回调刷卡片：弹窗还开着时卡片在下面，关窗就能看到新状态
-            DialogService.ShowActivate(RefreshLicense);
-            RefreshLicense();
+            // 激活成功后统一走 MainViewModel.OnActivated（刷新授权卡片 + 顶栏胶囊 + 门禁拦停时恢复采集）
+            DialogService.ShowActivate(_main.OnActivated);
         }
 
         // ---------- 日志与数据 ----------

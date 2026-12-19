@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Kaleidoscope.Security;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
@@ -204,6 +205,15 @@ namespace RFIDPostPro.Business
         /// <summary>需要提示给用户的消息（重连、告警等，界面写日志 + 可选提示）。</summary>
         public event EventHandler<string> Notice;
 
+        /// <summary>采集运行状态变化（Start 成功 / Stop 成功 / Start 被授权门禁拒绝）。</summary>
+        public event EventHandler RunningChanged;
+
+        /// <summary>
+        /// 启动采集被授权门禁拒绝（<see cref="Start"/> 内 <see cref="LicenseGate.IsProductionAllowed"/> 为 false）。
+        /// 界面据此标记"被授权拦截停采"，激活成功后自动恢复采集；用户主动暂停不会触发本事件。
+        /// </summary>
+        public event EventHandler LicenseBlocked;
+
         /// <summary>通讯报文（诊断页抓包）。只在抓包开关打开时才有订阅者。</summary>
         public event EventHandler<CommTraceEventArgs> Trace;
 
@@ -400,12 +410,30 @@ namespace RFIDPostPro.Business
                 FindReaderClient, msg => { _logger.Warn(msg); RaiseNotice(msg); });
         }
 
-        /// <summary>启动采集（连设备、开始轮询与上报）。</summary>
+        /// <summary>
+        /// 启动采集（连设备、开始轮询与上报）。
+        /// <para>
+        /// 【授权门禁】未激活 / 已过期 / 设备指纹异常时拒绝启动（唯一判定口
+        /// <see cref="LicenseGate.IsProductionAllowed"/>），写日志并通知界面；
+        /// 不改变 _running。调用前宿主应在 UI 线程调过 <see cref="LicenseGate.Refresh"/>。
+        /// </para>
+        /// </summary>
         public void Start()
         {
             lock (_lock)
             {
                 if (_running || _disposed) return;
+
+                // 授权门禁兜底：任何路径调 Start 都必须再过一次，避免绕过界面检查假启动
+                if (!LicenseGate.IsProductionAllowed())
+                {
+                    string message = LocCore.F("授权校验未通过（{0}），已拒绝启动采集", DescribeLicenseState());
+                    _logger.Warn(message);
+                    RaiseNotice(message);
+                    RaiseLicenseBlocked();
+                    RaiseRunningChanged();
+                    return;
+                }
 
                 _monitor.Start();
                 for (int i = 0; i < _pollers.Count; i++)
@@ -420,6 +448,7 @@ namespace RFIDPostPro.Business
                 _logger.Info(ReportingEnabled
                     ? LocCore.F("采集已启动（设备 {0} 台）", _pollers.Count)
                     : LocCore.F("采集已启动（设备 {0} 台，上报闸门关闭：只采集不上报）", _pollers.Count));
+                RaiseRunningChanged();
             }
         }
 
@@ -432,6 +461,7 @@ namespace RFIDPostPro.Business
                 StopInternalNoLock();
                 _running = false;
                 _logger.Info(LocCore.T("采集已停止"));
+                RaiseRunningChanged();
             }
         }
 
@@ -909,6 +939,35 @@ namespace RFIDPostPro.Business
             if (handler == null) return;
             try { handler(this, message); }
             catch { }
+        }
+
+        private void RaiseRunningChanged()
+        {
+            EventHandler handler = RunningChanged;
+            if (handler == null) return;
+            try { handler(this, EventArgs.Empty); }
+            catch { }
+        }
+
+        private void RaiseLicenseBlocked()
+        {
+            EventHandler handler = LicenseBlocked;
+            if (handler == null) return;
+            try { handler(this, EventArgs.Empty); }
+            catch { }
+        }
+
+        /// <summary>授权状态短标签（日志/通知本地化用；不直接用库内硬编码中文原因）。</summary>
+        private static string DescribeLicenseState()
+        {
+            switch (LicenseGate.CurrentState)
+            {
+                case LicenseState.Permanent: return LocCore.T("已激活");
+                case LicenseState.Trial: return LocCore.T("试用中");
+                case LicenseState.Expired: return LocCore.T("已过期");
+                case LicenseState.FingerprintError: return LocCore.T("指纹异常");
+                default: return LocCore.T("未激活");
+            }
         }
 
         private void RaiseTagSkipped(TagSkippedEventArgs e)

@@ -402,6 +402,24 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 新键从 `\r\n` 转义字符串里提取时被截成空串/半截（`build_keys.py` 键与运行时对不上） | `unescape` 用链式 `.replace("\\\\r", ...)` 逐个替换，`\\r` 在前一轮已被处理产生串扰 | `unescape` 改**单遍扫描**（遇 `\\` 看下一字符一次解开），不要链式 replace（v0.0.50） |
 | 调试助手一打开两个过滤下拉都是空白，看不出当前筛选条件；切语言/刷新后选中的设备名又丢 | 构造里 `_deviceFilter`/`_directionFilter` 未赋初值；`ReloadDeviceOptions` 清空重建 `DeviceOptions` 后没有按 Key 找回选中项 | 构造末尾给默认选中（第一项）；`ReloadDeviceOptions` 记 `previousKey` 重建后按 `Key` 匹配还原，找不到再回落第一项并 `Raise(nameof(DeviceFilter))`（v0.0.50） |
 
+## 授权门禁与顶栏授权胶囊（v0.0.56，改采集起停 / 授权相关前必读）
+
+> 库：`ThirdParty/Kaleidoscope/Kaleidoscope/Security/LicenseGate.cs`。授权状态文件
+> `data/LicenseState.ini`（exe 同目录），水位注册表根 `Software\RFIDPostPro\License`。
+> 产品 ID `LicenseCodec.ProductRfid`、`StateIniPathOverride`、`RegRootOverride` 都在
+> `App.OnStartup` ② 设置（必须在任何 `LicenseGate` 调用之前）。
+
+| 规则 | 口径 |
+| --- | --- |
+| **唯一放行判定** | 任何生产路径只许调 `LicenseGate.IsProductionAllowed()`（永久 / Trial / Mock 返回 true；未激活、过期、指纹异常 false），**禁止**自己读 ini / 比较中文原因 / 另写判定 |
+| **Refresh 调用时机** | `Refresh()` 会采 WMI 指纹并读写授权文件：**只在 UI 线程、低频调**。统一调用点：`App.OnStartup` ④之二（主窗 VM 构造前）、`MainViewModel.StartCollecting()`、`ToggleCollecting()` 恢复前、`OnActivated()`（经 `Settings.RefreshLicense()`）、每 1 秒定时器到点（约 1 小时一次）、试用跨过到期日瞬间。**禁止每秒调 Refresh** |
+| **每秒巡检只读缓存** | `OnSecondTick()` 每秒只读 `CurrentState`（零 IO）；运行中发现不可放行（或 `IsTrialPastExpiry()`：跨过 `TrialExpiry` 次日）→ 立即 `_host.Stop()`、写日志/通知、置 `_licenseBlocked` |
+| **AppHost 兜底门禁** | `AppHost.Start()` 锁内再判一次 `IsProductionAllowed()`；失败写 `LocCore.F("授权校验未通过（{0}），已拒绝启动采集", ...)` + `RaiseNotice` + `RaiseLicenseBlocked` + `RaiseRunningChanged` 并返回（`_running` 保持 false）。`TryApplySettings` 自动重启也受它保护 |
+| **激活成功统一入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`（`OpenActivateCommand` 与 `SettingsViewModel.OpenActivate()` 同源）：`Settings.RefreshLicense()` 刷授权卡片 → `RefreshTopBar()` → **仅当 `_licenseBlocked` 且已授权**才 `_host.Start()` 自动恢复采集；用户主动暂停（`ToggleCollecting` 会清 `_licenseBlocked`）激活后不擅自拉起 |
+| **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 打开激活窗口，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
+| **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1742 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
+| **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭）；Release 无该兜底，未激活即拦截。验证未激活锁采集要用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，且**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
+
 ## 复用通讯库的控件（V2.6.1 起）
 
 > **UI 开工第 0 步：先查索引（禁止凭印象自绘）**
@@ -476,7 +494,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.55**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.56**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

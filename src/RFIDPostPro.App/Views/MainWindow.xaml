@@ -107,9 +107,37 @@
                          IsChecked="{Binding IsNoNavPageSelected, Mode=TwoWay}" />
           </ui:KxLiquidGlassBar>
 
-          <!-- 采集状态（可点暂停/继续）+ 异常设备提示 -->
+          <!-- 采集状态（可点暂停/继续）+ 异常设备提示 + 授权提示 -->
           <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
                       Margin="12,0,0,0">
+            <!-- 授权提示胶囊（永久授权隐藏；试用 / 未激活 / 已过期 / 指纹异常显示）。
+                 放在状态区最前：窄屏时 TopLeftContent 裁右侧，授权拦截必须优先被看到；
+                 点击打开激活窗口，激活成功后由 MainViewModel.OnActivated 决定是否恢复采集。 -->
+            <Button Visibility="{Binding HasLicenseNotice, Converter={StaticResource BoolToVis}}"
+                    Margin="0,0,6,0"
+                    Command="{Binding OpenActivateCommand}"
+                    ToolTip="{Binding LicenseNoticeToolTip}"
+                    Cursor="Hand"
+                    AutomationProperties.Name="{Binding LicenseNoticeText}"
+                    sh:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <ContentPresenter x:Name="Host" />
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Host" Property="Opacity" Value="0.86" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+              <ctrl:ChipPresenter Text="{Binding LicenseNoticeText}"
+                                  Tone="{Binding LicenseNoticeTone}"
+                                  ChipHeight="30"
+                                  ChipPadding="12,0"
+                                  ChipFontSize="13"
+                                  DotSize="7" />
+            </Button>
+
             <Button Command="{Binding ToggleCollectingCommand}"
                     ToolTip="{Binding CollectingToolTip}"
                     Cursor="Hand"
