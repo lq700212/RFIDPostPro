@@ -341,7 +341,7 @@ namespace RFIDPostPro.App.ViewModels
                 return;
             }
 
-            try { System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\""); }
+            try { ShellFolders.Open(dir); }
             catch (Exception ex) { DialogService.ShowMessage(Loc.T("打开目录失败"), ex.Message); }
         }
     }

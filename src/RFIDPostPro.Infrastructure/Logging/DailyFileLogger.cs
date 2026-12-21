@@ -119,6 +119,12 @@ namespace RFIDPostPro.Infrastructure.Logging
                     ? directory
                     : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, directory));
 
+            // 规范化：配置里可能写 data/logs（正斜杠）或带尾部分隔符。
+            // 原样保留会让界面显示混斜杠，也会让 explorer.exe 打不开该目录
+            // （v0.0.57 修："打开目录"点开的是"文档"）。GetFullPath 只处理
+            // 已经拼成绝对路径的值，不依赖当前工作目录。
+            _dir = Path.GetFullPath(_dir);
+
             _retainDays = Math.Max(1, retainDays);
             _minLevel = minLevel;
         }

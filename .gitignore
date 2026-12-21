@@ -69,6 +69,9 @@ tools/*.py
 *.swp
 *~
 
+# ---------- Office 临时锁文件（Excel/Word 打开文档时生成的 ~$xxx）----------
+~$*
+
 # ---------- 系统 ----------
 Thumbs.db
 desktop.ini

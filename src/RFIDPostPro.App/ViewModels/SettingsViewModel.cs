@@ -524,7 +524,7 @@ namespace RFIDPostPro.App.ViewModels
             try
             {
                 System.IO.Directory.CreateDirectory(dir);
-                System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\"");
+                ShellFolders.Open(dir);
             }
             catch (Exception ex)
             {

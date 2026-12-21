@@ -376,6 +376,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 现场激活要找厂商签发工具，不知道去哪拿 | 签发工具在 submodule 源码 `ThirdParty/Kaleidoscope/Tools/LicenseIssuer`，编译产物与私钥不进版本库 | 厂商内部工具编译到 `tools/LicenseIssuer/`（`LicenseIssuer.exe` + DPAPI 保护的 `LicenseSignKey.dat` + README）；**严禁随发布包/现场目录分发**，私钥丢失 = 所有已发激活码无法续签 |
 | WPF 下拉框展开后圆角发毛/外侧一圈灰边、条目贴边、出现系统默认蓝色高亮块与虚线焦点框 | 旧 `AppComboBox` 模板把 `DropShadowEffect` 直接挂在 Popup 内的 `Border` 上且无阴影留白（被 HWND 矩形硬裁），下拉卡片无内衬；没有条目容器模板而落到系统 `ComboBoxItem` 默认样式 | 统一用库控件 `ui:KxSelectBox`（V2.10.9，`Themes/Controls.xaml` 的 `AppComboBox` 集中注入配色）；下拉层内部是 `KxShadowCard`（独立投影层 + 自动留白），条目 `KxSelectItem` 自带圆角悬停/选中态。新增下拉禁止再自写 `ComboBox` 模板（v0.0.54） |
 | `KxSelectItem` 选中前景色永远不生效（选中项文字变纯黑） | 在 `ContentPresenter` 上直接写 `TextElement.Foreground="{TemplateBinding Foreground}"`，模板触发器的优先级低于元素上的本地 `TemplateBinding`，`IsSelected` 触发器切 `SelectedForegroundBrush` 被压住 | 模板里 `ContentPresenter` 改挂内嵌本地 `Style`：默认 `TextElement.Foreground` 绑 `Foreground, RelativeSource=TemplatedParent`，`DataTrigger IsSelected=True` 再切到 `SelectedForegroundBrush`（库 `Generic.xaml` 已按此定稿，别改回直接 TemplateBinding）（v0.0.54） |
+| 点「打开目录」打开的是"文档"文件夹，不是日志目录 `data\logs` | 配置写 `data/logs`（正斜杠），`Path.Combine` 原样保留成 `...\data/logs` 混斜杠；`Process.Start("explorer.exe", "\"" + dir + "\"")` 走命令行，explorer 解析不了混斜杠路径 → 退回默认"文档"。目录带尾反斜杠时 `"...\"` 的引号还会被转义吃掉参数 | 打开目录一律走 `App/Services/ShellFolders.Open(dir)`（ShellExecute 直接开目录，不拼 explorer 参数）；目录路径按 `Path.GetFullPath` 规范化（`DailyFileLogger` 构造里已做）再交给界面/日志。**禁止再写 `Process.Start("explorer.exe", ...)` 拼参数**（v0.0.57） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 

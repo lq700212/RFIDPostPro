@@ -6,6 +6,29 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.57] — 2026-12-21 修复「打开目录」打开"文档"而不是日志目录
+
+### 修复：日志面板「打开目录」定位错误（v0.0.57）
+
+- **现象**：运行总览页实时日志卡头点「打开目录」，打开的
+  却是资源管理器"文档"文件夹（`C:\Users\...\Documents`），不是日志目录
+  `00_ExeBuild\data\logs`。
+- **根因**：配置 `Logging.Directory` 为 `data/logs`（正斜杠），`DailyFileLogger`
+  用 `Path.Combine` 拼出 `...\00_ExeBuild\data/logs`（混斜杠）原样保留；
+  `Process.Start("explorer.exe", "\"" + dir + "\"")` 走命令行参数，
+  explorer 解析不了混斜杠路径 → 退回默认"文档"目录。另若目录以反斜杠结尾，
+  `"...\logs\"` 的引号会被当转义字符吃掉参数。
+- **修复**：
+  - `DailyFileLogger` 构造里 `Path.GetFullPath` 规范化目录（正斜杠转反斜杠、
+    去尾部分隔符），`Logger.Directory` / `LogFilePath` 从此统一为规范绝对路径；
+  - 新增 `App/Services/ShellFolders.Open(dir)` 统一入口：ShellExecute 直接打开
+    目录（`UseShellExecute = true`，FileName = 目录），不再手工拼 explorer 命令行；
+    `LogsViewModel.OpenFolder` 与 `SettingsViewModel.OpenDataFolder` 都改走它。
+  - `.gitignore` 补 `~$*`：忽略 Office 打开文档时生成的临时锁文件（Excel 编辑中
+    `~$xxx.xlsx` 不再被当成待入库文件、也不再卡提交前预检）。
+- **验证**：真机启动 v0.0.57 点「打开目录」，资源管理器打开
+  `E:\Project\RFIDPostPro\00_ExeBuild\data\logs`（标题 `logs`，可见当日 RunLog/ErrorLog）。
+
 ## [0.0.56] — 2026-12-19 授权门禁接入采集起停 + 顶栏授权提示胶囊
 
 ### 授权门禁：未授权 / 过期 / 指纹异常一律停止采集（v0.0.56）
