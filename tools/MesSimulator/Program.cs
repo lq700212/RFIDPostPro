@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -9,12 +10,17 @@ using System.Threading;
 namespace MesSimulator
 {
     /// <summary>
-    /// MES 模拟器：监听 TCP 端口，收到一行过账报文就回一行 REC（可配置成 ERR / 不回）。
+    /// MES 模拟器：监听 TCP 端口，按现场口径接收报文并回 REC / ERR。
     ///
     /// <para>
-    /// 【报文口径】默认按本软件出厂模板理解：<c>@X{载体号}&amp;{工位号}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>）。
-    /// 应答回 <c>REC@X{载体号}&amp;{工位号}:OK</c>（与旧版 MES 的应答格式一致）。
-    /// 认不出的报文按原样回 <c>REC</c>，方便验证"成功关键字"配置。
+    /// 【报文口径（2026-12-21 旧线抓包实测）】<br/>
+    /// ① 客户端业务帧默认不带换行：<c>@X{载体号}&amp;{工位号}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>），
+    ///    也兼容带 <c>\r\n</c> / <c>\n</c> 的发送；<br/>
+    /// ② 客户端约每秒发一条 5 字节裸 <c>ALIVE</c> 保活（不带换行），只计不回复（TCP ACK）；<br/>
+    /// ③ 服务端应答默认不带换行，短于 19 字节时用空格补齐到 19 字节
+    ///    （如 <c>ERR@X1871&amp;0013:OK␠␠</c>）；加 <c>--crlf</c> 改为带 <c>\r\n</c> 的按行回包；<br/>
+    /// ④ 可选 <c>--welcome</c> / <c>--welcome-glue</c> 复现 <c>Connect Success!</c> 欢迎语
+    ///    （后者与首条应答粘连），用于验证客户端兼容。
     /// </para>
     ///
     /// <para>
@@ -25,14 +31,21 @@ namespace MesSimulator
     /// </summary>
     internal static class Program
     {
+        private const int LegacyReplyWidth = 19;
+        private const string WelcomeBanner = "Connect Success!";
+
         private static int _port = 6001;
         private static int _failEvery;          // 每 N 条回一次 ERR（0 = 不回 ERR）
         private static bool _noReply;           // 只收不回
         private static bool _upperRec = true;   // 回 REC（false 时回 OK）
         private static string _bind = "0.0.0.0";
+        private static bool _crlf;              // 应答带 \r\n（默认无换行 + 19 字节空格填充）
+        private static bool _welcome;           // 建连即发 Connect Success!
+        private static bool _welcomeGlue;       // 每连接首条应答前粘 Connect Success!
 
         private static int _received;
         private static int _replied;
+        private static int _aliveCount;
 
         private static int Main(string[] args)
         {
@@ -42,7 +55,13 @@ namespace MesSimulator
             Console.WriteLine("MES 模拟器");
             Console.WriteLine("  监听 " + _bind + ":" + _port
                 + (_noReply ? "（只收不回）" : (_failEvery > 0 ? "（每 " + _failEvery + " 条回一次 ERR）" : "（全部回 REC）")));
-            Console.WriteLine("  应答格式：REC@X{载体}&{工位}:OK；Ctrl+C 退出");
+            Console.WriteLine("  应答格式：" + (_crlf
+                ? "REC@X{载体}&{工位}:OK\\r\\n（带换行，不补空格）"
+                : "REC@X{载体}&{工位}:OK（无换行，短于 19 字节补空格）"));
+            Console.WriteLine("  保活：收到 ALIVE 只计数不回复"
+                + (_welcome ? "；建连即发 Connect Success!" : "")
+                + (_welcomeGlue ? "；首条应答前粘 Connect Success!" : ""));
+            Console.WriteLine("  Ctrl+C 退出");
             Console.WriteLine();
 
             TcpListener listener = new TcpListener(IPAddress.Parse(_bind), _port);
@@ -83,7 +102,8 @@ namespace MesSimulator
             }
 
             Console.WriteLine();
-            Console.WriteLine("已退出。共收到 " + _received + " 条，回复 " + _replied + " 条。");
+            Console.WriteLine("已退出。共收到 " + _received + " 条，回复 " + _replied
+                + " 条，保活 " + _aliveCount + " 次。");
             return 0;
         }
 
@@ -99,28 +119,94 @@ namespace MesSimulator
                 client.ReceiveTimeout = 0;
 
                 using (NetworkStream stream = client.GetStream())
-                using (StreamReader reader = new StreamReader(stream, Encoding.ASCII, false, 4096, true))
-                using (StreamWriter writer = new StreamWriter(stream, Encoding.ASCII, 4096, true))
                 {
-                    writer.NewLine = "\r\n";
-                    writer.AutoFlush = true;
+                    bool firstReply = true;
 
-                    string line;
-                    while ((line = reader.ReadLine()) != null)
+                    if (_welcome)
                     {
-                        if (line.Length == 0) continue;
+                        byte[] banner = Encoding.ASCII.GetBytes(WelcomeBanner);
+                        stream.Write(banner, 0, banner.Length);
+                        stream.Flush();
+                        Console.WriteLine("[" + Now() + "] → " + WelcomeBanner + "（欢迎语，无换行）");
+                    }
 
-                        Interlocked.Increment(ref _received);
-                        Console.WriteLine("[" + Now() + "] ← " + line);
+                    // 自行按字节分帧：支持无换行业务帧（@X…:OK）、带换行业务帧与裸 ALIVE 混流。
+                    List<byte> buffer = new List<byte>(4096);
+                    byte[] chunk = new byte[4096];
 
-                        if (_noReply) continue;
+                    while (true)
+                    {
+                        int n = stream.Read(chunk, 0, chunk.Length);
+                        if (n <= 0) break;
+                        for (int i = 0; i < n; i++) buffer.Add(chunk[i]);
 
-                        bool fail = _failEvery > 0 && _received % _failEvery == 0;
-                        string reply = BuildReply(line, fail);
+                        while (true)
+                        {
+                            // 去掉前导空白（换行、空格）
+                            int lead = 0;
+                            while (lead < buffer.Count && IsAsciiSpace(buffer[lead])) lead++;
+                            if (lead > 0) buffer.RemoveRange(0, lead);
+                            if (buffer.Count == 0) break;
 
-                        writer.WriteLine(reply);
-                        Interlocked.Increment(ref _replied);
-                        Console.WriteLine("[" + Now() + "] → " + reply);
+                            // 保活：5 字节裸 ALIVE（无换行），按旧线只回 TCP ACK
+                            if (StartsWithAscii(buffer, "ALIVE"))
+                            {
+                                buffer.RemoveRange(0, 5);
+                                Interlocked.Increment(ref _aliveCount);
+                                Console.WriteLine("[" + Now() + "] ♥ ALIVE（保活，不回复）");
+                                continue;
+                            }
+
+                            string frame = null;
+                            int eol = FindEol(buffer);
+                            if (eol >= 0)
+                            {
+                                frame = Encoding.ASCII.GetString(buffer.GetRange(0, eol).ToArray()).Trim();
+                                int skip = (buffer[eol] == (byte)'\r'
+                                            && eol + 1 < buffer.Count
+                                            && buffer[eol + 1] == (byte)'\n') ? 2 : 1;
+                                buffer.RemoveRange(0, eol + skip);
+                            }
+                            else
+                            {
+                                // 无换行：业务帧以 :OK 结尾
+                                int at = IndexOfByte(buffer, (byte)'@', 0);
+                                if (at < 0) break;
+                                int end = FindOkTailEnd(buffer, at);
+                                if (end < 0) break;
+
+                                if (at > 0) buffer.RemoveRange(0, at);
+                                frame = Encoding.ASCII.GetString(buffer.GetRange(0, end - at).ToArray());
+                                buffer.RemoveRange(0, end - at);
+                            }
+
+                            if (frame.Length == 0) continue;
+
+                            Interlocked.Increment(ref _received);
+                            Console.WriteLine("[" + Now() + "] ← " + frame);
+
+                            if (_noReply) continue;
+
+                            bool fail = _failEvery > 0 && _received % _failEvery == 0;
+                            string reply = BuildReply(frame, fail);
+
+                            bool glued = false;
+                            if (_welcomeGlue && firstReply)
+                            {
+                                reply = WelcomeBanner + reply;
+                                glued = true;
+                            }
+                            firstReply = false;
+
+                            byte[] outBytes = EncodeReply(reply, glued);
+                            stream.Write(outBytes, 0, outBytes.Length);
+                            stream.Flush();
+
+                            Interlocked.Increment(ref _replied);
+                            Console.WriteLine("[" + Now() + "] → " + reply
+                                + (_crlf ? "\\r\\n" : "")
+                                + (!_crlf && !glued && reply.Length < LegacyReplyWidth ? "（补空格到 19 字节）" : ""));
+                        }
                     }
                 }
 
@@ -137,7 +223,25 @@ namespace MesSimulator
         }
 
         /// <summary>
-        /// 按收到的一行拼应答：认得出 <c>@X载体&amp;工位</c> 就带上它们回显，
+        /// 应答字节：<c>--crlf</c> 带换行；默认无换行，短于 19 字节补空格（旧线服务端口径）。
+        /// 欢迎语粘连时长度超过 19 字节，不补齐。
+        /// </summary>
+        private static byte[] EncodeReply(string reply, bool glued)
+        {
+            string text = reply;
+            if (_crlf)
+            {
+                text += "\r\n";
+            }
+            else if (!glued && text.Length < LegacyReplyWidth)
+            {
+                text = text.PadRight(LegacyReplyWidth, ' ');
+            }
+            return Encoding.ASCII.GetBytes(text);
+        }
+
+        /// <summary>
+        /// 按收到的一帧拼应答：认得出 <c>@X载体&amp;工位</c> 就带上它们回显，
         /// 认不出就回一个裸的成功关键字（用来验证"有应答即成功"的配置）。
         /// </summary>
         private static string BuildReply(string line, bool fail)
@@ -180,6 +284,58 @@ namespace MesSimulator
 
             station = stationPart;
             return true;
+        }
+
+        private static bool IsAsciiSpace(byte b)
+        {
+            return b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n';
+        }
+
+        private static bool StartsWithAscii(List<byte> buffer, string text)
+        {
+            if (buffer.Count < text.Length) return false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                byte b = buffer[i];
+                if (b >= (byte)'a' && b <= (byte)'z') b = (byte)(b - 32);
+                byte want = (byte)text[i];
+                if (want >= (byte)'a' && want <= (byte)'z') want = (byte)(want - 32);
+                if (b != want) return false;
+            }
+            return true;
+        }
+
+        private static int FindEol(List<byte> buffer)
+        {
+            for (int i = 0; i < buffer.Count; i++)
+            {
+                if (buffer[i] == (byte)'\r' || buffer[i] == (byte)'\n') return i;
+            }
+            return -1;
+        }
+
+        private static int IndexOfByte(List<byte> buffer, byte value, int from)
+        {
+            for (int i = Math.Max(0, from); i < buffer.Count; i++)
+            {
+                if (buffer[i] == value) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>找 <c>:OK</c> 的尾后位置（不区分大小写）；找不到返回 -1。</summary>
+        private static int FindOkTailEnd(List<byte> buffer, int from)
+        {
+            for (int i = Math.Max(0, from) + 1; i + 2 < buffer.Count; i++)
+            {
+                if (buffer[i] != (byte)':') continue;
+                byte k = buffer[i + 1];
+                if (k >= (byte)'a' && k <= (byte)'z') k = (byte)(k - 32);
+                byte o = buffer[i + 2];
+                if (o >= (byte)'a' && o <= (byte)'z') o = (byte)(o - 32);
+                if (k == (byte)'O' && o == (byte)'K') return i + 3;
+            }
+            return -1;
         }
 
         private static string Now()
@@ -226,6 +382,18 @@ namespace MesSimulator
                         _upperRec = false;
                         break;
 
+                    case "--crlf":
+                        _crlf = true;
+                        break;
+
+                    case "--welcome":
+                        _welcome = true;
+                        break;
+
+                    case "--welcome-glue":
+                        _welcomeGlue = true;
+                        break;
+
                     case "--help":
                     case "-h":
                     case "/?":
@@ -251,6 +419,9 @@ namespace MesSimulator
             Console.WriteLine("  --fail-every N     每 N 条报文回一次 ERR（默认 0 = 全回 REC）");
             Console.WriteLine("  --no-reply         只接收、不回复（验证超时与重发）");
             Console.WriteLine("  --ok               成功时回 OK 而不是 REC");
+            Console.WriteLine("  --crlf             应答复尾加 \\r\\n（默认无换行，短于 19 字节补空格）");
+            Console.WriteLine("  --welcome          建连立即发 Connect Success!（16 字节，无换行）");
+            Console.WriteLine("  --welcome-glue     每连接首条应答前粘 Connect Success!（复现现场粘连）");
             Console.WriteLine("  --help, -h         显示这段帮助");
         }
     }

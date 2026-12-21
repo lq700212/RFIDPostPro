@@ -367,8 +367,10 @@ if ($replyRows.Count -gt 0) {
     Write-Log 'NEXT: make sure RFIDPostPro and any other client are closed (check PID from netstat above), then retest.'
     Write-Log '      Ask the MES engineer to check the port service log: single-connection limit, source-IP policy, firewall, or port mapping.'
 } elseif ($null -ne $controlRow -and $controlRow.Outcome -eq 'HELD' -and $closedSent.Count -gt 0 -and $timeoutSent.Count -eq 0 -and $skippedRows.Count -eq 0) {
-    Write-Log 'CONCLUSION: control connection stayed open, but every sent format was reset/closed by the peer -> message format rejected.'
-    Write-Log 'NEXT: send this file + pcap + MES server log to the MES engineer to confirm the exact frame format.'
+    Write-Log 'CONCLUSION: control connection stayed open, but every sent format was reset/closed right after data -> data-triggered reset.'
+    Write-Log '  It can be the 6001 application rejecting this protocol/frame, OR a firewall/IPS/gateway on the path injecting RST.'
+    Write-Log 'NEXT: capture tcp.port==6001 during the test (Wireshark, or pktmon/netsh trace); compare ACK-before-RST and RST TTL vs SYN-ACK TTL.'
+    Write-Log '      Send this file + pcap + MES server log to MES (protocol/frame format) and IT (in-path security device / policy).'
 } elseif ($null -ne $controlRow -and $controlRow.Outcome -eq 'HELD' -and $timeoutSent.Count -eq $sentRows.Count) {
     Write-Log 'CONCLUSION: connections stay open but no reply to any format (all TIMEOUT).'
     Write-Log 'NEXT: ask the MES engineer whether the port expects a handshake/registration frame, or whether the bytes reached the application.'

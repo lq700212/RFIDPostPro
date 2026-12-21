@@ -265,7 +265,9 @@ namespace RFIDPostPro.Domain.Configuration
             HttpHeaders = "";
 
             Encoding = TextEncodingName.ASCII.ToString();
-            LineEnding = "\r\n";
+            // 旧线抓包实测（2026-12-21）：旧版程序业务帧与 ALIVE 都不带换行；
+            // 配置留空即按 REC/ERR 头 + 19 字节空格填充分帧（带换行回包也兼容）。
+            LineEnding = MesMessageCodec.DefaultLineEnding;
             MessageTemplate = MesMessageCodec.DefaultTemplate;
 
             ReplyMode = "Line";
@@ -280,6 +282,15 @@ namespace RFIDPostPro.Domain.Configuration
             ConnectTimeoutMs = 3000;
             SendTimeoutMs = 3000;
             ReconnectMaxBackoffMs = 30000;
+
+            // 保活：旧线抓包实测约每秒发一条裸 "ALIVE"（5 字节，不带换行），服务端只回 TCP ACK。
+            AliveEnabled = true;
+            AliveIntervalMs = 1000;
+            AliveText = MesMessageCodec.DefaultAliveText;
+
+            // 收到 ERR 后的发送节流：旧线旧版连发 ERR 未导致断开，但 12-21 日志显示
+            // RetryOnReject=false 时调度器会毫秒级清空补发队列形成发送风暴，之后连接被 RST/FIN。
+            ErrThrottleMs = 1000;
         }
 
         /// <summary>传输方式，见 <see cref="MesTransport"/>。</summary>
@@ -314,9 +325,24 @@ namespace RFIDPostPro.Domain.Configuration
 
         /// <summary>
         /// 行结束符。可写 <c>\r\n</c> / <c>\n</c>（字面反斜杠）、<c>HEX:03</c>（任意字节）；
-        /// 留空 = 不带行结束符。
+        /// 默认留空 = 不带行结束符（与旧线现场程序实测字节一致）。
         /// </summary>
         public string LineEnding { get; set; }
+
+        /// <summary>是否启用 MES 保活（默认开启，旧线实测约每秒一条裸 <c>ALIVE</c>）。</summary>
+        public bool AliveEnabled { get; set; }
+
+        /// <summary>保活间隔（毫秒，默认 1000）。</summary>
+        public int AliveIntervalMs { get; set; }
+
+        /// <summary>保活报文文本（默认 <c>ALIVE</c>，原样发送、不追加行结束符）。</summary>
+        public string AliveText { get; set; }
+
+        /// <summary>
+        /// 收到 ERR 后到下一条上报之间的最小间隔（毫秒，默认 1000；0 = 不节流）。
+        /// 避免 RetryOnReject=false 时调度器毫秒级清空积压队列形成发送风暴。
+        /// </summary>
+        public int ErrThrottleMs { get; set; }
 
         /// <summary>上行报文模板，占位符见 <see cref="MesMessageCodec.BuildVariables"/>。</summary>
         public string MessageTemplate { get; set; }
@@ -420,6 +446,8 @@ namespace RFIDPostPro.Domain.Configuration
 
             if (ConnectTimeoutMs < 100 || ConnectTimeoutMs > 60000) return LocCore.T("MES 连接超时必须是 100~60000 毫秒");
             if (SendTimeoutMs < 100 || SendTimeoutMs > 60000) return LocCore.T("MES 上报超时必须是 100~60000 毫秒");
+            if (AliveIntervalMs < 100 || AliveIntervalMs > 60000) return LocCore.T("MES 保活间隔必须是 100~60000 毫秒");
+            if (ErrThrottleMs < 0 || ErrThrottleMs > 60000) return LocCore.T("MES 错误节流间隔必须是 0~60000 毫秒");
 
             return null;
         }

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using RFIDPostPro.Domain.Localization;
+using RFIDPostPro.Domain.Protocols;
 
 namespace RFIDPostPro.Infrastructure.Tcp
 {
@@ -150,7 +151,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             string c = string.IsNullOrWhiteSpace(carrier) ? "0028" : carrier.Trim();
             string s = string.IsNullOrWhiteSpace(station) ? "0006" : station.Trim();
-            string ending = lineEnding ?? "\r\n";
+            string ending = lineEnding ?? MesMessageCodec.DefaultLineEnding;
 
             List<MesProbeVariant> list = new List<MesProbeVariant>(8);
 

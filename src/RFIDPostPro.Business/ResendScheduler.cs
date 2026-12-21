@@ -316,6 +316,28 @@ namespace RFIDPostPro.Business
             record.LastError = LocCore.F("服务器拒绝：{0}", reply.RawText);
             _queue.Complete(record.Id);
             RaiseRecordUpdated(record);
+
+            // 收到 ERR 后到下一条出队前按配置节流（默认 1 秒）。
+            // 12-21 日志实测：RetryOnReject=false 时这里立刻返回取下一队头，
+            // 5.5 秒清空 2604 条积压后被服务端持续 FIN/RST；旧线正常节奏约每秒 1 条。
+            WaitErrThrottle();
+        }
+
+        /// <summary>
+        /// ERR 后的发送间隔（<see cref="MesSettings.ErrThrottleMs"/>，0 = 不节流）。
+        /// 响应停止与诊断暂停，不让一次节流拖住退出/诊断切连接。
+        /// </summary>
+        private void WaitErrThrottle()
+        {
+            int waitMs = _mesCfg.ErrThrottleMs;
+            if (waitMs <= 0) return;
+
+            long deadline = Environment.TickCount + waitMs;
+            while (_running && !_disposed && !_paused
+                && unchecked(Environment.TickCount - deadline) < 0)
+            {
+                try { Thread.Sleep(50); } catch { }
+            }
         }
 
         /// <summary>

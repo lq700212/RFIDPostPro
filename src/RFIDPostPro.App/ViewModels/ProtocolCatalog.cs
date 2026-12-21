@@ -464,11 +464,27 @@ namespace RFIDPostPro.App.ViewModels
                         s => s.Mes.Encoding, (s, v) => s.Mes.Encoding = v)
                         .When(s => IsLine(s.Mes.TransportValue)),
                     Text("mes.lineEnding", "行结束符",
-                        "一行报文的结尾。填 \\r\\n 或 \\n（反斜杠照写），HEX:03 表示任意字节；留空 = 不带。",
+                        "一行报文的结尾。填 \\r\\n 或 \\n（反斜杠照写），HEX:03 表示任意字节；留空 = 不带换行（旧线现场程序实测口径）。",
                         s => s.Mes.LineEnding, (s, v) => s.Mes.LineEnding = v).AsMono()
                         // 配置里存的是真实控制字符，界面显示成字面的 \r\n 才看得清、改得动
                         .WithDisplay(TextTemplate.LineEndingToDisplay, v => TextTemplate.ResolveLineEnding(v, ""))
                         .When(s => IsLine(s.Mes.TransportValue)),
+                    Toggle("mes.aliveEnabled", "上报保活",
+                        "连接建立后按固定间隔发送保活报文（旧线现场程序实测约每秒一条裸 ALIVE，不带换行）。断线重连后自动恢复。",
+                        s => s.Mes.AliveEnabled, (s, v) => s.Mes.AliveEnabled = v)
+                        .When(s => IsLine(s.Mes.TransportValue)),
+                    Num("mes.aliveIntervalMs", "保活间隔", "每隔这么久发一次保活报文。", "ms",
+                        s => s.Mes.AliveIntervalMs, (s, v) => s.Mes.AliveIntervalMs = v)
+                        .When(s => IsLine(s.Mes.TransportValue) && s.Mes.AliveEnabled),
+                    Text("mes.aliveText", "保活报文",
+                        "原样发送的保活文本，不追加行结束符。默认 ALIVE（5 字节）。",
+                        s => s.Mes.AliveText, (s, v) => s.Mes.AliveText = v).AsMono()
+                        .When(s => IsLine(s.Mes.TransportValue) && s.Mes.AliveEnabled),
+                    Num("mes.errThrottleMs", "失败应答间隔",
+                        "收到失败应答（ERR）后到下一条上报之间的最小间隔，避免毫秒级清空积压队列形成发送风暴；0 = 不节流。",
+                        "ms",
+                        s => s.Mes.ErrThrottleMs, (s, v) => s.Mes.ErrThrottleMs = v)
+                        .When(s => s.Mes.TransportValue != RFIDPostPro.Domain.Configuration.MesTransport.None && !s.Mes.NoReply),
                     Memo("mes.messageTemplate", "上行报文模板",
                         "占位符：{carrier} 载体号、{station} 工位号、{stationName} 工位名、{epc} 原始标签、{rssi} 信号、{ant} 天线（0 基）、{ant1} 天线（1 基）、{reader} {readerName} 读写器、{direction} 进入 IN / 离开 OUT、{date} {time} {ms} {datetime} 读取时刻、{seq} 六位流水号、{id} 记录号。反斜杠转义 \\r \\n \\t \\xHH。",
                         s => s.Mes.MessageTemplate, (s, v) => s.Mes.MessageTemplate = v)

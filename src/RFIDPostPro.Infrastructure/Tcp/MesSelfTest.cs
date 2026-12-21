@@ -39,7 +39,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             Host = "127.0.0.1";
             Port = 6001;
             MessageText = "";
-            LineEndingText = "\\r\\n";
+            LineEndingText = MesMessageCodec.DefaultLineEnding;
             EncodingName = TextEncodingName.ASCII.ToString();
             ConnectTimeoutMs = 3000;
             ReplyTimeoutMs = 3000;
@@ -154,7 +154,6 @@ namespace RFIDPostPro.Infrastructure.Tcp
         public const string TagSendFailed = "send-failed";
         public const string TagInvalidInput = "invalid-input";
         public const string TagLoopbackOk = "loopback-ok";
-        public const string TagLoopbackOkNoEnding = "loopback-ok-no-ending";
         public const string TagLoopbackFailed = "loopback-failed";
 
         // =====================================================================
@@ -606,16 +605,16 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         FormatHex(payload), FormatHex(serverGotBytes))
                 });
 
-                // 回环服务端回一条能命中成功关键字的应答
+                // 回环服务端回一条能命中成功关键字的应答（是否带行结束符与配置一致）
                 string replyLine = BuildLoopbackReplyLine(options);
-                byte[] replyBytes = System.Text.Encoding.ASCII.GetBytes(replyLine + "\r\n");
+                byte[] replyBytes = encoding.GetBytes(replyLine + ending);
                 sstream.WriteTimeout = 2000;
                 sstream.Write(replyBytes, 0, replyBytes.Length);
                 sstream.Flush();
 
-                List<byte> clientGot = ReadAvailable(cstream, "\r\n", System.Text.Encoding.ASCII, 2000);
+                List<byte> clientGot = ReadAvailable(cstream, ending, encoding, 2000);
                 byte[] clientGotBytes = clientGot.ToArray();
-                string clientGotText = System.Text.Encoding.ASCII.GetString(clientGotBytes).Trim();
+                string clientGotText = encoding.GetString(clientGotBytes).Trim();
                 result.ReceivedBytes = clientGotBytes;
 
                 if (clientGotText.Length == 0)
@@ -689,20 +688,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     Evidence = LocCore.F("应答原文：{0}", TextTemplate.LineEndingToDisplay(clientGotText))
                 });
 
-                if (string.IsNullOrEmpty(ending))
-                {
-                    result.Tag = TagLoopbackOkNoEnding;
-                    result.Level = MesSelfTestLevel.Warn;
-                    result.Success = false;
-                    result.Summary = LocCore.T("本机回环正常，但发送字节末尾没有换行符（行结束符为空）。");
-                    result.NextAction = LocCore.T("多数 MES 按行读取，建议把行结束符改为 CRLF 后重测。");
-                    return result;
-                }
-
                 result.Tag = TagLoopbackOk;
                 result.Level = MesSelfTestLevel.Pass;
                 result.Success = true;
-                result.Summary = LocCore.F("本机发送链路正常：发出的字节与预期完全一致，末尾带 {0}。", DescribeEnding(ending));
+                result.Summary = ending.Length > 0
+                    ? LocCore.F("本机发送链路正常：发出的字节与预期完全一致，末尾带 {0}。", DescribeEnding(ending))
+                    : LocCore.T("本机发送链路正常：发出的字节与预期完全一致（行结束符留空，不追加换行）。");
                 result.NextAction = LocCore.T("本机这边没问题。点「开始自测」可直接验证 MES；若 MES 仍无回包，把报告发给 MES 工程师。");
                 return result;
             }
@@ -755,7 +746,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         private static MesSettings ToSettings(MesSelfTestOptions options)
         {
             MesSettings settings = new MesSettings();
-            // null / 空串 = 不带换行（MesSelfTestOptions 构造里已默认 "\\r\\n"）
+            // 默认留空 = 不带换行（与旧线现场程序实测字节一致）；配置了换行符则按配置补。
             settings.LineEnding = options.LineEndingText ?? "";
             settings.Encoding = string.IsNullOrWhiteSpace(options.EncodingName)
                 ? TextEncodingName.ASCII.ToString()
@@ -827,25 +818,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
             string evidence = LocCore.F("发送文本：{0}\n发送 HEX：{1}",
                 TextTemplate.LineEndingToDisplay(payloadText), FormatHex(payload));
 
-            string messageText = options.MessageText ?? "";
-            bool hasLineBreakInText = messageText.IndexOf('\n') >= 0 || messageText.IndexOf('\r') >= 0;
-
-            if (lineEnding.Length > 0 || hasLineBreakInText)
-            {
-                return new MesSelfTestStep
-                {
-                    Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Pass,
-                    Detail = LocCore.F("将发送 {0} 字节 · 编码 {1} · 行结束符 {2}",
-                        payload.Length, EncodingLabel(settings.EncodingValue), DescribeEnding(lineEnding)),
-                    Evidence = evidence
-                };
-            }
+            string endingDesc = lineEnding.Length > 0
+                ? DescribeEnding(lineEnding)
+                : LocCore.T("留空（不追加换行）");
 
             return new MesSelfTestStep
             {
-                Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Warn,
-                Detail = LocCore.F("将发送 {0} 字节 · 行结束符为空（报文末尾没有换行）", payload.Length),
-                Advice = LocCore.T("多数 MES 按行读取（读到换行才算一条完整报文），不带行结束符会让服务器一直等或直接断开。建议把行结束符设为 CRLF（0D 0A）。"),
+                Key = KeyPayload, Title = LocCore.T("组装发送字节"), Level = MesSelfTestLevel.Pass,
+                Detail = LocCore.F("将发送 {0} 字节 · 编码 {1} · 行结束符 {2}",
+                    payload.Length, EncodingLabel(settings.EncodingValue), endingDesc),
                 Evidence = evidence
             };
         }

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using RFIDPostPro.Business;
+using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
@@ -35,6 +37,7 @@ namespace RFIDPostPro.Tests
             Section("MES 报文与应答判定", MesTests);
             Section("MES 自测（回环 / 假服务器）", MesSelfTestTests);
             Section("MES 报文对照诊断探针", MesProbeTests);
+            Section("MES 客户端保活 / 分帧 / ERR 节流", MesClientBehaviorTests);
             Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
@@ -345,54 +348,125 @@ namespace RFIDPostPro.Tests
             Equal("字面转义行结束符", "\r\n", TextTemplate.ResolveLineEnding("\\r\\n", ""));
             Equal("HEX 行结束符", "\u0003", TextTemplate.ResolveLineEnding("HEX:03", ""));
 
-            // 发送行：TCP / 串口按配置补行结束符（默认 CRLF）；已带不重复、留空不补
+            // 默认口径（2026-12-21 旧线抓包实测）：业务帧 / ALIVE 都不带换行，约每秒一条 ALIVE，
+            // 收到 ERR 后到下一条出队至少间隔 1 秒（避免毫秒级清空积压队列形成发送风暴）。
+            True("默认行结束符为空（不带换行）", string.IsNullOrEmpty(mes.LineEnding));
+            True("默认开启保活", mes.AliveEnabled && mes.AliveIntervalMs == 1000 && mes.AliveText == "ALIVE");
+            True("默认 ERR 节流 1 秒", mes.ErrThrottleMs == 1000);
+
+            // 发送行：默认不追加换行；显式配置了换行符才补，已带不重复、留空不补
             MesSettings lineMes = new MesSettings();
-            Equal("默认发送带 CRLF", "@X1351&0003:OK\r\n",
+            Equal("默认发送不追加换行", "@X1351&0003:OK",
                 MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
-            Equal("已带结束符不重复", "@X1351&0003:OK\r\n",
+            Equal("默认模式已带 CRLF 不重复", "@X1351&0003:OK\r\n",
                 MesMessageCodec.WithLineEnding("@X1351&0003:OK\r\n", lineMes));
             lineMes.LineEnding = "\\n";
             Equal("自定义发送行结束符 LF", "@X1351&0003:OK\n",
                 MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+            lineMes.LineEnding = "\\r\\n";
+            Equal("显式 CRLF 追加", "@X1351&0003:OK\r\n",
+                MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
             lineMes.LineEnding = "";
             Equal("行结束符留空不补", "@X1351&0003:OK",
                 MesMessageCodec.WithLineEnding("@X1351&0003:OK", lineMes));
+
+            // ---- 无换行下行分帧（旧线 12-21 抓包：ERR 回包无换行、短于 19 字节补空格；欢迎语粘连）----
+            string paddedErr = "ERR@X1871&0013:OK".PadRight(MesMessageCodec.LegacyReplyWidth, ' ');
+            Equal("19 字节填充样本长度", "19", paddedErr.Length.ToString());
+
+            List<byte> buf = new List<byte>(Encoding.ASCII.GetBytes(paddedErr));
+            List<string> cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("19 字节空格填充 ERR 立刻切出",
+                cut.Count == 1 && cut[0] == "ERR@X1871&0013:OK" && buf.Count == 0);
+
+            // 粘包：上一条 REC（17 字节）紧跟下一条 19 字节填充 ERR，按下一条 REC/ERR 头切开
+            string twoFrames = "REC@X1351&0003:OK" + paddedErr;
+            buf = new List<byte>(Encoding.ASCII.GetBytes(twoFrames));
+            cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("无换行粘包按 REC/ERR 头切开",
+                cut.Count == 2 && cut[0] == "REC@X1351&0003:OK" && cut[1] == "ERR@X1871&0013:OK"
+                && buf.Count == 0);
+
+            // 欢迎语粘连首条 ERR（12-21 日志实测 Connect Success!ERR@X1872&0016:OK）
+            buf = new List<byte>(Encoding.ASCII.GetBytes("Connect Success!" + paddedErr));
+            cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("欢迎语粘连 ERR 被剥离",
+                cut.Count == 1 && cut[0] == "ERR@X1871&0013:OK" && buf.Count == 0);
+
+            MesReply gluedPeek = MesMessageCodec.PeekReply("Connect Success!ERR@X1872&0016:OK", mes);
+            True("PeekReply 剥欢迎语后判 ERR",
+                gluedPeek != null && gluedPeek.Result == MesResult.Err
+                && gluedPeek.CarrierId == "1872" && gluedPeek.StationId == "0016")
+                ;
+            True("粘连欢迎语的 RawText 不含欢迎语",
+                gluedPeek != null && gluedPeek.RawText == "ERR@X1872&0016:OK");
+
+            // 只有欢迎语前缀半截：非 flush 等后续，不提前吐垃圾
+            buf = new List<byte>(Encoding.ASCII.GetBytes("Connect Succ"));
+            cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("欢迎语半截先等待", cut.Count == 0 && buf.Count == 12);
+
+            // 静默冲刷：无填充短应答（旧线部分时段 17 字节无填充）等静默边界再吐出
+            buf = new List<byte>(Encoding.ASCII.GetBytes("REC@X1351&0003:OK"));
+            cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("无填充短应答先等待静默", cut.Count == 0 && buf.Count == 17);
+            cut = MesMessageCodec.FlushPending(buf, Encoding.ASCII);
+            True("静默冲刷吐出无填充短应答",
+                cut.Count == 1 && cut[0] == "REC@X1351&0003:OK" && buf.Count == 0);
+
+            // 兼容带 CRLF 的回包时段（服务端某些时段按行回）
+            buf = new List<byte>(Encoding.ASCII.GetBytes("REC@X1351&0003:OK\r\n"));
+            cut = MesMessageCodec.ExtractLines(buf, "", Encoding.ASCII);
+            True("无换行模式兼容带 CRLF 回包",
+                cut.Count == 1 && cut[0] == "REC@X1351&0003:OK" && buf.Count == 0);
+
+            // 显式配置换行符仍走按行切分
+            buf = new List<byte>(Encoding.ASCII.GetBytes("INFO\r\nREC@X1351&0003:OK\r\n"));
+            cut = MesMessageCodec.ExtractLines(buf, "\r\n", Encoding.ASCII);
+            True("显式 CRLF 配置按行切分",
+                cut.Count == 2 && cut[0] == "INFO" && cut[1] == "REC@X1351&0003:OK" && buf.Count == 0);
         }
 
         // ==================== MES 自测 ====================
 
         private static void MesSelfTestTests()
         {
-            // ---- 组装口径：与生产 SendLine 一致（默认 CRLF）----
+            // ---- 组装口径：与生产 SendLine 一致（默认不带换行）----
             MesSelfTestOptions options = new MesSelfTestOptions();
             options.Host = "127.0.0.1";
             options.Port = 6001;
             options.MessageText = "@X1351&0003:OK";
 
-            Equal("自测发送文本带 CRLF", "@X1351&0003:OK\r\n", MesSelfTest.BuildPayloadText(options));
+            Equal("自测默认行结束符为空", "", MesSelfTest.ResolveLineEndingText(options));
+            Equal("自测发送文本默认不带换行", "@X1351&0003:OK", MesSelfTest.BuildPayloadText(options));
+            byte[] defaultPayload = MesSelfTest.BuildPayloadBytes(options);
+            True("自测发送字节末尾无 CR/LF",
+                defaultPayload.Length == Encoding.ASCII.GetByteCount("@X1351&0003:OK")
+                && defaultPayload[defaultPayload.Length - 2] != 0x0D
+                && defaultPayload[defaultPayload.Length - 1] != 0x0A);
+            Equal("空行结束符说明", "无（不带换行）", MesSelfTest.DescribeEnding(""));
+
+            options.LineEndingText = "\\r\\n";
+            Equal("自测发送文本 CRLF", "@X1351&0003:OK\r\n", MesSelfTest.BuildPayloadText(options));
             Equal("自测发送 HEX 末尾 0D 0A", "0D 0A", LastTwoBytesHex(MesSelfTest.BuildPayloadBytes(options)));
             Equal("行结束符说明", "\\r\\n（0D 0A）", MesSelfTest.DescribeEnding(MesSelfTest.ResolveLineEndingText(options)));
-            Equal("空行结束符说明", "无（不带换行）", MesSelfTest.DescribeEnding(""));
 
             options.LineEndingText = "\\n";
             Equal("自测发送文本 LF", "@X1351&0003:OK\n", MesSelfTest.BuildPayloadText(options));
             options.LineEndingText = "";
             Equal("自测发送文本不带换行", "@X1351&0003:OK", MesSelfTest.BuildPayloadText(options));
-            options.LineEndingText = "\\r\\n";
 
-            // ---- 本地回环：默认通过；发送字节与预期一致 ----
+            // ---- 本地回环：默认通过（默认无换行不再报“需注意”）；发送字节与预期一致 ----
             MesSelfTestResult loopOk = MesSelfTest.RunLoopback(options);
             True("回环默认通过", loopOk.Success && loopOk.Tag == MesSelfTest.TagLoopbackOk
                                  && loopOk.Level == MesSelfTestLevel.Pass);
             True("回环步骤数 5", loopOk.Steps.Count == 5);
             True("回环发送字节与预期一致", SameBytes(loopOk.SentBytes, MesSelfTest.BuildPayloadBytes(options)));
 
-            // 不带换行：回环能通但结论是注意（多数 MES 按行读，不能报"全过"）
-            MesSelfTestOptions noEnding = Clone(options);
-            noEnding.LineEndingText = "";
-            MesSelfTestResult loopNoEnding = MesSelfTest.RunLoopback(noEnding);
-            True("回环无换行给注意", !loopNoEnding.Success && loopNoEnding.Tag == MesSelfTest.TagLoopbackOkNoEnding
-                                     && loopNoEnding.Level == MesSelfTestLevel.Warn);
+            // 显式带 CRLF：回环同样通过
+            MesSelfTestOptions crlfOptions = Clone(options);
+            crlfOptions.LineEndingText = "\\r\\n";
+            True("回环带 CRLF 通过", MesSelfTest.RunLoopback(crlfOptions).Success);
 
             // 回环不依赖目标 IP / 端口（连不上 MES 时也能先自证本机）
             MesSelfTestOptions noTarget = Clone(options);
@@ -487,12 +561,17 @@ namespace RFIDPostPro.Tests
 
         private static void MesProbeTests()
         {
-            List<MesProbeVariant> variants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "\r\n");
+            List<MesProbeVariant> variants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "");
             True("默认变体 7 组（对照组 + 6 种格式）", variants.Count == 7
                                                       && variants[0].Key == MesProbeRunner.KeyControl
                                                       && variants[1].Payload.Length > 0);
-            Equal("第 1 组与生产报文一致", "@X1871&0013:OK\r\n",
+            Equal("第 1 组与生产报文一致（默认无换行）", "@X1871&0013:OK",
                 Encoding.ASCII.GetString(variants[1].Payload));
+            Equal("第 5 组不带行结束符", "@X1871&0013:OK",
+                Encoding.ASCII.GetString(variants[5].Payload));
+            List<MesProbeVariant> crlfVariants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "\r\n");
+            Equal("显式 CRLF 时第 1 组带换行", "@X1871&0013:OK\r\n",
+                Encoding.ASCII.GetString(crlfVariants[1].Payload));
 
             // ---- 真发送成功才置 Sent；对照组只连接不发 ----
             Thread serverThread;
@@ -649,6 +728,365 @@ namespace RFIDPostPro.Tests
             thread.IsBackground = true;
             thread.Start();
             return port;
+        }
+
+        // ==================== MES 客户端联调（本机假 MES，长连接） ====================
+
+        private static void MesClientBehaviorTests()
+        {
+            MesClientKeepAliveAndFramingTest();
+            MesErrThrottleTest();
+        }
+
+        /// <summary>
+        /// 保活（约每秒裸 ALIVE）+ 业务帧无换行发送 + 无换行回包分帧：
+        /// 欢迎语粘连、19 字节空格填充、CRLF 兼容、无填充短应答静默冲刷。
+        /// </summary>
+        private static void MesClientKeepAliveAndFramingTest()
+        {
+            MesSettings mes = new MesSettings();
+            mes.Ip = "127.0.0.1";
+            mes.LineEnding = "";
+            mes.AliveEnabled = true;
+            mes.AliveIntervalMs = 200;      // 加速测试（生产默认 1000）
+            mes.AliveText = "ALIVE";
+            mes.SendTimeoutMs = 2000;
+
+            using (LocalMesEndpoint endpoint = new LocalMesEndpoint())
+            {
+                mes.Port = endpoint.Port;
+
+                string[] replies = new[]
+                {
+                    "Connect Success!ERR@X1351&0003:OK",           // 欢迎语粘连 + 无填充短应答
+                    "ERR@X1351&0003:OK".PadRight(19, ' '),        // 19 字节空格填充
+                    "REC@X1351&0003:OK\r\n",                       // 兼容带 CRLF 的回包
+                    "REC@X1351&0003:OK"                            // 无填充短 REC（静默冲刷）
+                };
+                endpoint.ReplyBuilder = delegate (string frame, int index)
+                {
+                    return index < replies.Length ? replies[index] : null;
+                };
+
+                List<MesReplyEventArgs> gotReplies = new List<MesReplyEventArgs>();
+                object replyLock = new object();
+
+                using (IMesClient client = MesClientFactory.Create(mes))
+                {
+                    client.ReplyReceived += delegate (object s, MesReplyEventArgs e)
+                    {
+                        lock (replyLock) { gotReplies.Add(e); }
+                    };
+
+                    True("客户端连接成功", client.EnsureConnected());
+                    True("连接后自动按间隔发送 ALIVE",
+                        WaitUntil(delegate { return endpoint.AliveCount >= 1; }, 2500));
+
+                    // 业务帧：默认不追加换行
+                    True("业务帧发送成功", client.SendLine("@X1351&0003:OK"));
+                    True("服务端收到首帧", WaitUntil(delegate
+                    {
+                        return endpoint.FrameSnapshot().Count >= 1;
+                    }, 2000));
+                    List<string> frames = endpoint.FrameSnapshot();
+                    True("首帧为无换行 @X1351&0003:OK",
+                        frames.Count >= 1 && frames[0] == "@X1351&0003:OK");
+
+                    // 1) 欢迎语粘连 ERR：剥离欢迎语，无填充靠 200ms 静默冲刷吐出
+                    True("欢迎语粘连 ERR 被分帧并判定",
+                        WaitUntil(delegate { return ReplyCount(gotReplies, replyLock) >= 1; }, 2500));
+                    MesReplyEventArgs first = ReplyAt(gotReplies, replyLock, 0);
+                    True("首条应答剥离欢迎语", first != null && first.RawLine == "ERR@X1351&0003:OK");
+                    True("首条应答判 ERR", first != null && first.Reply != null
+                        && first.Reply.Result == MesResult.Err);
+
+                    // 2) 19 字节空格填充 ERR：按定长边界立刻切出
+                    True("第二帧发送成功", client.SendLine("@X1351&0003:OK"));
+                    True("19 字节填充 ERR 到达",
+                        WaitUntil(delegate { return ReplyCount(gotReplies, replyLock) >= 2; }, 2000));
+                    MesReplyEventArgs second = ReplyAt(gotReplies, replyLock, 1);
+                    True("19 字节填充 ERR 去尾空格并判 ERR", second != null
+                        && second.RawLine == "ERR@X1351&0003:OK"
+                        && second.Reply != null && second.Reply.Result == MesResult.Err);
+
+                    // 3) 带 CRLF 的回包兼容
+                    True("第三帧发送成功", client.SendLine("@X1351&0003:OK"));
+                    True("带 CRLF 的 REC 到达",
+                        WaitUntil(delegate { return ReplyCount(gotReplies, replyLock) >= 3; }, 2000));
+                    MesReplyEventArgs third = ReplyAt(gotReplies, replyLock, 2);
+                    True("CRLF 回包判 REC", third != null
+                        && third.RawLine == "REC@X1351&0003:OK"
+                        && third.Reply != null && third.Reply.Result == MesResult.Rec);
+
+                    // 4) 无填充短 REC：静默冲刷
+                    True("第四帧发送成功", client.SendLine("@X1351&0003:OK"));
+                    True("无填充短 REC 静默冲刷到达",
+                        WaitUntil(delegate { return ReplyCount(gotReplies, replyLock) >= 4; }, 2500));
+                    MesReplyEventArgs fourth = ReplyAt(gotReplies, replyLock, 3);
+                    True("无填充短 REC 判 REC", fourth != null
+                        && fourth.RawLine == "REC@X1351&0003:OK"
+                        && fourth.Reply != null && fourth.Reply.Result == MesResult.Rec);
+
+                    // 客户端全程收到自己发出的字节不含 CR/LF（ALIVE 与业务帧都不带换行）
+                    byte[] raw = endpoint.RawSnapshot();
+                    bool hasCrLf = false;
+                    for (int i = 0; i < raw.Length; i++)
+                    {
+                        if (raw[i] == 0x0D || raw[i] == 0x0A) { hasCrLf = true; break; }
+                    }
+                    True("客户端发出的字节全程无 CR/LF", raw.Length > 0 && !hasCrLf);
+
+                    // 保活持续发送（连接已维持约 1 秒，至少应发过 3 次）
+                    True("保活按间隔持续发送",
+                        WaitUntil(delegate { return endpoint.AliveCount >= 3; }, 2500));
+                }
+            }
+        }
+
+        /// <summary>
+        /// ERR 节流：RetryOnReject=false 时调度器出队后必须等 ErrThrottleMs 再发下一条，
+        /// 防止毫秒级清空积压队列形成发送风暴（12-21 现场断开诱因）。
+        /// </summary>
+        private static void MesErrThrottleTest()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "rfidpostpro-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+
+            IMesClient client = null;
+            ResendScheduler scheduler = null;
+            PendingQueue queue = null;
+
+            try
+            {
+                using (LocalMesEndpoint endpoint = new LocalMesEndpoint())
+                {
+                    endpoint.ReplyBuilder = delegate (string frame, int index)
+                    {
+                        // 回显各自记录的载体 / 工位，19 字节空格填充（立即切出）
+                        return ("ERR" + frame).PadRight(19, ' ');
+                    };
+
+                    MesSettings mesCfg = new MesSettings();
+                    mesCfg.Ip = "127.0.0.1";
+                    mesCfg.Port = endpoint.Port;
+                    mesCfg.LineEnding = "";
+                    mesCfg.AliveEnabled = false;
+                    mesCfg.ErrThrottleMs = 700;
+                    mesCfg.SendTimeoutMs = 2000;
+
+                    queue = new PendingQueue(100, Path.Combine(dir, "pending.json"), 0);
+                    BusinessSettings biz = new BusinessSettings();
+                    biz.RetryOnReject = false;
+                    biz.EnableResend = true;
+
+                    ReadRecord r1 = new ReadRecord { Id = 1, CarrierId = "1351", StationId = "0003" };
+                    ReadRecord r2 = new ReadRecord { Id = 2, CarrierId = "1352", StationId = "0004" };
+
+                    client = MesClientFactory.Create(mesCfg);
+                    scheduler = new ResendScheduler(client, queue, biz, mesCfg, delegate { return 1L; });
+                    scheduler.Start();
+
+                    queue.Enqueue(r1);
+                    queue.Enqueue(r2);
+                    scheduler.NotifyEnqueued();
+
+                    True("两条 ERR 在节流下仍能处理完",
+                        WaitUntil(delegate { return queue.Count == 0; }, 8000));
+
+                    List<long> times = endpoint.FrameTimeSnapshot();
+                    True("两条上报各发一次", times.Count == 2);
+                    long gap = times.Count == 2 ? times[1] - times[0] : -1;
+                    True("ERR 后到下一条发送间隔 ≥ 500ms（配置 700ms）", gap >= 500);
+                    True("两条记录均判 Rejected",
+                        r1.Status == ReadStatus.Rejected && r1.MesResult == MesResult.Err
+                        && r2.Status == ReadStatus.Rejected && r2.MesResult == MesResult.Err);
+                }
+            }
+            finally
+            {
+                if (scheduler != null) { try { scheduler.Dispose(); } catch { } }
+                if (client != null) { try { client.Dispose(); } catch { } }
+                if (queue != null) { try { queue.Dispose(); } catch { } }
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static bool WaitUntil(Func<bool> condition, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                bool ok = false;
+                try { ok = condition(); } catch { }
+                if (ok) return true;
+                Thread.Sleep(20);
+            }
+            return false;
+        }
+
+        private static int ReplyCount(List<MesReplyEventArgs> replies, object gate)
+        {
+            lock (gate) { return replies.Count; }
+        }
+
+        private static MesReplyEventArgs ReplyAt(List<MesReplyEventArgs> replies, object gate, int index)
+        {
+            lock (gate) { return index < replies.Count ? replies[index] : null; }
+        }
+
+        /// <summary>
+        /// 本机假 MES 端点（长连接）：复用生产字节流口径解析裸 ALIVE 与无换行业务帧，
+        /// 按 <see cref="ReplyBuilder"/> 回包；记录客户端发来的原始字节与各业务帧到达时间。
+        /// </summary>
+        private sealed class LocalMesEndpoint : IDisposable
+        {
+            private readonly TcpListener _listener;
+            private readonly Thread _thread;
+            private readonly Stopwatch _clock = Stopwatch.StartNew();
+            private readonly object _lock = new object();
+            private readonly List<string> _frames = new List<string>();
+            private readonly List<long> _frameTimes = new List<long>();
+            private readonly List<byte> _raw = new List<byte>();
+            private volatile bool _stopped;
+            private NetworkStream _stream;
+
+            public int Port { get; private set; }
+            public volatile int AliveCount;
+            public Func<string, int, string> ReplyBuilder;
+
+            public LocalMesEndpoint()
+            {
+                _listener = new TcpListener(IPAddress.Loopback, 0);
+                _listener.Start();
+                Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                _thread = new Thread(Serve);
+                _thread.IsBackground = true;
+                _thread.Start();
+            }
+
+            public List<string> FrameSnapshot()
+            {
+                lock (_lock) { return new List<string>(_frames); }
+            }
+
+            public List<long> FrameTimeSnapshot()
+            {
+                lock (_lock) { return new List<long>(_frameTimes); }
+            }
+
+            public byte[] RawSnapshot()
+            {
+                lock (_lock) { return _raw.ToArray(); }
+            }
+
+            private void Serve()
+            {
+                TcpClient client = null;
+                try
+                {
+                    client = _listener.AcceptTcpClient();
+                    client.NoDelay = true;
+                    using (client)
+                    using (NetworkStream stream = client.GetStream())
+                    {
+                        _stream = stream;
+                        byte[] chunk = new byte[1024];
+                        List<byte> buffer = new List<byte>();
+
+                        while (!_stopped)
+                        {
+                            int n;
+                            try { n = stream.Read(chunk, 0, chunk.Length); }
+                            catch { break; }
+                            if (n <= 0) break;
+
+                            lock (_lock)
+                            {
+                                for (int i = 0; i < n; i++) _raw.Add(chunk[i]);
+                            }
+                            for (int i = 0; i < n; i++) buffer.Add(chunk[i]);
+
+                            while (true)
+                            {
+                                while (buffer.Count > 0 && IsAsciiSpace(buffer[0])) buffer.RemoveAt(0);
+                                if (buffer.Count == 0) break;
+
+                                if (StartsWithAscii(buffer, "ALIVE"))
+                                {
+                                    buffer.RemoveRange(0, 5);
+                                    AliveCount++;
+                                    continue;
+                                }
+
+                                string text = Encoding.ASCII.GetString(buffer.ToArray());
+                                if (!text.StartsWith("@X", StringComparison.Ordinal)) break;
+
+                                int ok = text.IndexOf(":OK", StringComparison.Ordinal);
+                                if (ok < 0) break;
+
+                                int end = ok + 3;
+                                string frame = text.Substring(0, end);
+                                buffer.RemoveRange(0, end);
+
+                                int index;
+                                lock (_lock)
+                                {
+                                    index = _frames.Count;
+                                    _frames.Add(frame);
+                                    _frameTimes.Add(_clock.ElapsedMilliseconds);
+                                }
+
+                                string reply = null;
+                                try { reply = ReplyBuilder == null ? null : ReplyBuilder(frame, index); }
+                                catch { }
+
+                                if (!string.IsNullOrEmpty(reply))
+                                {
+                                    byte[] bytes = Encoding.ASCII.GetBytes(reply);
+                                    try
+                                    {
+                                        stream.Write(bytes, 0, bytes.Length);
+                                        stream.Flush();
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { if (client != null) client.Close(); } catch { }
+                }
+            }
+
+            private static bool IsAsciiSpace(byte b)
+            {
+                return b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n';
+            }
+
+            private static bool StartsWithAscii(List<byte> buffer, string text)
+            {
+                if (buffer.Count < text.Length) return false;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    byte b = buffer[i];
+                    if (b >= (byte)'a' && b <= (byte)'z') b = (byte)(b - 32);
+                    byte want = (byte)text[i];
+                    if (want >= (byte)'a' && want <= (byte)'z') want = (byte)(want - 32);
+                    if (b != want) return false;
+                }
+                return true;
+            }
+
+            public void Dispose()
+            {
+                _stopped = true;
+                try { if (_stream != null) _stream.Close(); } catch { }
+                try { _listener.Stop(); } catch { }
+                try { _thread.Join(1000); } catch { }
+            }
         }
 
         // ==================== 运行日志（十进制） ====================

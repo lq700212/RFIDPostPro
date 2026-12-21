@@ -19,8 +19,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
     ///
     /// <para>
     /// 【治定长读】旧版按定长 17 字节读回复，遇到 19 字节报文就报错断连（1,524 次）。
-    /// 本类按行结束符流式分帧，不假定长度；连发多行、只发 LF 全部兼容。
-    /// 行结束符、字符编码都来自配置。
+    /// 本类按行结束符流式分帧，不假定长度；配置留空（默认）时按 REC / ERR 头 +
+    /// 19 字节空格填充 + 静默冲刷分帧（旧线抓包实测业务帧与回包都不带换行）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【保活】旧线抓包实测约每秒发一条裸 <c>ALIVE</c>（5 字节、不带换行），服务端只回
+    /// TCP ACK。连接建立后启动独立保活线程，与业务发送共用 <c>_sendLock</c> 互斥；
+    /// 断开 / 重连 / 释放时停止。
     /// </para>
     ///
     /// <para>
@@ -44,6 +50,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
         private Thread _readerThread;
         private volatile bool _readerRunning;
         private int _generation;
+
+        private Thread _aliveThread;
+        private volatile bool _aliveRunning;
+        private int _aliveGeneration;
+
         private volatile bool _disposed;
         private volatile bool _connected;
         private volatile string _lastError;
@@ -108,6 +119,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                 lock (_rxBuffer) { _rxBuffer.Clear(); }
                 StartReaderNoLock();
+                StartAliveNoLock();
 
                 _lastError = null;
                 SetConnected(true);
@@ -125,7 +137,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
             {
                 try
                 {
-                    // 按配置补行结束符（默认 CRLF）：MES 按行读，不带换行会一直等不到完整一行。
+                    // 按配置补行结束符（默认留空 = 不补，与旧线现场程序实测字节一致）。
                     // 调用方传进来的是 BuildUpText 的正文（不含结束符）；已带结束符的不重复追加。
                     string payload = MesMessageCodec.WithLineEnding(line, _cfg);
                     byte[] data = _encoding.GetBytes(payload);
@@ -196,7 +208,131 @@ namespace RFIDPostPro.Infrastructure.Tcp
         {
             _readerRunning = false;
             _generation++;
+            StopAliveNoLock();
             try { _link.Close(); } catch { }
+        }
+
+        /// <summary>
+        /// 启动保活线程（调用方持 <c>_sync</c>）。只对 TCP / 串口等长连接生效；
+        /// HTTP / 不上报客户端不经过本类。关闭开关或文本留空则不启动。
+        /// </summary>
+        private void StartAliveNoLock()
+        {
+            StopAliveNoLock();
+
+            if (!_cfg.AliveEnabled || string.IsNullOrEmpty(_cfg.AliveText)) return;
+
+            int generation = ++_aliveGeneration;
+            _aliveRunning = true;
+
+            Thread thread = new Thread(() => AliveLoop(generation));
+            thread.IsBackground = true;
+            thread.Name = "MesClient.Alive";
+            thread.Start();
+
+            _aliveThread = thread;
+        }
+
+        /// <summary>
+        /// 停止保活线程（调用方持 <c>_sync</c>）。若当前就是保活线程自身（发送失败收尾，
+        /// 调用方走 <c>OnAliveFailed</c>），不 Join 自己。只停线程，不关连接。
+        /// </summary>
+        private void StopAliveNoLock()
+        {
+            _aliveRunning = false;
+            _aliveGeneration++;
+
+            Thread thread = _aliveThread;
+            _aliveThread = null;
+            if (thread != null && thread != Thread.CurrentThread)
+            {
+                try { thread.Join(500); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// 保活循环：按 <see cref="MesSettings.AliveIntervalMs"/> 原样写 <see cref="MesSettings.AliveText"/>
+        /// （不追加行结束符）。与业务发送共用 <c>_sendLock</c>，不会把业务帧切碎。
+        /// </summary>
+        private void AliveLoop(int generation)
+        {
+            string text = _cfg.AliveText ?? "";
+            if (text.Length == 0) return;
+
+            int interval = Math.Max(100, _cfg.AliveIntervalMs);
+            byte[] payload = _encoding.GetBytes(text);
+            int waited = 0;
+
+            while (_aliveRunning && !_disposed && generation == Volatile.Read(ref _aliveGeneration))
+            {
+                try { Thread.Sleep(50); } catch { }
+                waited += 50;
+                if (waited < interval) continue;
+                waited = 0;
+
+                if (!_connected || _disposed || generation != Volatile.Read(ref _aliveGeneration)) break;
+
+                try
+                {
+                    lock (_sendLock)
+                    {
+                        if (!_connected || _disposed || generation != Volatile.Read(ref _aliveGeneration)) break;
+                        _link.Write(payload, 0, payload.Length);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    OnAliveFailed(generation, ex);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>保活写失败：与业务发送失败同口径，保留原因并断开让上层重连。</summary>
+        private void OnAliveFailed(int generation, Exception ex)
+        {
+            lock (_sync)
+            {
+                if (_disposed || generation != _aliveGeneration || !_aliveRunning) return;
+
+                _lastError = LocCore.F("保活发送失败：{0}", ex.Message);
+                StopReaderNoLock();
+                SetConnected(false);
+            }
+        }
+
+        /// <summary>
+        /// 读静默（200ms 无数据）时冲刷无换行残帧：服务端应答可能不带结束符、
+        /// 也不足 19 字节填充（或自定义格式），靠静默边界吐出最后一段。
+        /// 带换行配置仍按行结束符分帧，静默时不提前吐半行。
+        /// </summary>
+        private void FlushIdleTail()
+        {
+            if (!string.IsNullOrEmpty(_lineEnding)) return;
+
+            List<string> lines = null;
+            lock (_rxBuffer)
+            {
+                if (_rxBuffer.Count > 0)
+                    lines = MesMessageCodec.FlushPending(_rxBuffer, _encoding);
+            }
+
+            if (lines == null) return;
+            for (int i = 0; i < lines.Count; i++)
+                RaiseReply(lines[i]);
+        }
+
+        /// <summary>读线程退出（对端 FIN / 异常）时冲刷缓冲里最后一段残帧。</summary>
+        private void FlushExitTail()
+        {
+            List<string> lines;
+            lock (_rxBuffer)
+            {
+                lines = MesMessageCodec.FlushPending(_rxBuffer, _encoding);
+            }
+
+            for (int i = 0; i < lines.Count; i++)
+                RaiseReply(lines[i]);
         }
 
         private void ReadLoop(int generation)
@@ -210,7 +346,11 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 {
                     int n = _link.Read(_readChunk, 0, _readChunk.Length, 200);
                     if (n < 0) break;
-                    if (n == 0) continue;
+                    if (n == 0)
+                    {
+                        FlushIdleTail();
+                        continue;
+                    }
 
                     List<string> lines;
                     lock (_rxBuffer)
@@ -233,6 +373,9 @@ namespace RFIDPostPro.Infrastructure.Tcp
             // ---- 线程退出后的收尾（C# 不允许在 finally 里 return，所以放在这里）----
             if (generation != Volatile.Read(ref _generation)) return;
 
+            // 当前会话的读循环真正结束：先送出最后一段残帧（对端关闭前可能只发到一半边界）
+            FlushExitTail();
+
             lock (_sync)
             {
                 if (generation != Volatile.Read(ref _generation)) return;
@@ -253,6 +396,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 }
 
                 if (_readerRunning) _lastError = reason;
+                StopAliveNoLock();
                 try { _link.Close(); } catch { }
                 SetConnected(false);
             }

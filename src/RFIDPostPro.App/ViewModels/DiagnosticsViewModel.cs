@@ -1269,12 +1269,18 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (_isMesProbing) return;
 
+            MesSettings mes = _host == null || _host.Settings == null ? null : _host.Settings.Mes;
+            string endingConfig = mes == null
+                ? MesMessageCodec.DefaultLineEnding
+                : (mes.LineEnding ?? MesMessageCodec.DefaultLineEnding);
+
             MesSelfTestOptions options = new MesSelfTestOptions
             {
                 Host = (_mesHostText ?? "").Trim(),
                 Port = ParsePortOr(_mesPortText, 6001),
                 MessageText = "@X" + ((_mesCarrierText ?? "").Trim()) + "&" + ((_mesStationText ?? "").Trim()) + ":OK",
-                LineEndingText = "\\r\\n",
+                // 与生产当前配置一致（默认留空 = 不带换行，旧线实测口径）
+                LineEndingText = endingConfig,
                 ConnectTimeoutMs = 3000,
                 ReplyTimeoutMs = 2000
             };
@@ -1403,9 +1409,9 @@ namespace RFIDPostPro.App.ViewModels
         {
             MesSettings mes = _host == null || _host.Settings == null ? null : _host.Settings.Mes;
 
-            // 行结束符取当前配置：生产发什么，第 1 组就发什么
-            string ending = mes == null ? "\r\n" : MesMessageCodec.ResolveLineEnding(mes);
-            if (ending == null) ending = "\r\n";
+            // 行结束符取当前配置：生产发什么，第 1 组就发什么（默认留空 = 不带换行）
+            string ending = mes == null ? MesMessageCodec.DefaultLineEnding : MesMessageCodec.ResolveLineEnding(mes);
+            if (ending == null) ending = MesMessageCodec.DefaultLineEnding;
 
             return MesProbeRunner.BuildDefaultVariants(
                 (_mesCarrierText ?? "").Trim(), (_mesStationText ?? "").Trim(), ending);

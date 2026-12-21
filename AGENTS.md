@@ -402,6 +402,9 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 藏文界面个别标签显示中文（如「无应答重试」「重发与队列」），而 `verify_packs.py` 还全 PASS | 闸门对「译文 == 原文」直接放行（本意是放过品牌专名），漏翻抄原文的键被静默放过；bo-CN 有 5 条 | `verify_packs.py` 改为只放行 `PROPER_NOUNS` 白名单，其余含中文一律报残留（v0.0.50 已补 bo-CN 5 条）。**改闸门后必须复跑** `verify_packs.py` |
 | 新键从 `\r\n` 转义字符串里提取时被截成空串/半截（`build_keys.py` 键与运行时对不上） | `unescape` 用链式 `.replace("\\\\r", ...)` 逐个替换，`\\r` 在前一轮已被处理产生串扰 | `unescape` 改**单遍扫描**（遇 `\\` 看下一字符一次解开），不要链式 replace（v0.0.50） |
 | 调试助手一打开两个过滤下拉都是空白，看不出当前筛选条件；切语言/刷新后选中的设备名又丢 | 构造里 `_deviceFilter`/`_directionFilter` 未赋初值；`ReloadDeviceOptions` 清空重建 `DeviceOptions` 后没有按 Key 找回选中项 | 构造末尾给默认选中（第一项）；`ReloadDeviceOptions` 记 `previousKey` 重建后按 `Key` 匹配还原，找不到再回落第一项并 `Raise(nameof(DeviceFilter))`（v0.0.50） |
+| MES 现场程序默认口径与旧文档不一致（业务帧带 `\r\n`、无保活、收到 ERR 同毫秒清空积压） | 12-21 旧线现场抓包实测：旧程序业务帧无换行、约每秒裸发 5 字节 `ALIVE`（无换行）、服务端 `REC`/`ERR` 无换行并空格补齐到 19 字节；12-19/21 6001 服务端状态曾变化（无换行帧也被 RST，不能断言“换行是唯一原因”） | 默认 `mes.lineEnding=""`、`aliveEnabled=true/aliveIntervalMs=1000/aliveText="ALIVE"`、`errThrottleMs=1000`；保活/节流全走配置，换线可改；不能把旧版 `\r\n` 默认按行分帧假设写死（v0.0.58） |
+| MES 应答无换行、与欢迎语粘包或被空格填充时永远判超时/把 `Connect Success!` 当应答内容 | 旧线语料：`Connect Success!` 16 字节无换行，首条 `ERR@` 与之粘包；短帧后用空格补到 19 字节（`ERR@X1871&0013:OK  `）；接满/读超时都可能等不到换行 | 接收先剥离 `Connect Success!` 欢迎语；留空 `lineEnding` 下按 `REC`/`ERR` 头识别完整帧、兼容 19 字节填充，并在读超时/退出前 `FlushPending` 冲刷待判定帧；同时保留 CRLF/LF/`HEX:03` 兼容；判断不依赖中文文案（v0.0.58） |
+| 收到 ERR 后同毫秒连续出队补发，积压几千条瞬间打满链路后又频繁断线 | `ResendScheduler` 在 `RetryOnReject=false` 时收到 `ERR` 出队即取下一条，无间隔（12-21 09:13 5.5 秒补发 2604 条，随后 1524 次断线重连） | 收到 ERR 且不重发时按 `mes.errThrottleMs`（默认 1000ms，0=不节流）节流下一条；与保活/无换行分帧配套（v0.0.58） |
 
 ## 授权门禁与顶栏授权胶囊（v0.0.56，改采集起停 / 授权相关前必读）
 
@@ -495,7 +498,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.56**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.58**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -660,6 +663,7 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
+- [ ] **MES 6001 现网联调仍待确认**：v0.0.58 已按旧线口径对齐（无换行 + 每秒 `ALIVE` + ERR 节流），但 6001 的 RST/ERR 是否消失取决于服务端状态与监听进程（待 MES/IT 核实）；12-19 抓包已证“换行导致 RST”不成立。
 - [x] **默认天线映射已按 2026-12-09《天线逐口确认表》预置**（48 口 / 24 站，2 个空口不启用）；
       换线或接线变化后仍需按现场实际核对/更新，改完在「工位映射」页保存生效。
 - [ ] **上报闸门默认关闭**：交付前必须到「通用配置 → MES 对接」打开，否则记录只采集不上报。

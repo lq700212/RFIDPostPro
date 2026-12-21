@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.57-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.58-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置，支持深 / 浅双主题热切换。
@@ -119,7 +119,9 @@ cd 00_ExeBuild
    后 12 字节为芯片 TID 不参与）；上报示例 `@X0028&0006_1:OK`（`0028` 盘子号、`0006_1` 出工位号、`OK` 固定后缀）。
    换线可在「载体号与过滤」改解码方式 / `CarrierDecimalBytes` / 补零宽度。
 4. **MES**：顶栏设置菜单（⚙）→「MES 服务器」改地址与超时；传输方式、报文模板、
-   应答判定在「通用配置 → MES 对接」。**上报闸门默认关闭，联调完记得打开。**
+   应答判定、保活与错误节流在「通用配置 → MES 对接」。**上报闸门默认关闭，联调完记得打开。**
+   默认按旧线现场抓包实测口径：业务帧不带换行（`@X0028&0006_1:OK`）、连接后约每秒发 5 字节裸
+   `ALIVE` 保活（只计不回复）、收到 `ERR` 后按 `errThrottleMs` 节流再发下一条。
    联调或上报失败时用设置菜单 ›「MES 自测」发一帧看回包，先分清是本机字节 / 连接问题还是服务器拒收。
 5. **品牌**：直接编辑 `appsettings.json` 的 `Ui` 段（`CompanyName` / `LineName`），改后重启生效。
 

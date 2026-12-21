@@ -22,15 +22,26 @@ namespace RFIDPostPro.Domain.Protocols
     /// </para>
     ///
     /// <para>
-    /// 【为什么按行切而不是定长读】旧版用定长 17 字节读回复，遇到 19 字节的
-    /// <c>_1</c> 出工位报文就报错断连（1,524 次）。本类按行结束符流式分帧，不假定长度；
-    /// 一次收到多行也能连续吐出（粘包安全）。
+    /// 【为什么同时支持有换行 / 无换行】旧线抓包实测（2026-12-21）：
+    /// 旧版程序发出的业务帧与 <c>ALIVE</c> 都不带 <c>\r\n</c>，服务端回的 19 字节应答
+    /// 用空格填充到定长、也不带换行。配置 <see cref="MesSettings.LineEnding"/> 留空时
+    /// 走无换行分帧：按 <c>REC</c> / <c>ERR</c> 应答头、19 字节空填充边界与下一条起始切帧，
+    /// 残缺尾帧由调用方静默冲刷；配置了换行符时仍按 CR/LF 流式分帧兼容按行读的服务器。
     /// </para>
     /// </summary>
     public static class MesMessageCodec
     {
-        /// <summary>默认行结束符。</summary>
-        public const string DefaultLineEnding = "\r\n";
+        /// <summary>默认行结束符（留空 = 不追加换行，与旧线现场程序实测字节一致）。</summary>
+        public const string DefaultLineEnding = "";
+
+        /// <summary>默认保活报文（旧线抓包实测：每秒一条 5 字节 <c>ALIVE</c>，不带换行）。</summary>
+        public const string DefaultAliveText = "ALIVE";
+
+        /// <summary>服务端建连欢迎语（旧线抓包实测为 16 字节裸文本，可能与首条应答粘连）。</summary>
+        public const string ConnectSuccessBanner = "Connect Success!";
+
+        /// <summary>旧线服务端应答定长（末尾空格补齐到 19 字节，无换行）。</summary>
+        public const int LegacyReplyWidth = 19;
 
         /// <summary>
         /// 默认上行模板：盘子号 + 工位号 + 固定 <c>OK</c>（2026-12-17 客户确认，例
@@ -49,8 +60,8 @@ namespace RFIDPostPro.Domain.Protocols
         /// 从字节缓冲里切出所有完整行（就地移除已消费字节）。
         /// </summary>
         /// <param name="buffer">累积缓冲（会被修改）</param>
-        /// <param name="lineEnding">行结束符（已解析成真实字符）。空 = 不切行，直接返回空列表</param>
-        /// <returns>切出的行（已 Trim，空行已剔除）</returns>
+        /// <param name="lineEnding">行结束符（已解析成真实字符）。空 = 按无换行应答结构分帧</param>
+        /// <returns>切出的行（已剥欢迎语并 Trim，空行已剔除）</returns>
         public static List<string> ExtractLines(List<byte> buffer, string lineEnding)
         {
             return ExtractLines(buffer, lineEnding, Encoding.ASCII);
@@ -60,14 +71,20 @@ namespace RFIDPostPro.Domain.Protocols
         /// 从字节缓冲里切出所有完整行（按指定文本编码解码）。
         /// </summary>
         /// <param name="buffer">累积缓冲（会被修改）</param>
-        /// <param name="lineEnding">行结束符（已解析成真实字符）。空 = 不切行</param>
+        /// <param name="lineEnding">行结束符（已解析成真实字符）。空 = 按无换行应答结构分帧</param>
         /// <param name="encoding">行内容的文本编码（GBK 服务器必须传 GBK，否则中文应答乱码）</param>
         public static List<string> ExtractLines(List<byte> buffer, string lineEnding, Encoding encoding)
         {
             List<string> lines = new List<string>();
-            if (buffer == null || buffer.Count == 0 || string.IsNullOrEmpty(lineEnding)) return lines;
+            if (buffer == null || buffer.Count == 0) return lines;
 
             Encoding encoder = encoding ?? Encoding.ASCII;
+
+            // 配置留空（现场旧线实测口径：业务帧 / ALIVE / 回包都不带换行）：
+            // 走 REC/ERR 头 + 旧线 19 字节空填充 + 粘包边界分帧，兼容带换行的回包时段。
+            if (string.IsNullOrEmpty(lineEnding))
+                return ExtractLinesNoEnding(buffer, encoder, false);
+
             bool loose = lineEnding.IndexOf('\n') >= 0 || lineEnding.IndexOf('\r') >= 0;
 
             // 防御：长时间收不到行结束符时不要无限攒内存
@@ -91,12 +108,196 @@ namespace RFIDPostPro.Domain.Protocols
                     skip = terminator.Length;
                 }
 
-                string line = encoder.GetString(buffer.GetRange(0, cut).ToArray()).Trim();
+                string line = StripBanner(encoder.GetString(buffer.GetRange(0, cut).ToArray())).Trim();
                 buffer.RemoveRange(0, cut + skip);
                 if (line.Length > 0) lines.Add(line);
             }
 
             return lines;
+        }
+
+        /// <summary>
+        /// 静默 / 断开时冲刷无换行缓冲里的残帧（旧线无换行的短应答、被截断的一条）。
+        /// 正常有完整边界的数据由 <see cref="ExtractLines"/> 切走，这里只处理剩下的最后一段。
+        /// </summary>
+        public static List<string> FlushPending(List<byte> buffer, Encoding encoding)
+        {
+            if (buffer == null || buffer.Count == 0) return new List<string>();
+            return ExtractLinesNoEnding(buffer, encoding ?? Encoding.ASCII, true);
+        }
+
+        /// <summary>
+        /// 剥离服务端建连欢迎语 <c>Connect Success!</c>（可重复出现，大小写不敏感）。
+        /// 12-21 现场日志实测欢迎语会与首条 ERR 应答粘成
+        /// <c>Connect Success!ERR@X1872&amp;0016:OK</c>，不剥离会污染应答原文与回显解析。
+        /// </summary>
+        public static string StripBanner(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+
+            string s = text.Trim();
+            while (s.StartsWith(ConnectSuccessBanner, StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(ConnectSuccessBanner.Length).TrimStart();
+            return s;
+        }
+
+        /// <summary>无行结束符分帧：REC/ERR 起点、下一条起点、19 字节空格填充定长、静默冲刷。</summary>
+        private static List<string> ExtractLinesNoEnding(List<byte> buffer, Encoding encoding, bool flush)
+        {
+            List<string> lines = new List<string>();
+            if (buffer == null || buffer.Count == 0) return lines;
+
+            // 防御：长时间收不到可识别边界时不要无限攒内存
+            if (buffer.Count > 65536) buffer.Clear();
+
+            while (buffer.Count > 0)
+            {
+                // 1. 去掉前导空白（旧线应答以空格补齐到 19 字节，连续记录之间会夹空格/换行）
+                int lead = 0;
+                while (lead < buffer.Count && IsAsciiSpace(buffer[lead])) lead++;
+                if (lead > 0) buffer.RemoveRange(0, lead);
+                if (buffer.Count == 0) break;
+
+                // 2. 剥离欢迎语（可能单独到达，也可能与首条应答粘连）
+                int banner = MatchConnectBanner(buffer);
+                if (banner == 2)
+                {
+                    buffer.RemoveRange(0, ConnectSuccessBanner.Length);
+                    continue;
+                }
+                if (banner == 1)
+                {
+                    // 只收到欢迎语前几个字节：等后续；静默冲刷时说明没有可读应答，丢弃
+                    if (flush) buffer.Clear();
+                    break;
+                }
+
+                // 3. 回包带 CR/LF（服务端某些时段 / 配置兼容）：按行切一行
+                int crlfSkip;
+                int crlfCut = FindCrLf(buffer, out crlfSkip);
+                if (crlfCut >= 0)
+                {
+                    AddDecodedLine(lines, encoding, buffer.GetRange(0, crlfCut).ToArray());
+                    buffer.RemoveRange(0, crlfCut + crlfSkip);
+                    continue;
+                }
+
+                // 4. 找 REC / ERR 应答头；前面是残片或噪声就丢掉
+                int start = FindReplyStart(buffer, 0);
+                if (start < 0)
+                {
+                    // 没有关键字头（自定义格式整段文本）：静默时整段吐一行，否则等后续
+                    if (flush)
+                    {
+                        AddDecodedLine(lines, encoding, buffer.ToArray());
+                        buffer.Clear();
+                    }
+                    break;
+                }
+                if (start > 0)
+                {
+                    buffer.RemoveRange(0, start);
+                }
+
+                // 5. 粘包：下一条 REC/ERR 头之前的字节就是当前这条完整应答
+                int next = FindReplyStart(buffer, 3);
+                if (next > 0)
+                {
+                    AddDecodedLine(lines, encoding, buffer.GetRange(0, next).ToArray());
+                    buffer.RemoveRange(0, next);
+                    continue;
+                }
+
+                // 6. 旧线服务端固定补空格到 19 字节（ERR@X1871&0013:OK␠␠）：
+                //    到第 19 字节且是空格填充就能立刻切出，不必等下一条或静默
+                if (buffer.Count >= LegacyReplyWidth && buffer[LegacyReplyWidth - 1] == (byte)' ')
+                {
+                    AddDecodedLine(lines, encoding, buffer.GetRange(0, LegacyReplyWidth).ToArray());
+                    buffer.RemoveRange(0, LegacyReplyWidth);
+                    continue;
+                }
+
+                // 7. 无填充短应答 / 长工位号：等后续字节；静默/断开时冲刷整段
+                if (flush)
+                {
+                    AddDecodedLine(lines, encoding, buffer.ToArray());
+                    buffer.Clear();
+                }
+                break;
+            }
+
+            return lines;
+        }
+
+        private static void AddDecodedLine(List<string> lines, Encoding encoding, byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0) return;
+            string line = StripBanner(encoding.GetString(bytes)).Trim();
+            if (line.Length > 0) lines.Add(line);
+        }
+
+        private static bool IsAsciiSpace(byte b)
+        {
+            return b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n';
+        }
+
+        /// <summary>找第一个 CR 或 LF；CRLF 时把 LF 一起算进去。</summary>
+        private static int FindCrLf(List<byte> buffer, out int skip)
+        {
+            skip = 1;
+            for (int i = 0; i < buffer.Count; i++)
+            {
+                byte b = buffer[i];
+                if (b == (byte)'\n') return i;
+                if (b == (byte)'\r')
+                {
+                    skip = (i + 1 < buffer.Count && buffer[i + 1] == (byte)'\n') ? 2 : 1;
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>找下一个 REC / ERR 应答头位置；找不到返回 -1。</summary>
+        private static int FindReplyStart(List<byte> buffer, int from)
+        {
+            if (buffer == null) return -1;
+            int start = Math.Max(0, from);
+            for (int i = start; i + 2 < buffer.Count; i++)
+            {
+                if (MatchAscii(buffer, i, "REC") || MatchAscii(buffer, i, "ERR")) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>缓冲开头是否匹配欢迎语：0 = 不匹配，1 = 只到了前缀一半（等后续），2 = 完整匹配。</summary>
+        private static int MatchConnectBanner(List<byte> buffer)
+        {
+            string banner = ConnectSuccessBanner;
+            int count = Math.Min(buffer.Count, banner.Length);
+            for (int i = 0; i < count; i++)
+            {
+                byte b = buffer[i];
+                if (b >= (byte)'a' && b <= (byte)'z') b = (byte)(b - 32);
+                byte want = (byte)banner[i];
+                if (want >= (byte)'a' && want <= (byte)'z') want = (byte)(want - 32);
+                if (b != want) return 0;
+            }
+            return buffer.Count >= banner.Length ? 2 : 1;
+        }
+
+        private static bool MatchAscii(List<byte> buffer, int offset, string text)
+        {
+            if (offset < 0 || offset + text.Length > buffer.Count) return false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                byte b = buffer[offset + i];
+                if (b >= (byte)'a' && b <= (byte)'z') b = (byte)(b - 32);
+                byte want = (byte)text[i];
+                if (want >= (byte)'a' && want <= (byte)'z') want = (byte)(want - 32);
+                if (b != want) return false;
+            }
+            return true;
         }
 
         /// <summary>
@@ -208,6 +409,9 @@ namespace RFIDPostPro.Domain.Protocols
         /// <returns>判定结果；认不出或与在途记录无关时为 null</returns>
         public static MesReply ClassifyReply(string line, MesSettings settings, ReadRecord inFlight)
         {
+            line = StripBanner(line ?? "");
+            if (line.Length == 0) return null;
+
             MesReply reply = ClassifyKeywords(line, settings);
             if (reply == null) return null;
 
@@ -267,10 +471,14 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (string.IsNullOrWhiteSpace(line)) return null;
 
-            MesReply echo = ParseEcho(line.Trim());
+            // 先剥服务端欢迎语（旧线 / 12-21 日志实测会与首条 ERR 粘连），再按老格式 / 关键字粗判。
+            string s = StripBanner(line);
+            if (string.IsNullOrEmpty(s)) return null;
+
+            MesReply echo = ParseEcho(s.TrimEnd());
             return echo != null
                 ? echo
-                : ClassifyKeywords(line, settings);
+                : ClassifyKeywords(s, settings);
         }
 
         /// <summary>
@@ -281,7 +489,8 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (string.IsNullOrWhiteSpace(line) || settings == null) return null;
 
-            string s = line.Trim();
+            string s = StripBanner(line).Trim();
+            if (s.Length == 0) return null;
 
             MesResult result;
             if (ContainsAny(s, settings.FailureKeywords))
@@ -306,7 +515,8 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (string.IsNullOrWhiteSpace(line)) return null;
 
-            string s = line.Trim();
+            string s = StripBanner(line).TrimEnd();
+            if (s.Length == 0) return null;
 
             MesResult result;
             int bodyStart;
