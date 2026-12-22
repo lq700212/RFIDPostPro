@@ -209,7 +209,7 @@ namespace RFIDPostPro.Business
         public event EventHandler RunningChanged;
 
         /// <summary>
-        /// 启动采集被授权门禁拒绝（<see cref="Start"/> 内 <see cref="LicenseGate.IsProductionAllowed"/> 为 false）。
+        /// 启动采集被授权门禁拒绝（<see cref="Start"/> 内 <see cref="LicenseGate.CheckFeature"/> 为 false）。
         /// 界面据此标记"被授权拦截停采"，激活成功后自动恢复采集；用户主动暂停不会触发本事件。
         /// </summary>
         public event EventHandler LicenseBlocked;
@@ -381,6 +381,7 @@ namespace RFIDPostPro.Business
 
             // —— 上报调度 ——
             _resend = new ResendScheduler(_mesClient, _pending, _settings.Business, _settings.Mes, NextSequence);
+            _resend.EnforceLicense = true; // 生产装配启用上报前多点授权校验（测试直建默认关闭）
             _resend.RecordUpdated += OnRecordUpdated;
             _resend.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
             _resend.Trace += (s, e) =>
@@ -406,8 +407,8 @@ namespace RFIDPostPro.Business
         /// <summary>
         /// 启动采集（连设备、开始轮询与上报）。
         /// <para>
-        /// 【授权门禁】未激活 / 已过期 / 设备指纹异常时拒绝启动（唯一判定口
-        /// <see cref="LicenseGate.IsProductionAllowed"/>），写日志并通知界面；
+        /// 【授权门禁】未激活 / 已过期 / 设备指纹异常 / 自校验失败时拒绝启动（唯一判定口
+        /// <see cref="LicenseGate.CheckFeature"/>），写日志并通知界面；
         /// 不改变 _running。调用前宿主应在 UI 线程调过 <see cref="LicenseGate.Refresh"/>。
         /// </para>
         /// </summary>
@@ -417,8 +418,9 @@ namespace RFIDPostPro.Business
             {
                 if (_running || _disposed) return;
 
-                // 授权门禁兜底：任何路径调 Start 都必须再过一次，避免绕过界面检查假启动
-                if (!LicenseGate.IsProductionAllowed())
+                // 授权门禁兜底：任何路径调 Start 都必须再过一次，避免绕过界面检查假启动。
+                // 用 CheckFeature(1) 而不是单点 bool：native 按 feature 独立判定并返回令牌。
+                if (!LicenseGate.CheckFeature(1))
                 {
                     string message = LocCore.F("授权校验未通过（{0}），已拒绝启动采集", DescribeLicenseState());
                     _logger.Write(message);

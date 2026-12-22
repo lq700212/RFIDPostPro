@@ -26,7 +26,8 @@
     </Grid.RowDefinitions>
 
     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="24,20,24,16">
-      <StackPanel>
+      <!-- 标签列共享尺寸：按当前语言最长标签自适应宽度，避免英文/俄文/泰文等被固定列宽裁掉首字母 -->
+      <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- 当前连接状态 + 测试 -->
         <Grid Margin="0,0,0,16">
@@ -55,13 +56,14 @@
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="MesLabel" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="100" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc 'IP : 端口'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
                    FontFamily="{DynamicResource Fn.MonoFont}"
@@ -76,12 +78,13 @@
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="MesLabel" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc '传输方式'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <Border Grid.Column="1" Height="40"
                   Background="{DynamicResource InputBrush}"
@@ -96,12 +99,13 @@
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="MesLabel" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc '上报超时'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <StackPanel Grid.Column="1" Orientation="Horizontal">
             <TextBox Style="{StaticResource AppTextBox}" Width="120"
@@ -136,9 +140,16 @@
 
         <Border Style="{StaticResource AppSeparator}" Margin="0,4,0,12" />
 
-        <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                   TextWrapping="Wrap" LineHeight="21" Margin="116,0,0,0"
-                   Text="{loc:Loc '传输方式、报文模板、应答关键字属于工程配置，在「通用配置」页（需最高权限账号）里改；这里只改地址与超时。'}" />
+        <!-- 说明与输入框列左缘对齐（标签列共享尺寸，宽度随语言变化） -->
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="MesLabel" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="1" FontSize="13" Foreground="{DynamicResource MutedBrush}"
+                     TextWrapping="Wrap" LineHeight="21"
+                     Text="{loc:Loc '传输方式、报文模板、应答关键字属于工程配置，在「通用配置」页（需最高权限账号）里改；这里只改地址与超时。'}" />
+        </Grid>
       </StackPanel>
     </ScrollViewer>
 

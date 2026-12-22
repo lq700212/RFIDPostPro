@@ -30,5 +30,15 @@
     <ProjectReference Include="..\..\src\RFIDPostPro.Infrastructure\RFIDPostPro.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\RFIDPostPro.Business\RFIDPostPro.Business.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 授权核 native DLL（Business 引用 Kaleidoscope.Security；测试若触碰 LicenseGate 需要它在输出目录） -->
+    <Content Include="..\..\00_ExeBuild\KxSecurityNative.dll" Link="KxSecurityNative.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="BuildNativeSecurity" BeforeTargets="Build">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />
+  </Target>
 
 </Project>

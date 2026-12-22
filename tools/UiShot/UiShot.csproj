@@ -43,5 +43,15 @@
     <Resource Include="..\..\src\RFIDPostPro.App\Assets\app.ico" Link="Assets\app.ico" />
     <Resource Include="..\..\src\RFIDPostPro.App\Assets\app-64.png" Link="Assets\app-64.png" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 授权核 native DLL（Release 发布由 build-release 换 guard 版；这里保证开发/离屏工具能加载） -->
+    <Content Include="..\..\00_ExeBuild\KxSecurityNative.dll" Link="KxSecurityNative.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="BuildNativeSecurity" BeforeTargets="Build">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />
+  </Target>
 
 </Project>

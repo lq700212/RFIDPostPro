@@ -1,28 +1,35 @@
 ﻿# =============================================================================
-# RFIDPostPro Release 打包脚本（Release 构建 -> Obfuscar 混淆 -> 回归 -> zip）
+# RFIDPostPro Release 打包脚本
+#   Release 构建 -> Obfuscar 混淆 -> guard native -> 代码签名 -> 完整性清单
+#   -> 混淆后 golden 回归 -> 组装 -> zip -> 冒烟 -> SHA256SUMS
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -SkipBuild
+#   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -SkipSign
+#   （正式证书：-CertPfx xxx.pfx -CertPwd *** 或环境变量 RFID_SIGN_PFX / RFID_SIGN_PWD）
 #
 # 产物：
-#   artifacts\RFIDPostPro-<版本>-win-x64.zip        发布包（zip 根目录直接放文件）
+#   artifacts\RFIDPostPro-<版本>-win-x64.zip        发布包（根目录直接放文件）
 #   artifacts\SHA256SUMS-<版本>.txt                 zip 与包内全部文件的 SHA256
 #   artifacts\release-raw / release-obf           中间产物（便于排查，不随包分发）
 #
 # 说明：
-#   - 版本号默认读 src\RFIDPostPro.App\RFIDPostPro.App.csproj 的 <Version>。
-#   - 混淆配置用 artifacts\obfuscar.xml；脚本会把其中写死的仓库根路径替换成当前仓库路径，
-#     生成 artifacts\obfuscar.resolved.xml 再交给 Obfuscar。
-#   - 发布包只含 Release 程序文件 + appsettings.json（取自 00_ExeBuild），
-#     不含 .pdb / 测试程序 / LicenseSignKey.dat。
-#   - 混淆后先跑 golden 用例回归，再把 zip 解压到临时目录启动冒烟。
+#   - native 授权核 KxSecurityNative.dll 在发布包里是 **ReleaseGuard 版**（KX_RELEASE_GUARD：
+#     integrity.dat 清单签名/文件哈希自校验 + 反调试）；普通 dotnet build 产出的是非 guard 版。
+#   - 未指定证书时自动使用（或首次生成）自签开发证书 %USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx，
+#     只用于打通签名→清单→打包流程；正式发布请换 OV/EV 证书（自签在客户机默认不受信任）。
+#   - integrity.dat 的签名覆盖顺序：签名后文件哈希 -> 清单 -> 同私钥签名 -> 打包。
 # =============================================================================
 [CmdletBinding()]
 param(
     [string]$Version,
     [switch]$SkipBuild,
-    [switch]$SkipSmoke
+    [switch]$SkipSmoke,
+    [switch]$SkipSign,
+    [string]$CertPfx = '',
+    [string]$CertPwd = '',
+    [string]$TimestampUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,9 +41,32 @@ $obfuscarExe = Join-Path $artifacts 'tools\obfuscar-2.2.50\pkg\tools\Obfuscar.Co
 $obfuscarXml = Join-Path $artifacts 'obfuscar.xml'
 $rawDir = Join-Path $artifacts 'release-raw'
 $obfDir = Join-Path $artifacts 'release-obf'
+$nativeScript = Join-Path $PSScriptRoot 'build-native.ps1'
+$signerProj = Join-Path $root 'tools\IntegritySigner\IntegritySigner.csproj'
+$signerExe = Join-Path $root 'tools\IntegritySigner\bin\Release\net472\IntegritySigner.exe'
+$keyDir = Join-Path $root 'tools\LicenseIssuer'
+
+# 发布包内受完整性保护的自家程序集（顺序固定，清单逐行）
+$ownFiles = @(
+    'RFIDPostPro.exe',
+    'RFIDPostPro.Domain.dll',
+    'RFIDPostPro.Infrastructure.dll',
+    'RFIDPostPro.Business.dll',
+    'Kaleidoscope.dll',
+    'Kaleidoscope.UI.dll',
+    'KxSecurityNative.dll'
+)
 
 function Step([string]$msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Fail([string]$msg) { throw "[build-release] $msg" }
+
+function Find-Signtool {
+    $candidates = @(Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64\signtool.exe' } |
+        Where-Object { Test-Path $_ })
+    if ($candidates.Count -eq 0) { return $null }
+    return $candidates[0]
+}
 
 # ---- 0. 版本号与前置检查 ----
 if (-not $Version) {
@@ -46,6 +76,7 @@ if (-not $Version) {
 if (-not $Version) { Fail '无法从 RFIDPostPro.App.csproj 读取 <Version>' }
 if (-not (Test-Path $obfuscarExe)) { Fail "找不到 Obfuscar：$obfuscarExe" }
 if (-not (Test-Path $obfuscarXml)) { Fail "找不到混淆配置：$obfuscarXml" }
+if (-not (Test-Path $nativeScript)) { Fail "找不到 native 构建脚本：$nativeScript" }
 
 $stageDir = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64"
 $zipPath = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64.zip"
@@ -98,13 +129,81 @@ $xmlText = $xmlText.Replace('E:\Project\RFIDPostPro', $root)
 if ($LASTEXITCODE -ne 0) { Fail "Obfuscar 失败（退出码 $LASTEXITCODE），详见 artifacts\obfuscar.log" }
 if (-not (Test-Path (Join-Path $obfDir 'RFIDPostPro.exe'))) { Fail 'Obfuscar 未产出 release-obf\RFIDPostPro.exe' }
 
-# ---- 5. 补齐依赖 ----
+# ---- 5. 补齐未参与的第三方依赖 ----
 Step '把未参与的第三方依赖补进 release-obf'
 Get-ChildItem $rawDir -File | Where-Object { -not (Test-Path (Join-Path $obfDir $_.Name)) } | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $obfDir $_.Name) -Force
 }
 
-# ---- 5.1 混淆后 golden 用例回归 ----
+# ---- 5.0 构建 ReleaseGuard native 授权核（自校验 + 反调试）覆盖进 release-obf ----
+Step '构建 ReleaseGuard 版 KxSecurityNative.dll'
+& powershell -NoProfile -ExecutionPolicy Bypass -File $nativeScript -Configuration Release -ReleaseGuard -OutDir $obfDir -Force
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $obfDir 'KxSecurityNative.dll'))) { Fail 'ReleaseGuard native 构建失败' }
+
+# ---- 5.1 代码签名（签名后哈希才进完整性清单） ----
+if ($SkipSign) {
+    Step '跳过代码签名（-SkipSign）'
+} else {
+    Step '代码签名'
+    $signtool = Find-Signtool
+    if (-not $signtool) { Fail '找不到 signtool.exe（需要 Windows 10/11 SDK）' }
+
+    $pwdPlain = if ($CertPwd) { $CertPwd } elseif ($env:RFID_SIGN_PWD) { $env:RFID_SIGN_PWD } else { 'rfidpostpro-dev' }
+    $pfxPath = if ($CertPfx) { $CertPfx } elseif ($env:RFID_SIGN_PFX) { $env:RFID_SIGN_PFX } else {
+        Join-Path $env:USERPROFILE '.rfidpostpro\rfidpostpro-dev.pfx'
+    }
+    if (-not (Test-Path $pfxPath)) {
+        if ($CertPfx -or $env:RFID_SIGN_PFX) { Fail "指定的签名证书不存在：$pfxPath" }
+        Write-Host '  未找到开发自签证书，首跑自动生成自签代码签名证书（仅开发流程用）'
+        New-Item -ItemType Directory -Force -Path (Split-Path $pfxPath) | Out-Null
+        $sec = ConvertTo-SecureString -String $pwdPlain -AsPlainText -Force
+        $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=RFIDPostPro Dev Self-Signed' `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
+        Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $sec | Out-Null
+    }
+    foreach ($f in $ownFiles) {
+        $p = Join-Path $obfDir $f
+        if (-not (Test-Path $p)) { Fail "待签名文件不存在：$p" }
+        $args = @('sign', '/fd', 'sha256', '/f', $pfxPath, '/p', $pwdPlain)
+        if ($TimestampUrl) { $args += @('/tr', $TimestampUrl, '/td', 'sha256') }
+        $args += $p
+        & $signtool @args | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "signtool 签名失败：$f（退出码 $LASTEXITCODE）" }
+        $sig = Get-AuthenticodeSignature $p
+        if ($null -eq $sig.SignerCertificate) { Fail "签名验证未通过：$f（$($sig.Status)）" }
+    }
+    Write-Host ("  已签名 {0} 个文件（证书：{1}）" -f $ownFiles.Count, (Split-Path $pfxPath -Leaf))
+}
+
+# ---- 5.2 生成并签名完整性清单 integrity.dat ----
+Step '生成并签名完整性清单 integrity.dat'
+& dotnet build $signerProj -c Release --nologo -v q | Out-Null
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $signerExe)) { Fail 'IntegritySigner 构建失败' }
+$keyFile = Get-ChildItem $keyDir -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne 'README.md' -and $_.Name -ne 'LicenseIssuer.exe' } |
+    Select-Object -First 1
+if (-not $keyFile) { Fail "找不到签发私钥（$keyDir）：无法签完整性清单" }
+
+$entries = New-Object System.Collections.Generic.List[string]
+$entries.Add('RFIDPOSTPRO-INTEGRITY-V1')
+foreach ($f in $ownFiles) {
+    $p = Join-Path $obfDir $f
+    if (-not (Test-Path $p)) { Fail "完整性清单缺少文件：$f" }
+    $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant()
+    $entries.Add("$h  $f")
+}
+$unsignedText = ($entries -join "`n") + "`n"
+$unsignedFile = Join-Path $artifacts 'integrity.unsigned.txt'
+$sigFile = Join-Path $artifacts 'integrity.sig.b64'
+[IO.File]::WriteAllText($unsignedFile, $unsignedText, (New-Object Text.UTF8Encoding($false)))
+& $signerExe $unsignedFile $keyFile.FullName $sigFile
+if ($LASTEXITCODE -ne 0) { Fail "integrity 签名失败（退出码 $LASTEXITCODE）" }
+$sigB64 = ([IO.File]::ReadAllText($sigFile, [Text.Encoding]::UTF8)).Trim()
+$integrityText = $unsignedText + 'SIG ' + $sigB64 + "`n"
+[IO.File]::WriteAllText((Join-Path $obfDir 'integrity.dat'), $integrityText, (New-Object Text.UTF8Encoding($false)))
+Write-Host ("  integrity.dat：{0} 个受保护文件" -f $ownFiles.Count)
+
+# ---- 5.3 混淆后 golden 用例回归 ----
 Step '运行混淆后的 golden 用例'
 $testExe = Join-Path $obfDir 'RFIDPostPro.Tests.exe'
 if (-not (Test-Path $testExe)) { Fail '混淆输出中没有 RFIDPostPro.Tests.exe' }
@@ -116,20 +215,24 @@ $testLog = Join-Path $artifacts 'tests-obf.log'
 if ($testExit -ne 0) { Fail "混淆后 golden 用例失败（退出码 $testExit），详见 artifacts\tests-obf.log" }
 
 # ---- 6. 组装发布目录 ----
-Step '组装发布目录（混淆输出 + appsettings.json）'
+Step '组装发布目录（混淆输出 + integrity.dat + appsettings.json）'
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Get-ChildItem $obfDir -File | Where-Object {
     ($rawExt -contains $_.Extension.ToLowerInvariant()) -and ($_.Name -notlike 'RFIDPostPro.Tests*')
 } | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $stageDir $_.Name) -Force
 }
+Copy-Item (Join-Path $obfDir 'integrity.dat') (Join-Path $stageDir 'integrity.dat') -Force
 Copy-Item (Join-Path $exeDir 'appsettings.json') (Join-Path $stageDir 'appsettings.json') -Force
 if (-not (Test-Path (Join-Path $stageDir 'appsettings.json'))) { Fail '发布目录缺少 appsettings.json' }
+if (-not (Test-Path (Join-Path $stageDir 'integrity.dat'))) { Fail '发布目录缺少 integrity.dat' }
 
 $forbidden = @(Get-ChildItem $stageDir -Recurse -File | Where-Object {
     ($_.Extension.ToLowerInvariant() -eq '.pdb') -or
     ($_.Name -like 'RFIDPostPro.Tests*') -or
-    ($_.Name -eq 'LicenseSignKey.dat')
+    ($_.Name -like '*LicenseSignKey*') -or
+    ($_.Name -like 'LicenseIssuer*') -or
+    ($_.Name -like '*.cs')
 })
 if ($forbidden.Count -gt 0) {
     Fail ('发布目录含禁止分发的文件：' + (($forbidden | ForEach-Object { $_.Name }) -join ', '))

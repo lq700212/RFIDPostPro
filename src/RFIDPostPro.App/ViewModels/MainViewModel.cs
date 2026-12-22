@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.62";
+        private string _footVersionText = "v0.0.64";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -494,7 +494,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.62";
+                    return "v0.0.64";
                 }
             }
         }
@@ -686,7 +686,7 @@ namespace RFIDPostPro.App.ViewModels
             RefreshTopBar();
             RefreshFoot();
 
-            if (_licenseBlocked && LicenseGate.IsProductionAllowed())
+            if (_licenseBlocked && LicenseGate.CheckFeature(1))
             {
                 _licenseBlocked = false;
                 _host.Start();   // 成功启动会触发 RunningChanged → 再次刷新顶栏
@@ -829,7 +829,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.62";
+                FootVersionText = "v0.0.64";
             }
         }
 
@@ -838,7 +838,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <para>
         /// 【为什么不能每秒调 LicenseGate.Refresh】Refresh 会采集 WMI 指纹并读写授权文件，
         /// 只在 UI 线程且低频调（库口径：启动 / 每小时巡检 / 激活成功后）。
-        /// 每秒这里只读缓存态 IsProductionAllowed（零 IO），到点才 Refresh 一次。
+        /// 每秒这里只调 CheckFeature(2)（native 轻量判定，零 WMI/文件扫描），到点才 Refresh 一次。
         /// </para>
         /// </summary>
         private void OnSecondTick()
@@ -849,7 +849,7 @@ namespace RFIDPostPro.App.ViewModels
             // 轻量检查只读缓存态（零 IO）；试用跨日瞬间刷一次 Refresh 把状态落成 Expired，
             // 避免必须等满一小时的巡检周期才停采。
             bool trialPastExpiry = IsTrialPastExpiry();
-            if (_host.IsRunning && (!LicenseGate.IsProductionAllowed() || trialPastExpiry))
+            if (_host.IsRunning && (!LicenseGate.CheckFeature(2) || trialPastExpiry))
             {
                 if (trialPastExpiry) LicenseGate.Refresh();
                 StopCollectingByLicense();
@@ -861,7 +861,7 @@ namespace RFIDPostPro.App.ViewModels
             LicenseGate.Refresh();
             _nextLicenseRefreshAt = DateTime.UtcNow.Add(LicenseRefreshInterval);
 
-            if (_host.IsRunning && !LicenseGate.IsProductionAllowed())
+            if (_host.IsRunning && !LicenseGate.CheckFeature(2))
                 StopCollectingByLicense();
             else
                 RefreshTopBar();   // 重算授权胶囊（试用剩余天数跨天、状态变化）
@@ -987,7 +987,7 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     // 恢复采集前在 UI 线程重算授权（Refresh 禁止每秒调，只在用户动作节点调）
                     RefreshLicenseNow();
-                    if (!LicenseGate.IsProductionAllowed())
+                    if (!LicenseGate.CheckFeature(1))
                     {
                         _licenseBlocked = true;
                         string message = Loc.F("授权校验未通过（{0}），无法启动采集", DescribeLicenseStateLabel());
@@ -996,7 +996,7 @@ namespace RFIDPostPro.App.ViewModels
                     }
                     else
                     {
-                        _host.Start();   // Start 内还会再查一次 IsProductionAllowed 兜底
+                        _host.Start();   // Start 内还会再查一次 CheckFeature(1) 兜底
                         Logs?.AppendNotice(Loc.T("已恢复采集"));
                     }
                 }

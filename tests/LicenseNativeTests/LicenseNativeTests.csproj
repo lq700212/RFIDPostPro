@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- =========================================================================
+    LicenseNativeTests —— 授权核 native 化对照/回归（控制台，退出码非 0 即失败）
+    · native 指纹/挑战/设备码 vs 旧托管实现一致
+    · 状态机五态（未激活/试用/永久/到期/指纹不符）+ 回拨 + 清激活
+    · 多点特性校验 CheckFeature 与 SelfCheck
+    · 私钥存在时（本机签发机）走真实签发 → 激活全链路；无密钥的机器自动跳过该段
+    ========================================================================= -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>LicenseNativeTests</RootNamespace>
+    <AssemblyName>LicenseNativeTests</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Management" />
+    <Reference Include="System.Security" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 授权核薄封装来自库（别名 kx：避免与本工程链接的 Full 版 Codec 重名） -->
+    <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj">
+      <Aliases>kx</Aliases>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 旧托管完整实现（仅测试对照/签发测试码用，不进发布包） -->
+    <Compile Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Security\LicenseCodec.Full.cs" Link="Shared\LicenseCodec.Full.cs" />
+    <Compile Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Security\LicenseIssuerCore.cs" Link="Shared\LicenseIssuerCore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\00_ExeBuild\KxSecurityNative.dll" Link="KxSecurityNative.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="BuildNativeSecurity" BeforeTargets="Build">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />
+  </Target>
+</Project>

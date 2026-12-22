@@ -53,7 +53,6 @@ namespace LocSwitchTest
 
                 app.Resources["BoolToVis"] = new TrueToVisibilityConverter();
                 app.Resources["InverseBool"] = new InverseBoolConverter();
-                app.Resources["FilterValue"] = new FilterValueConverter();
                 app.Resources["StringToVis"] = new StringToVisibilityConverter();
                 app.Resources["ConnToBrush"] = new ConnectionToBrushConverter();
                 app.Resources["ConnToDimBrush"] = new ConnectionToDimBrushConverter();

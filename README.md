@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.62-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.64-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -95,9 +95,12 @@ cd 00_ExeBuild
 
 - 运行时：**.NET Framework 4.7.2**（Win10/11 自带，无需安装）。
 - 构建需要 .NET SDK；用 Visual Studio 2019+ 打开根目录 `RFIDPostPro.sln` 亦可，`RFIDPostPro.App` 已排在项目列表首位，直接 F5。
+- 构建还会编译 `native/KxSecurityNative`（授权核 C++ x64 DLL），需要 Visual Studio 安装**「使用 C++ 的桌面开发」**工作负载；
+  `dotnet build` 会自动调用 `scripts/build-native.ps1`，未装 C++ 工具链会构建失败（不是可选组件）。
 - 已经克隆但没拉子模块：`git submodule update --init --recursive`。
 
-**部署**：把整个 `00_ExeBuild\` 目录拷到工控机即可，`appsettings.json` 与 `data/` 跟 exe 放在一起。
+**部署**：把整个 `00_ExeBuild\` 目录拷到工控机即可（须包含 `KxSecurityNative.dll`，与 exe 同级），
+`appsettings.json` 与 `data/` 跟 exe 放在一起。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
 
 ## 首次配置
 
@@ -162,10 +165,13 @@ RFIDPostPro/
 │   ├── RFIDPostPro.Business/         # 业务编排（零 UI 依赖）
 │   └── RFIDPostPro.App/              # WPF 宿主（Views / ViewModels / Themes）
 ├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
+├── native/KxSecurityNative/          # 授权核（纯 C++ x64 DLL：指纹/验签/状态机/水位/多点校验/自校验/反调试）
 ├── Docs/                             # 调研与设计文档（业务口径的事实来源）
+├── scripts/                          # build-release.ps1（发布加固链）/ build-native.ps1（native 构建）
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
-├── tools/                            # 图标生成、README 截图、MES 模拟器
-├── 00_ExeBuild/                      # 编译输出兼运行目录
+├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验）
+├── tools/                            # 图标生成、README 截图、MES 模拟器、IntegritySigner（构建期清单签名）
+├── 00_ExeBuild/                      # 编译输出兼运行目录（含 KxSecurityNative.dll）
 ├── RFIDPostPro.sln                   # 唯一解决方案入口
 └── CHANGELOG.md
 ```
@@ -183,12 +189,14 @@ RFIDPostPro/
 | 全断线只加顶部横幅 | 现场未接设备是常态，遮屏会让配置入口一起消失 |
 | 只实例化当前页 | 避免无障碍树重复节点，也让不可见页面的订阅与动画不空转 |
 | 弹窗圆角交给通讯库 | WPF 的 `Border.CornerRadius` 不裁子元素，库基类已内置圆角 Clip 开关，一处设置全部弹窗生效 |
+| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希 + 反调试 + 多点 `CheckFeature`，把绕过成本抬到逆向级别（离线，不依赖网络） |
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [00_项目总纲](Docs/00_项目总纲.md) | 项目文档（唯一）：业务语义、架构、协议、现场配置、联调、状态与待确认 |
+| [反编译防护与授权加固方案](Docs/01_反编译防护与授权加固方案.md) | 加固设计、D1–D4 决策记录、Phase 0–4 进度（native 授权核 / 完整性清单 / 签名） |
 | [ui_design_mockups_v2.html](Docs/ui_design_mockups_v2.html) | 可交互的界面设计稿 |
 | [控件语义索引](ThirdParty/Kaleidoscope/Kaleidoscope.UI/agent-index/UI_INDEX.md) | 库内 62 个控件 + 可检索样式键的中文别名速查（`kx_ui_index.py --find` 检索，`overrides.json` 手工维护） |
 | [控件画廊](ThirdParty/Kaleidoscope/Kaleidoscope.UI/GALLERY.md) | 17 张库控件实拍图（弹窗/按钮/状态/输入/卡片/表格/导航/环形图…），按场景分组，看效果先翻这里 |
@@ -201,8 +209,11 @@ RFIDPostPro/
 - 载体号默认取 24 字节 EPC 前 12 字节大端转十进制、不足 4 位左补零（后 12 字节为 TID）；换线标签编码不同时，在「通用配置 → 载体号与过滤」调整解码、`CarrierDecimalBytes` 与补零宽度，不改代码。
 - 报表 / 统计功能暂未提供，当前为查询 + 导出。
 - 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、记录归档回放、手动补过账。
+- 授权加固为**离线方案**：未做在线激活/周期回连（现场工控机常无外网，D1=B）；正式发布前应把自签开发证书换为 OV/EV 代码签名证书（`scripts\build-release.ps1 -CertPfx ... -CertPwd ... -TimestampUrl ...`）。
 
 ## 依赖
 
 - [Kaleidoscope](https://github.com/lq700212/kaleidoscope)：通讯队列、设备服务基类、WPF 弹窗基类与部分控件（git submodule）。
 - .NET Framework 4.7.2（系统自带）。
+- 授权核原生 DLL `KxSecurityNative.dll`（源码 `native/KxSecurityNative`，需 VS C++ 工具链构建；随 exe 同级部署）。
+- 运行时零额外依赖（native 使用 `/MT` 静态 CRT）。

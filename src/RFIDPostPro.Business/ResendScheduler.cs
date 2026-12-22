@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
+using Kaleidoscope.Security;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
@@ -164,6 +165,12 @@ namespace RFIDPostPro.Business
             }
         }
 
+        /// <summary>
+        /// 是否启用多头授权校验（feature 3）。由 AppHost 装配后设为 true；
+        /// 默认 false 供单元测试（golden 用例）在无授权状态下直接验证上报/重发逻辑。
+        /// </summary>
+        public bool EnforceLicense { get; set; }
+
         /// <summary>有新记录入队时调用，唤醒上报线程（不必等轮询周期）。</summary>
         public void NotifyEnqueued()
         {
@@ -180,6 +187,15 @@ namespace RFIDPostPro.Business
                     if (head == null)
                     {
                         _queueSignal.WaitOne(500);
+                        continue;
+                    }
+
+                    // 多点授权校验（feature 3 = 上报发送）：由 AppHost 装配时打开（EnforceLicense=true），
+                    // 单元测试直接构造 ResendScheduler 时默认关闭、不依赖授权状态。
+                    // 失败时不取出队头记录，数据不丢。
+                    if (EnforceLicense && !LicenseGate.CheckFeature(3))
+                    {
+                        try { _queueSignal.WaitOne(500); } catch { }
                         continue;
                     }
 

@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.8**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.10**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -53,11 +53,15 @@ src/
 │   ├── FeedbackService          声音与读写器结果命令
 │   └── Services/AppHost         宿主门面（装配/启停/热更/释放/上报闸门）
 └── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
-00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/）
+native/KxSecurityNative/         授权核（纯 C++ x64 DLL：指纹/验签/状态机/水位/多点校验/自校验/反调试）
+00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/ + KxSecurityNative.dll）
 Docs/                            调研与设计文档（唯一事实来源）
+scripts/                         build-release.ps1（发布加固链）/ build-native.ps1（native 构建）
 tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
+tests/LicenseNativeTests/        授权核 native 对照/回归（35 断言）
 tools/MesSimulator/              MES 模拟器（无 MES 时联调）
 tools/UiShot/                    离屏截图（README 用）
+tools/IntegritySigner/           构建期完整性清单签名工具（不随包）
 tools/make_icon.py               图标生成脚本
 ```
 
@@ -269,9 +273,10 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 泰文/藏文/维吾尔文显示成方框 | 雅黑回退链里没有这些字形 | 语言包按语种覆盖 `Fn.UiFont`（Leelawadee UI / Microsoft Himalaya / Microsoft Uighur） |
 | 维吾尔文没镜像 | `Window` 的隐式样式在 WPF 里**不生效**（Window 不是 Control） | 代码里设 `FlowDirection`：已开窗口遍历改 + `Window.Loaded` 类处理器兜底新窗口 |
 | `Style.Setter.Value` 里写 `{loc:Loc}` 抛 `XamlParseException` | Setter.Value 不接受标记扩展包装 | 用两个 TextBlock + `Visibility` 转换器分支 |
-| 下拉里显示 `__all_stations__` | 哨兵值直接当显示文本 | 加 `ItemTemplate` + `FilterValue` 转换器，或改用 `LocalizedOption` |
+| 下拉里显示 `__all_stations__` | 哨兵值直接当显示文本 | 用 `LocalizedOption`（`Key` 稳定 + `Display` 跟随语言），`ItemTemplate` 绑 `Display`（v0.0.64 已删 `FilterValueConverter`） |
 | 切泰语/俄语等后运行日志仍输出中文，`build_keys.py` 也收不进这些键 | 日志、通知、异常提示直接写裸中文字符串，没包 `LocCore.T/F`（不是语言包漏翻） | 所有写进日志、通知、错误提示的中文一律整句 `LocCore.T("...")` / `LocCore.F("...", args)`，禁止先拼接中文片段再查表（v0.0.55 已全量接入 Domain / Business / Infrastructure） |
 | 用中文前缀/文案做程序判定（`Note.StartsWith("重发")`）切外语后分支静默失效 | 把中文当机器可读标记 | 改用固定标志/枚举：`CommTraceEventArgs.IsResend` 由 `ResendScheduler.RaiseTrace` 置位、`AppHost` 读 `e.IsResend`；任何判断分支不碰文案 |
+| 数据查询页筛选下拉切英文后仍显示中文「全部工位/全部结果」 | 显示靠 `FilterValueConverter` 在 `Convert` 里调 `Loc.T`，绑定源是哨兵字符串，切语言后源值没变 → 转换器不会被重新调用；`RefreshLanguage()` 只通知 `StationFilter` 也不触发 `ItemTemplate` 重算 | 下拉项统一用 `LocalizedOption`（`Key` 稳定比较 + `Display` 计算属性），切语言调 `LocalizedOptions.RefreshAll`；不要再让值转换器承担"随语言变化"的显示（v0.0.64 已删 `FilterValueConverter`） |
 | 键目录文件的文案漏进 `_keys.json` | `SettingLabels.cs` / `ProtocolCatalog.cs` 的中文是**数据键**（由 `LocCore.T(LabelKey/TipKey)` 动态查表），不是 `LocCore.T` 的直接字符串第一参数 | 键目录加入 `build_keys.py` 的 `CATALOG_FILES` 整文件收字面量；`SettingLabels` 的中文是键本身，**不需要再包一层 `LocCore.T`** |
 | 系统异常文本匹配被误翻后判断失效 | `LinkErrors.IsReadTimeout`（Socket 10060）与 `ReaderProbe` 的「拒绝 / 超时 / 无法访问」是对操作系统异常文本做技术匹配 | 这 4 处保留中文并注释说明不译；新增超时/拒绝判定一律看错误码（`SocketError`），不靠文本 |
 | 出厂配置 / 用户配置数据被扫进待翻清单 | `DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」、设备名（`设备一`…）是数据不是界面文案 | 按「不翻译的东西」保留；切语言后日志里设备名仍原样属于正常 |
@@ -438,6 +443,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 切到工位映射 / 通用配置 / 调试助手等无顶栏导航项的页面后，顶栏仍残留上一页的选中胶囊 | `RadioButton` 按 `GroupName` 分组，三个可见项 `IsChecked` 全为 false 不会清空组内选中 | 加一个隐藏占位 `RadioButton`（同 `GroupName="TopNav"`）绑 `MainViewModel.IsNoNavPageSelected`（非导航页为 true），在 `RaiseAll` 里同步通知（v0.0.50） |
 | 切外语（英/俄/泰/维/藏）后右上角账号/窗口按钮被挤出窗口或紧贴 | 顶栏「徽标 + 品牌名 + 导航 + 状态胶囊 + 账号区」全挤在一行横向 `StackPanel`，品牌标题随语言变长把右侧顶出去 | `TopBarRoot` 两列（`*` + `Auto`）：左区 `TopLeftContent` 内含徽标/品牌/导航，右区 `AccountArea` 贴右；`MainWindow.OnTopBarSizeChanged` 在宽度 < 1160 时折叠 `BrandTitle`（保徽标）；顶栏各语言文案按行业缩写缩短（Devices/Offline 等）；删掉无信息量的产线名 `LineNameText`（v0.0.50） |
 | 工位映射表头 / 数据查询筛选下拉 / 调试助手筛选下拉切外语后被截断（俄语 «Номер поста»、日语 «すべてのステーション» 等） | 列宽/控件宽按中文长度定死；短控件无省略提示 | 关键列/控件加宽（工位号列 132、工位筛选 186、结果筛选 150、方向筛选 160、载体号框 170）；占位文字与表头 `TextTrimming="CharacterEllipsis"` + `ToolTip`；通用配置左栏组条目 `TextWrapping="Wrap"` + `MinHeight`（v0.0.50） |
+| 弹窗左侧标签列固定 `Width="104"` 时英文标签被裁首字母（`Transport mode`→`ansport mode`、`Reporting timeout`→`orting timeout`） | 固定列宽按中文字数设计，右对齐文本超过列宽时左缘被裁 | 弹窗内多个 Grid 标签列改用 `Grid.IsSharedSizeScope="True"` + `<ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="..."/>`（按当前语言最宽标签统一对齐），标签 `TextWrapping="Wrap" MaxWidth="190"`；说明区放进同一共享列布局；同款固定列宽弹窗（MES 服务器、日志与数据）已一并改（v0.0.64） |
 | 日语界面大量残留中文词「工位」「上报」（共 116 条译文） | 翻译时部分词未译，`verify_packs.py` 因日语本身含汉字不做中文残留检查 | 统一替换为「ステーション」「送信」（顺带「工位号→ステーション番号、工位名称→ステーション名称、工位映射→ステーションマッピング、未上报→未送信」），别只换词一半（v0.0.50） |
 | 藏文界面个别标签显示中文（如「无应答重试」「重发与队列」），而 `verify_packs.py` 还全 PASS | 闸门对「译文 == 原文」直接放行（本意是放过品牌专名），漏翻抄原文的键被静默放过；bo-CN 有 5 条 | `verify_packs.py` 改为只放行 `PROPER_NOUNS` 白名单，其余含中文一律报残留（v0.0.50 已补 bo-CN 5 条）。**改闸门后必须复跑** `verify_packs.py` |
 | 新键从 `\r\n` 转义字符串里提取时被截成空串/半截（`build_keys.py` 键与运行时对不上） | `unescape` 用链式 `.replace("\\\\r", ...)` 逐个替换，`\\r` 在前一轮已被处理产生串扰 | `unescape` 改**单遍扫描**（遇 `\\` 看下一字符一次解开），不要链式 replace（v0.0.50） |
@@ -446,23 +452,35 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | MES 应答无换行、与欢迎语粘包或被空格填充时永远判超时/把 `Connect Success!` 当应答内容 | 旧线语料：`Connect Success!` 16 字节无换行，首条 `ERR@` 与之粘包；短帧后用空格补到 19 字节（`ERR@X1871&0013:OK  `）；接满/读超时都可能等不到换行 | 接收先剥离 `Connect Success!` 欢迎语；留空 `lineEnding` 下按 `REC`/`ERR` 头识别完整帧、兼容 19 字节填充，并在读超时/退出前 `FlushPending` 冲刷待判定帧；同时保留 CRLF/LF/`HEX:03` 兼容；判断不依赖中文文案（v0.0.58） |
 | 收到 ERR 后同毫秒连续出队补发，积压几千条瞬间打满链路后又频繁断线 | `ResendScheduler` 在 `RetryOnReject=false` 时收到 `ERR` 出队即取下一条，无间隔（12-21 09:13 5.5 秒补发 2604 条，随后 1524 次断线重连） | 收到 ERR 且不重发时按 `mes.errThrottleMs`（默认 1000ms，0=不节流）节流下一条；与保活/无换行分帧配套（v0.0.58） |
 
-## 授权门禁与顶栏授权胶囊（v0.0.56，改采集起停 / 授权相关前必读）
+## 授权门禁与原生授权核（v0.0.63 起，改采集起停 / 授权 / 发布加固前必读）
 
-> 库：`ThirdParty/Kaleidoscope/Kaleidoscope/Security/LicenseGate.cs`。授权状态文件
-> `data/LicenseState.ini`（exe 同目录），水位注册表根 `Software\RFIDPostPro\License`。
-> 产品 ID `LicenseCodec.ProductRfid`、`StateIniPathOverride`、`RegRootOverride` 都在
-> `App.OnStartup` ② 设置（必须在任何 `LicenseGate` 调用之前）。
+> 授权核：`native/KxSecurityNative/`（纯 C++ x64 DLL `KxSecurityNative.dll`，`kx_security.cpp` +
+> `include/kx_license_api.h` + `.def` 序号 NONAME 导出）。托管侧只剩薄封装：
+> `ThirdParty/Kaleidoscope/Kaleidoscope/Security/{KxNative,LicenseGate,LicenseCodec}.cs`（`LoadLibraryEx` 绝对路径 +
+> 序号 `GetProcAddress` + 手动封送）；`LicenseCodec.Full.cs` / `LicenseIssuerCore.cs` 只供签发工具与
+> IntegritySigner 源码链接，**绝不编进主库/发布包**；`LicenseStateIni.cs` 已删（文件读写也在 native）。
+> 授权状态文件 `data/LicenseState.ini`（exe 同目录），水位注册表根 `Software\RFIDPostPro\License`；
+> 产品 ID `LicenseCodec.ProductRfid`、`StateIniPathOverride`、`RegRootOverride` 在 `App.OnStartup` ② 设置
+> （必须在任何 `LicenseGate` 调用之前）。
 
 | 规则 | 口径 |
 | --- | --- |
-| **唯一放行判定** | 任何生产路径只许调 `LicenseGate.IsProductionAllowed()`（永久 / Trial / Mock 返回 true；未激活、过期、指纹异常 false），**禁止**自己读 ini / 比较中文原因 / 另写判定 |
-| **Refresh 调用时机** | `Refresh()` 会采 WMI 指纹并读写授权文件：**只在 UI 线程、低频调**。统一调用点：`App.OnStartup` ④之二（主窗 VM 构造前）、`MainViewModel.StartCollecting()`、`ToggleCollecting()` 恢复前、`OnActivated()`（经 `Settings.RefreshLicense()`）、每 1 秒定时器到点（约 1 小时一次）、试用跨过到期日瞬间。**禁止每秒调 Refresh** |
-| **每秒巡检只读缓存** | `OnSecondTick()` 每秒只读 `CurrentState`（零 IO）；运行中发现不可放行（或 `IsTrialPastExpiry()`：跨过 `TrialExpiry` 次日）→ 立即 `_host.Stop()`、写日志/通知、置 `_licenseBlocked` |
-| **AppHost 兜底门禁** | `AppHost.Start()` 锁内再判一次 `IsProductionAllowed()`；失败写 `LocCore.F("授权校验未通过（{0}），已拒绝启动采集", ...)` + `RaiseNotice` + `RaiseLicenseBlocked` + `RaiseRunningChanged` 并返回（`_running` 保持 false）。`TryApplySettings` 自动重启也受它保护 |
-| **激活成功统一入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`（`OpenActivateCommand` 与 `SettingsViewModel.OpenActivate()` 同源）：`Settings.RefreshLicense()` 刷授权卡片 → `RefreshTopBar()` → **仅当 `_licenseBlocked` 且已授权**才 `_host.Start()` 自动恢复采集；用户主动暂停（`ToggleCollecting` 会清 `_licenseBlocked`）激活后不擅自拉起 |
-| **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 打开激活窗口，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
+| **判定入口** | 生产路径用 `LicenseGate.CheckFeature(featureId)`（多点，推荐）；无 feature 语义的展示/兜底可用 `LicenseGate.IsProductionAllowed()`（内部仍问 native `KxLicIsAllowed`，含到期/完整性/调试器）。**禁止**自己读 ini / 比较中文原因 / 另写判定 |
+| **多点校验落点** | `1` 启动采集（`AppHost.Start`、`MainViewModel.ToggleCollecting`、`OnActivated`）；`2` 秒巡检（`MainViewModel.OnSecondTick`）；`3` 上报发送（`ResendScheduler.Loop`，`EnforceLicense` 仅 `AppHost` 装配置 true——golden 用例直建默认 false 保持无授权可测）。`4/5/6` 预留给导出/保存配置/诊断（暂不强制拦截：未激活现场要能先配置/排障再激活） |
+| **Refresh 调用时机** | `Refresh()` 会采 WMI 指纹并读写授权文件：**只在 UI 线程、低频调**。调用点：`App.OnStartup` ④之二、`MainViewModel.StartCollecting()`、`ToggleCollecting()` 恢复前、`OnActivated()`、约 1 小时定时巡检、试用跨过到期日瞬间。**禁止每秒调 Refresh** |
+| **每秒巡检** | `OnSecondTick` 每秒 `CheckFeature(2)`（native 轻量，无 IO/WMI）；失败（授权失效/完整性/调试器）→ `StopCollectingByLicense()` 立即停采、置 `_licenseBlocked`、写本地化日志/通知 |
+| **AppHost 兜底门禁** | `AppHost.Start()` 锁内 `CheckFeature(1)`；失败写 `LocCore.F("授权校验未通过（{0}），已拒绝启动采集", ...)` + `RaiseNotice` + `RaiseLicenseBlocked` + `RaiseRunningChanged` 并返回（`_running` 保持 false）。`TryApplySettings` 自动重启同受保护 |
+| **激活成功入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`；仅 `_licenseBlocked && CheckFeature(1)` 才 `_host.Start()`；用户主动暂停（`ToggleCollecting` 清 `_licenseBlocked`）激活后不擅自拉起 |
+| **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 开激活窗，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
+| **Release 自校验** | 发布包 native 是 `KX_RELEASE_GUARD` 版：`KxLicInit/Refresh/CheckFeature/IsAllowed/SelfCheck` 校验 exe 同目录 `integrity.dat`（7 个自家文件 SHA256 + ECDSA P-256 清单签名，5 分钟缓存，短暂读盘失败允许下次 Refresh 重试）+ 反调试（软失败，200–800ms 限频延迟）。失败返回 `KXLIC_ERR_INTEGRITY`（-6）；托管 `Refresh` 把状态落 `NotActivated`、`LastReason=授权校验未通过…`，采集/上报全被拒。**不要**让 guard 失效后在 Debug 下测试发布包 |
+| **开发 / 发布 native** | `scripts/build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-obf`。脚本用命名互斥量串行（dotnet 并行可能重复触发）+ 源指纹 stamp 增量；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests 构建前自动调用并把 DLL 拷到输出目录 |
+| **完整性清单** | `tools/IntegritySigner` 用 `tools\LicenseIssuer` 私钥签 `integrity.dat` 的 `SIG ` 行之前文本：首行 `RFIDPOSTPRO-INTEGRITY-V1`，每行 `<sha256 lowercase>  <filename>`，末行 `SIG <base64>\n`；受保护文件固定 7 个（exe + Domain/Infrastructure/Business + Kaleidoscope + Kaleidoscope.UI + KxSecurityNative）。**签名顺序**：构建 → 混淆 → guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
+| **代码签名** | `build-release.ps1` 默认用自签开发证书 `%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`（首次自动生成，密码默认 `rfidpostpro-dev`）；正式发布传 `-CertPfx/-CertPwd` 或环境变量 `RFID_SIGN_PFX`/`RFID_SIGN_PWD` 并加 `-TimestampUrl`；`-SkipSign` 可跳过。自签在客户机默认不受信任，当前仅打通流程 |
+| **Mock 开关** | 公开的 `LicenseBridges.IsMockLicensedProvider` / `IsMockLicensed` 已删除（v0.0.63）；**不要**以任何形式加回"运行时放行开关"或把判定搬回托管 |
 | **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1743 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
-| **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭）；Release 无该兜底，未激活即拦截。验证未激活锁采集要用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，且**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
+| **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭；`tests/LicenseNativeTests` 开头即设 0 按真实状态机断言）；Release 无该兜底，未激活即拦截。验证未激活锁采集用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
+| **改 native 的红线** | 导出函数用 `.def` 序号（1..15）+ `NONAME`，序号是 `KxNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、`KxNative.cs`。改动后跑 `tests/LicenseNativeTests`（35 断言）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效 |
+| **反调试/自校验的坑** | 只做保守检测（系统 API，不扫进程/模块名）；命中走软失败不崩；远程桌面/杀软/VM 不应误报。`integrity.dat` 变更后必须重跑 `build-release` 重新签清单，不能只改生成器；`integrity.dat` 本身不要进仓库（发布时生成） |
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -538,7 +556,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.62**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.64**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -679,12 +697,21 @@ cd 00_ExeBuild; Start-Process .\RFIDPostPro.exe; Start-Sleep 10
 # 协议 golden 用例（改协议/解析后必须先跑）
 dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj
 
+# 授权核 native 对照/回归（改授权核 / 薄封装后必须先跑；35 断言，含真实签发激活）
+dotnet build tests\LicenseNativeTests\LicenseNativeTests.csproj
+tests\LicenseNativeTests\bin\Debug\net472\LicenseNativeTests.exe
+
+# 单独构建 native 授权核（默认输出 00_ExeBuild\KxSecurityNative.dll；ReleaseGuard 只给发布链）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1 -Configuration Debug
+
 # MES 模拟器（无 MES 时联调上报与重发）
 dotnet build tools\MesSimulator\MesSimulator.csproj
 tools\MesSimulator\bin\Debug\net472\MesSimulator.exe --port 6001
 
-# Release 混淆发布包（Release 构建 → Obfuscar → 混淆后 golden 用例 → zip → 解压冒烟 → SHA256SUMS）
+# Release 加固发布包：Release 构建 → Obfuscar 混淆 → ReleaseGuard native → 代码签名（默认自签开发证书）
+# → integrity.dat（签名后文件哈希清单 + 私钥签）→ 混淆后 golden → zip → 解压冒烟 → SHA256SUMS
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
+# 正式发布：-CertPfx xxx.pfx -CertPwd *** -TimestampUrl http://timestamp.digicert.com；无证书流程可 -SkipSign
 
 # 生成图标（改品牌色后重跑）
 python tools\make_icon.py
@@ -708,6 +735,12 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
+- [x] **授权加固离线方案已落地（v0.0.63）**：授权核下沉 `KxSecurityNative.dll`（指纹/验签/状态机/水位/激活）、
+      多点 `CheckFeature(1/2/3)`、Release `integrity.dat` 自校验 + 反调试、发布链混淆/签名/清单/冒烟（`scripts\build-release.ps1`）。
+- [ ] **在线激活 / 周期租约未做**（D1=B：工厂工控机常无外网，用户 2026-12-22 确认暂不做）；客户端无联网判定。
+- [ ] **正式代码签名证书未采购**：当前用自签开发证书打通流程（`%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`），正式发布前换 OV/EV + 时间戳。
+- [ ] 反调试只做了保守系统 API 检测（未做内存页 CRC / 商业壳）；如遇误报优先改软失败阈值而不是去掉检测。
+- [ ] **正式发布前验证升级盘上的既有 `data\LicenseState.ini` 仍能识别**（指纹/挑战/激活码口径未变，`tests\LicenseNativeTests` 已单机逐字节对照；换机器需重新比对 `fp8`）。
 - [ ] **MES 6001 现网联调仍待确认**：v0.0.58 已按旧线口径对齐（无换行 + 每秒 `ALIVE` + ERR 节流），但 6001 的 RST/ERR 是否消失取决于服务端状态与监听进程（待 MES/IT 核实）；12-19 抓包已证“换行导致 RST”不成立。
 - [x] **默认天线映射已按 2026-12-22 新口径预置**（48 口 / 24 站，工位号 `4101`~`4124`；
       同站进站 `41XX`、出站 `41XX_1`；7/10 号站单读点直接 `4107`/`4110`；2 个空口不启用）；

@@ -25,16 +25,18 @@
     </Grid.RowDefinitions>
 
     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="24,20,24,16">
-      <StackPanel>
+      <!-- 标签列共享尺寸：按当前语言最长标签自适应宽度，避免英文/俄文/泰文等被固定列宽裁掉首字母 -->
+      <StackPanel Grid.IsSharedSizeScope="True">
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="LogsLabel" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc '日志保留'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <StackPanel Grid.Column="1" Orientation="Horizontal">
             <TextBox Style="{StaticResource AppTextBox}" Width="120"
@@ -47,30 +49,33 @@
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="LogsLabel" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc '记录原始帧'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <CheckBox Grid.Column="1" Style="{StaticResource AppSwitch}"
                     IsChecked="{Binding LogCommFrames, Mode=TwoWay}" />
           <TextBlock Grid.Column="2" Text="{loc:Loc '高频开关，仅排障时打开'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
+                     TextWrapping="Wrap"
                      VerticalAlignment="Center" Margin="12,0,0,0" />
         </Grid>
 
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="LogsLabel" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="{loc:Loc '数据目录'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}"
                    FontSize="12" FontFamily="{DynamicResource Fn.MonoFont}"
@@ -85,27 +90,41 @@
         <!-- 危险操作：设计稿没有单列，但清队列/去重是现场排障必需，收成一行小按钮 -->
         <Grid>
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="LogsLabel" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Loc '排障'}" FontSize="14"
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Column="0" Grid.RowSpan="2" Text="{loc:Loc '排障'}" FontSize="14"
                      Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" HorizontalAlignment="Right"
+                     TextWrapping="Wrap" MaxWidth="190"
                      Margin="0,0,12,0" />
           <Button Grid.Column="1" Content="{loc:Loc '清空待发队列'}" Style="{StaticResource AppSmallButton}"
                   Command="{Binding ClearPendingCommand}" />
           <Button Grid.Column="2" Content="{loc:Loc '清空去重表'}" Style="{StaticResource AppSmallButton}"
                   Margin="8,0,0,0" Command="{Binding ClearDedupCommand}" />
-          <TextBlock Grid.Column="3" Text="{loc:Loc '清空前会二次确认'}" FontSize="13"
+          <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+                     Text="{loc:Loc '清空前会二次确认'}" FontSize="13"
                      Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" Margin="12,0,0,0" />
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" Margin="0,6,0,0" />
         </Grid>
 
-        <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
-                   TextWrapping="Wrap" LineHeight="21" Margin="116,14,0,0"
-                   Text="{loc:Loc '开启「记录原始帧」会让日志量增大约 20 倍，只在排障时开；到期日志按天自动清理。'}" />
+        <!-- 说明与输入框列左缘对齐（标签列共享尺寸，宽度随语言变化） -->
+        <Grid Margin="0,14,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="LogsLabel" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="1" FontSize="13" Foreground="{DynamicResource MutedBrush}"
+                     TextWrapping="Wrap" LineHeight="21"
+                     Text="{loc:Loc '开启「记录原始帧」会让日志量增大约 20 倍，只在排障时开；到期日志按天自动清理。'}" />
+        </Grid>
       </StackPanel>
     </ScrollViewer>
 

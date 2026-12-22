@@ -15,7 +15,6 @@
 
       <kxconv:TrueToVisibilityConverter x:Key="BoolToVis" />
       <kxconv:InverseBoolConverter x:Key="InverseBool" />
-      <conv:FilterValueConverter x:Key="FilterValue" />
       <conv:StringToVisibilityConverter x:Key="StringToVis" />
       <conv:ConnectionToBrushConverter x:Key="ConnToBrush" />
       <conv:ConnectionToDimBrushConverter x:Key="ConnToDimBrush" />

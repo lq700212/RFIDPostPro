@@ -47,11 +47,11 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>当前页显示的行。</summary>
         public ObservableCollection<RecordRowViewModel> PageRows { get; private set; }
 
-        /// <summary>工位筛选下拉项（"全部工位" + 各工位）。</summary>
-        public ObservableCollection<string> StationOptions { get; private set; }
+        /// <summary>工位筛选下拉项（"全部工位" + 各工位）。比较值用 Key，显示走 Display。</summary>
+        public ObservableCollection<LocalizedOption> StationOptions { get; private set; }
 
-        /// <summary>结果筛选下拉项。</summary>
-        public ObservableCollection<string> ResultOptions { get; private set; }
+        /// <summary>结果筛选下拉项（"全部结果" / REC / ERR）。</summary>
+        public ObservableCollection<LocalizedOption> ResultOptions { get; private set; }
 
         private string _carrierFilter = "";
         /// <summary>
@@ -68,8 +68,8 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>「全部结果」的稳定哨兵值（同上，不可翻译）。</summary>
         private const string AllResultsKey = "__all_results__";
 
-        private string _stationFilter = AllStationsKey;
-        private string _resultFilter = AllResultsKey;
+        private LocalizedOption _stationFilter;
+        private LocalizedOption _resultFilter;
         // 默认查「今天全天」：起点 00:00，终点 23:59（匹配时按含该整分钟处理）
         private DateTime _dateFrom = DateTime.Today;
         private DateTime _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
@@ -95,8 +95,13 @@ namespace RFIDPostPro.App.ViewModels
             _main = main;
 
             PageRows = new ObservableCollection<RecordRowViewModel>();
-            StationOptions = new ObservableCollection<string>();
-            ResultOptions = new ObservableCollection<string> { AllResultsKey, "REC", "ERR" };
+            StationOptions = new ObservableCollection<LocalizedOption>();
+            ResultOptions = new ObservableCollection<LocalizedOption>
+            {
+                new LocalizedOption(AllResultsKey, "全部结果"),
+                new LocalizedOption("REC", "REC"),
+                new LocalizedOption("ERR", "ERR")
+            };
 
             QueryCommand = new RelayCommand(DoQuery);
             ResetCommand = new RelayCommand(Reset);
@@ -108,6 +113,8 @@ namespace RFIDPostPro.App.ViewModels
             host.RecordUpdated += (s, r) => UiInvoke(() => UpdateRecord(r));
 
             ReloadStationOptions();
+            _stationFilter = StationOptions[0];
+            _resultFilter = ResultOptions[0];
             DoQuery();
         }
 
@@ -119,13 +126,13 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _carrierFilter, value); }
         }
 
-        public string StationFilter
+        public LocalizedOption StationFilter
         {
             get { return _stationFilter; }
             set { Set(ref _stationFilter, value); }
         }
 
-        public string ResultFilter
+        public LocalizedOption ResultFilter
         {
             get { return _resultFilter; }
             set { Set(ref _resultFilter, value); }
@@ -297,14 +304,17 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             // 工位
-            if (!string.IsNullOrEmpty(_stationFilter) && _stationFilter != AllStationsKey)
+            if (_stationFilter != null && _stationFilter.Key != AllStationsKey)
             {
-                if (!string.Equals(r.StationId, _stationFilter, StringComparison.Ordinal)) return false;
+                if (!string.Equals(r.StationId, _stationFilter.Key, StringComparison.Ordinal)) return false;
             }
 
             // 结果
-            if (_resultFilter == "REC" && r.MesResult != MesResult.Rec) return false;
-            if (_resultFilter == "ERR" && r.MesResult != MesResult.Err) return false;
+            if (_resultFilter != null)
+            {
+                if (_resultFilter.Key == "REC" && r.MesResult != MesResult.Rec) return false;
+                if (_resultFilter.Key == "ERR" && r.MesResult != MesResult.Err) return false;
+            }
 
             return true;
         }
@@ -339,8 +349,8 @@ namespace RFIDPostPro.App.ViewModels
         private void Reset()
         {
             _carrierFilter = "";
-            _stationFilter = AllStationsKey;
-            _resultFilter = AllResultsKey;
+            _stationFilter = StationOptions[0];
+            _resultFilter = ResultOptions[0];
             _dateFrom = DateTime.Today;
             _dateTo = DateTime.Today.AddDays(1).AddMinutes(-1);
 
@@ -376,19 +386,21 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>
         /// 语言切换后刷新筛选下拉的显示文本。
         /// <para>
-        /// 工位/结果是哨兵值 + FilterValue 转换器，转换器在取值时调 Loc.T，
-        /// 所以只要通知这两个属性重算即可；下拉项本身是字符串集合，不必逐个刷新。
+        /// 下拉项是 <see cref="LocalizedOption"/>：比较用 Key（哨兵值，永不翻译），
+        /// 显示用 Display（计算属性）。逐个刷新 Display 通知后，下拉立即显示新语言。
         /// </para>
         /// </summary>
         public void RefreshLanguage()
         {
+            LocalizedOptions.RefreshAll(StationOptions);
+            LocalizedOptions.RefreshAll(ResultOptions);
             RaiseAll(nameof(StationFilter), nameof(ResultFilter));
         }
 
         private void ReloadStationOptions()
         {
             StationOptions.Clear();
-            StationOptions.Add(AllStationsKey);
+            StationOptions.Add(new LocalizedOption(AllStationsKey, "全部工位"));
             if (_host.Settings == null) return;
 
             // 下拉列实际读点级工位号（4101 / 4101_1 …）：新口径下客户按"芯片号=工位号"
@@ -409,7 +421,7 @@ namespace RFIDPostPro.App.ViewModels
                         if (m == null || !m.Enabled || !m.IsMapped) continue;
 
                         string id = m.StationId.Trim();
-                        if (seen.Add(id)) StationOptions.Add(id);
+                        if (seen.Add(id)) StationOptions.Add(new LocalizedOption(id, id));
                     }
                 }
             }
@@ -423,7 +435,7 @@ namespace RFIDPostPro.App.ViewModels
                     if (s == null || !s.Enabled || string.IsNullOrWhiteSpace(s.StationId)) continue;
 
                     string id = s.StationId.Trim();
-                    if (seen.Add(id)) StationOptions.Add(id);
+                    if (seen.Add(id)) StationOptions.Add(new LocalizedOption(id, id));
                 }
             }
         }

@@ -6,6 +6,74 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.64] — 2026-12-23 本地化显示修复：筛选下拉即时刷新 + 弹窗标签列自适应
+
+### 修复
+
+- **数据查询页工位/结果筛选下拉切语言后仍显示中文**：`StationOptions` / `ResultOptions` 从字符串 + `FilterValueConverter`
+  （一次性 `Loc.T` 转换，语言切换不重算）改为 `LocalizedOption`（`Key` 稳定比较 + `Display` 通知刷新），
+  `RefreshLanguage()` 调 `LocalizedOptions.RefreshAll`；删除 `FilterValueConverter` 与 `App.xaml` 中的 `FilterValue` 资源。
+- **MES 服务器弹窗英文标签被裁首字母**（`Transport mode`→`ansport mode`、`Reporting timeout`→`orting timeout`）：
+  `MesDialog.xaml` 标签列由固定 `Width="104"` 改为 `Grid.IsSharedSizeScope` + `Width="Auto" MinWidth="104" SharedSizeGroup="MesLabel"`
+  （标签 `TextWrapping="Wrap" MaxWidth="190"`），按当前语言最长标签自适应；说明区放入同一共享列布局，与输入列左缘对齐。
+- **日志与数据弹窗同类问题一并修复**：4 处固定 `104` 标签列改共享尺寸（`SharedSizeGroup="LogsLabel"`）；
+  「高频开关，仅排障时打开」加 `TextWrapping="Wrap"`；「清空前会二次确认」移到按钮下方第二行，英文不再被挤出可见区。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`：0 error（1 条既有 `System.IO.Ports` 警告）。
+- `python tools\i18n\build_keys.py`：1743 键；`verify_packs.py`：7 个语言包全部 PASS。
+- 实机截图目检（1920×1080 / 125%）：中文、English、ไทย 三语下数据查询筛选下拉、MES 服务器弹窗、日志与数据弹窗显示完整。
+- 发布链 `scripts\build-release.ps1` 重新生成 `artifacts/RFIDPostPro-0.0.64-win-x64.zip`。
+
+## [0.0.63] — 2026-12-22 授权加固：授权核下沉 native + 发布链完整性/签名 + 混淆范围补齐
+
+> 按 `Docs/01_反编译防护与授权加固方案.md` 落地离线加固（D1=B 不做在线租约：工厂常无网）。
+> 目标是把"改 1 条 IL 就解锁"抬到"逆向 native + 过自校验/反调试 + 多点 patch"。
+
+### 新增与修改
+
+- **新增纯 native 授权核 `native/KxSecurityNative/`（C++ x64 DLL，`/MT`，无 PDB，`.def` 序号 NONAME 导出）**：
+  - 设备指纹（MachineGuid + WMI 主板/磁盘/CPU 序列 → SHA256 前 4 字节）、ECDSA P-256 验签（CNG BCrypt）、
+    Crockford Base32、payload/设备码、五态状态机、ini+注册表+exe 时间防回拨水位、激活/清激活；
+  - `KxLicCheckFeature(featureId, nonce, token)`：按 feature 独立判定并返回 16 字节 HMAC 令牌；
+  - `KX_RELEASE_GUARD`（仅发布链启用）：`integrity.dat` 清单 ECDSA 签名 + 7 个自家文件 SHA256 校验（5 分钟缓存）
+    + 反调试（IsDebuggerPresent / CheckRemoteDebuggerPresent / NtQueryInformationProcess / DR0~DR3，200–800ms 限频软失败延迟）；
+  - 开发构建为非 guard 版（不拦调试器），Debug 自动授权兜底仅 `#if DEBUG`。
+- **库 `Kaleidoscope.Security` 改薄封装**（`ThirdParty/Kaleidoscope`）：
+  - `LicenseGate.cs` 只做配置同步/状态映射/调试兜底，全部判定走 `KxNative`（`LoadLibraryEx` 绝对路径 + 序号 `GetProcAddress` + 手动封送）；
+  - `LicenseCodec.cs` 仅保留常量与设备码转发；**删除 `LicenseStateIni.cs`**；
+  - `LicenseCodec.Full.cs`（原完整编解码）与 `LicenseIssuerCore.cs` **不再编进主库**，只供签发工具/IntegritySigner 源码链接；
+  - `LicenseBridges.cs` 删除公开 mock 开关（`IsMockLicensedProvider`/`IsMockLicensed`）。
+- **多点授权校验**：`AppHost.Start()` → `CheckFeature(1)`；`MainViewModel.OnSecondTick()` / 切换采集 / 激活恢复 → `CheckFeature(2/1)`；
+  `ResendScheduler` 发送前 → `CheckFeature(3)`（`EnforceLicense` 仅 AppHost 装配时置 true，单元测试直建保持 false）。
+  `CheckFeature(4/5/6)` 预留给导出/保存配置/诊断（未强制拦截，避免未激活时无法先配置/排障）。
+  `IsProductionAllowed()` 改为每次问 native 轻量 `KxLicIsAllowed`（含到期/完整性/调试器）。
+- **构建集成**：`scripts/build-native.ps1`（定位 VS `vcvars64.bat`、命名互斥 + 源指纹 stamp 增量）；
+  `RFIDPostPro.App` / `UiShot` / `LocSwitchTest` / `LicenseNativeTests` 的 csproj 在 `Build` 前自动调用并复制 `KxSecurityNative.dll` 到输出目录；
+  `00_ExeBuild\KxSecurityNative.dll` 随 exe 同级部署。
+- **发布链 `scripts/build-release.ps1` 升级**：Release 构建 → Obfuscar → **ReleaseGuard native** → 代码签名
+  （无证书时自动生成自签开发证书 `%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`；支持 `-CertPfx/-CertPwd`/环境变量/`-SkipSign`/`-TimestampUrl`）
+  → **`integrity.dat`**（签名后文件哈希清单，用签发私钥 ECDSA P-256 签名，`tools/IntegritySigner`）
+  → 混淆后 golden 用例 → 组装（含 `integrity.dat`）→ zip → 解压冒烟 → `SHA256SUMS`；
+  禁止分发检查加 `LicenseIssuer*` / `*.cs`；发布包不得出现 `LicenseIssuerCore`（实测 ilspycmd 无此类型）。
+- **混淆配置 `artifacts/obfuscar.xml`**：新增 `Kaleidoscope.dll` 模块，只混淆 `Kaleidoscope.Security` 薄封装，
+  其余通讯/相机/模型/配置/工具命名空间保持原名（避免 DataContract/XAML/设备序列化契约被改名）；
+  App 层保留 Views/ViewModels/Converters/Controls/Services.Localization（XAML 绑定面），只混淆 `App.Services` 其余类型；
+  `Kaleidoscope.UI.dll` 不参与混淆（控件模板/依赖属性名契约）。
+- **版本与文档**：`0.0.62 → 0.0.63`（csproj / MainViewModel 兜底 / README 徽章）；同步 `AGENTS.md`、`README.md`、
+  `Docs/00_项目总纲.md`、`Docs/01_反编译防护与授权加固方案.md`（决策 D1–D4 + 进度）、库 `CHANGELOG.md`（V2.10.10）。
+
+### 验证
+
+- `tests/RFIDPostPro.Tests`：**244 通过 / 0 失败**；混淆后同一套 golden 仍 **244 通过 / 0 失败**。
+- 新增 `tests/LicenseNativeTests`：**35 通过 / 0 失败**——native 指纹逐字节等于旧 WMI 实现、挑战/设备码一致、
+  五态状态机 + 时钟回拨 + 清激活 + 产品隔离 + 指纹不符 + 防重放 + 过期码 + 真实签发激活全链路 + CheckFeature。
+- 发布包 guard 实测（zip 解压 + 临时校验 exe）：完整包 `selfcheck=0`；篡改任一受保护文件/删改 `integrity.dat` → `selfcheck=-6`、
+  `allowed=0`、`check_feature=-6`；guard 下签发码激活 → `state=1 days=30 allowed=1 feature1=0`（含非零令牌），激活后篡改 → 立即失败。
+- `verify_packs.py` 七包全 PASS；`UiShot` 全页渲染通过（截图更新）；`LocSwitchTest` 四步切语言/RTL 全 PASS；
+  Debug 冒烟窗口正常；`third-party` 的 `LicenseIssuer` 与 `Kaleidoscope.Security` 工程可编译。
+
 ## [0.0.62] — 2026-12-22 总览设备卡片：天线口启用数加图标常显（断线也能看到口数）
 
 ### 修改内容

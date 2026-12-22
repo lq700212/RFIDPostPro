@@ -32,7 +32,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
     <Product>RFIDPostPro</Product>
-    <Version>0.0.62</Version>
+    <Version>0.0.64</Version>
     <Company>华际光电</Company>
     <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
     <OutputPath>..\..\00_ExeBuild\</OutputPath>
@@ -95,5 +95,9 @@
       <SubType>Designer</SubType>
     </Page>
   </ItemGroup>
+  <!-- 授权核 native DLL：每次构建先确保 00_ExeBuild\KxSecurityNative.dll 是最新的（未变更时脚本秒过） -->
+  <Target Name="BuildNativeSecurity" BeforeTargets="Build">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />
+  </Target>
 
 </Project>

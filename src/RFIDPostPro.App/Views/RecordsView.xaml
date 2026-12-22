@@ -200,14 +200,14 @@
                                     ConverterParameter=empty}" />
           </Grid>
 
-          <!-- 下拉值内部用哨兵（__all_stations__），显示经 FilterValue 转成当前语言 -->
+          <!-- 下拉项是 LocalizedOption：比较用 Key（哨兵值，永不翻译），显示走 Display（跟随语言） -->
           <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}" Width="186"
                           Margin="9,0,0,0"
                           ItemsSource="{Binding StationOptions}"
                           SelectedItem="{Binding StationFilter, Mode=TwoWay}">
             <ui:KxSelectBox.ItemTemplate>
               <DataTemplate>
-                <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
+                <TextBlock Text="{Binding Display}" FontSize="13" />
               </DataTemplate>
             </ui:KxSelectBox.ItemTemplate>
           </ui:KxSelectBox>
@@ -253,7 +253,7 @@
                           SelectedItem="{Binding ResultFilter, Mode=TwoWay}">
             <ui:KxSelectBox.ItemTemplate>
               <DataTemplate>
-                <TextBlock Text="{Binding Converter={StaticResource FilterValue}}" FontSize="13" />
+                <TextBlock Text="{Binding Display}" FontSize="13" />
               </DataTemplate>
             </ui:KxSelectBox.ItemTemplate>
           </ui:KxSelectBox>

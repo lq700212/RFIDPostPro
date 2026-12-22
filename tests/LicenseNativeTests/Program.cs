@@ -1,0 +1,284 @@
+extern alias kx;
+using System;
+using System.IO;
+using System.Management;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Win32;
+using Gate = kx::Kaleidoscope.Security.LicenseGate;
+using Codec = kx::Kaleidoscope.Security.LicenseCodec;
+using LicenseState = kx::Kaleidoscope.Security.LicenseState;
+using LocalIssuer = Kaleidoscope.Security.LicenseIssuerCore;
+using LocalCodec = Kaleidoscope.Security.LicenseCodec;
+
+namespace LicenseNativeTests
+{
+    internal static class Program
+    {
+        private static int _pass;
+        private static int _fail;
+        private static string _repoRoot;
+
+        private static void Check(bool cond, string name, string detail = "")
+        {
+            if (cond) { _pass++; Console.WriteLine("  PASS  " + name); }
+            else { _fail++; Console.WriteLine("  FAIL  " + name + (detail.Length > 0 ? " :: " + detail : "")); }
+        }
+
+        private static string FindRepoRoot()
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            for (int i = 0; i < 10 && !string.IsNullOrEmpty(dir); i++)
+            {
+                if (File.Exists(Path.Combine(dir, "RFIDPostPro.sln"))) return dir;
+                dir = Path.GetDirectoryName(dir.TrimEnd('\\', '/'));
+            }
+            return null;
+        }
+
+        private static string FindKeyFile(string root)
+        {
+            string dir = Path.Combine(root, "tools", "LicenseIssuer");
+            if (!Directory.Exists(dir)) return null;
+            foreach (string f in Directory.GetFiles(dir))
+            {
+                string n = Path.GetFileName(f).ToLowerInvariant();
+                if (n == "readme.md" || n == "licenseissuer.exe") continue;
+                return f;
+            }
+            return null;
+        }
+
+        // 旧托管指纹实现（对照用，复制自旧 LicenseGate.CollectFingerprint）
+        private static string ManagedFingerprint()
+        {
+            string machineGuid = null;
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey k = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography"))
+                {
+                    if (k != null) machineGuid = Convert.ToString(k.GetValue("MachineGuid"));
+                }
+            }
+            catch (Exception) { }
+            if (string.IsNullOrWhiteSpace(machineGuid)) return null;
+
+            string board = WmiFirst("SELECT SerialNumber FROM Win32_BaseBoard", "SerialNumber");
+            string disk = WmiFirst("SELECT SerialNumber FROM Win32_DiskDrive", "SerialNumber");
+            string cpu = WmiFirst("SELECT ProcessorId FROM Win32_Processor", "ProcessorId");
+            string bp = string.IsNullOrWhiteSpace(board) ? "N/A" : board.Trim();
+            string dp = string.IsNullOrWhiteSpace(disk) ? "N/A" : disk.Trim();
+            string cp = string.IsNullOrWhiteSpace(cpu) ? "N/A" : cpu.Trim();
+            string raw = "MG=" + machineGuid + "|MB=" + bp + "|DS=" + dp + "|CP=" + cp;
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
+                return LocalCodec.BytesToHex(new byte[] { h[0], h[1], h[2], h[3] });
+            }
+        }
+
+        private static string WmiFirst(string wql, string prop)
+        {
+            try
+            {
+                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(wql))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        object v = obj[prop];
+                        if (v != null) return v.ToString();
+                    }
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        private static string ManagedChallenge(string fp8)
+        {
+            long era = (long)(DateTime.UtcNow.Date - new DateTime(2026, 1, 1)).TotalDays / 30;
+            if (era < 0) era = 0;
+            string raw = "FPR=" + (fp8 ?? "") + "|ERA|" + era.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
+                return LocalCodec.BytesToHex(new byte[] { h[0], h[1], h[2], h[3] });
+            }
+        }
+
+        private static void DeleteRegTree(string subKey)
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(subKey, false); } catch (Exception) { }
+        }
+
+        private static void Main()
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            // 关掉 Debug 开发自动授权兜底，按真实状态机断言（与现场 Release 同口径）
+            Environment.SetEnvironmentVariable("KX_DEV_LICENSE", "0");
+            _repoRoot = FindRepoRoot();
+            Check(_repoRoot != null, "定位仓库根目录");
+            if (_repoRoot == null) { Summary(); return; }
+
+            string token = Guid.NewGuid().ToString("N");
+            string tmpDir = Path.Combine(Path.GetTempPath(), "rfid-license-test-" + token);
+            Directory.CreateDirectory(tmpDir);
+            string ini1 = Path.Combine(tmpDir, "state1.ini");
+            string ini2 = Path.Combine(tmpDir, "state2.ini");
+            string regRoot = @"Software\RFIDPostPro\_LicenseNativeTests_" + token;
+            string regRootSub = @"RFIDPostPro\_LicenseNativeTests_" + token;
+
+            try
+            {
+                Gate.HostProductId = Codec.ProductRfid;
+                Gate.StateIniPathOverride = ini1;
+                Gate.RegRootOverride = regRoot;
+
+                // ---- 初始未激活 ----
+                Gate.Refresh();
+                Check(Gate.CurrentState == LicenseState.NotActivated, "空状态=NotActivated", Gate.CurrentState.ToString());
+                Check(!Gate.IsProductionAllowed(), "空状态 IsProductionAllowed=false");
+                Check(!Gate.CheckFeature(1), "空状态 CheckFeature(1)=false");
+
+                // ---- 指纹对照 ----
+                string fp; string err;
+                bool ok = Gate.TryGetFingerprint(out fp, out err);
+                Check(ok && !string.IsNullOrEmpty(fp), "native 指纹采集", err ?? "");
+                string managedFp = ManagedFingerprint();
+                Check(managedFp != null && string.Equals(fp, managedFp, StringComparison.OrdinalIgnoreCase),
+                    "native 指纹 == 旧托管指纹（逐字节）", "native=" + fp + " managed=" + managedFp);
+
+                // ---- 挑战/设备码对照 ----
+                string ch = Gate.NewChallenge();
+                Check(ch == ManagedChallenge(fp), "native 挑战值 == 旧托管算法", "native=" + ch + " managed=" + ManagedChallenge(fp));
+                string dev = Codec.BuildDeviceCode(Codec.ProductRfid, fp, ch);
+                string devManaged = LocalCodec.BuildDeviceCode(LocalCodec.ProductRfid, fp, ch);
+                Check(dev == devManaged, "native 设备码 == 旧托管设备码", "native=" + dev + " managed=" + devManaged);
+                Check(dev.StartsWith("RFID-") && dev.Length == 5 + 8 + 1 + 8 + 1 + 4, "设备码格式 RFID-8-8-4", dev);
+
+                // ---- 非法激活码 ----
+                string bad = Gate.TryActivate("NOT-A-CODE", ch);
+                Check(bad != null && bad.Contains("格式不正确"), "非法激活码提示格式不正确", bad ?? "null");
+
+                // ---- 签发私钥在则跑全链路 ----
+                string keyFile = FindKeyFile(_repoRoot);
+                bool hasKey = keyFile != null;
+                if (hasKey)
+                {
+                    LocalIssuer.KeyFilePath = keyFile;
+                    hasKey = LocalIssuer.HasPrivateKey();
+                }
+                if (!hasKey)
+                {
+                    Console.WriteLine("  SKIP  未找到本机签发私钥：跳过真实激活全链路用例");
+                }
+                else
+                {
+                    // 错误产品码（HUAJI 前缀）→ 产品隔离拒绝
+                    string huaDev = LocalCodec.BuildDeviceCode(LocalCodec.ProductHuaJiVision, fp, ch);
+                    ushort pid; string pf; string pc;
+                    string huaCode = LocalIssuer.IssueActivationCode(huaDev, true, 0, null, out pid, out pf, out pc);
+                    string mHua = Gate.TryActivate(huaCode, ch);
+                    Check(mHua != null && mHua.Contains("HJVision") && mHua.Contains("RFIDPostPro"), "产品隔离：HUAJI 码不能激活 RFIDPostPro", mHua ?? "null");
+                    Check(Gate.CurrentState == LicenseState.NotActivated, "产品隔离失败后仍 NotActivated");
+
+                    // 指纹不符的码（fake fp）
+                    string fakeDev = LocalCodec.BuildDeviceCode(LocalCodec.ProductRfid, "A1B2C3D4", "11223344");
+                    string fakeCode = LocalIssuer.IssueActivationCode(fakeDev, true, 0, null, out pid, out pf, out pc);
+                    string mFake = Gate.TryActivate(fakeCode, "11223344");
+                    Check(mFake != null && mFake.Contains("不是签给本机的"), "指纹不符拒绝", mFake ?? "null");
+
+                    // 挑战值不符（重放）→ 已失效
+                    string realCode = LocalIssuer.IssueActivationCode(dev, false, 30, null, out pid, out pf, out pc);
+                    string mCh = Gate.TryActivate(realCode, "00000000");
+                    Check(mCh != null && mCh.Contains("已失效"), "挑战值不符拒绝（防重放）", mCh ?? "null");
+
+                    // 正常试用激活 30 天
+                    string e1 = Gate.TryActivate(realCode, ch);
+                    Check(e1 == null, "试用码激活成功", e1 ?? "");
+                    Check(Gate.CurrentState == LicenseState.Trial, "激活后状态=Trial", Gate.CurrentState.ToString());
+                    Check(Gate.TrialExpiry.Date == DateTime.Today.AddDays(30), "试用到期日=今天+30", Gate.TrialExpiry.ToString("yyyy-MM-dd"));
+                    Check(Gate.IsProductionAllowed(), "激活后 IsProductionAllowed=true");
+                    Check(Gate.CheckFeature(1) && Gate.CheckFeature(2) && Gate.CheckFeature(3), "激活后多点 CheckFeature(1/2/3)=true");
+
+                    // ini 落盘格式（UTF-8 BOM + 键值）
+                    byte[] iniBytes = File.ReadAllBytes(ini1);
+                    Check(iniBytes.Length > 3 && iniBytes[0] == 0xEF && iniBytes[1] == 0xBB && iniBytes[2] == 0xBF, "ini 是 UTF-8 BOM");
+                    string iniText = File.ReadAllText(ini1, Encoding.UTF8);
+                    Check(iniText.Contains("Fingerprint=" + fp), "ini 写入 Fingerprint");
+                    Check(iniText.Contains("LicenseCode=" + realCode.Trim()), "ini 写入 LicenseCode 原文");
+                    Check(iniText.Contains("WaterMark="), "ini 写入水位");
+
+                    // 重复 Refresh 保持 Trial
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.Trial, "二次 Refresh 仍 Trial");
+
+                    // 时钟回拨：把 ini 水位改到未来 2 天 → Refresh 判 Expired
+                    DateTime future = DateTime.Now.AddDays(2);
+                    string futureMark = future.ToString("yyyy-MM-dd HH:mm");
+                    string[] lines = File.ReadAllLines(ini1, Encoding.UTF8);
+                    for (int i = 0; i < lines.Length; i++)
+                        if (lines[i].StartsWith("WaterMark=", StringComparison.OrdinalIgnoreCase)) lines[i] = "WaterMark=" + futureMark;
+                    File.WriteAllLines(ini1, lines, new UTF8Encoding(true));
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.Expired, "回拨→Expired", Gate.CurrentState + " / " + Gate.LastReason);
+                    Check(Gate.LastReason != null && Gate.LastReason.Contains("回拨"), "回拨原因含'回拨'", Gate.LastReason ?? "");
+                    Check(!Gate.IsProductionAllowed() && !Gate.CheckFeature(1), "回拨后放行/多点校验=false");
+                    bool threw = false;
+                    try { Codec.BuildDeviceCode(0x1234, fp, ch); } catch (ArgumentException) { threw = true; }
+                    Check(threw, "未知产品 BuildDeviceCode 抛 ArgumentException");
+
+                    // 清激活 → NotActivated
+                    Gate.ClearActivation();
+                    Gate.StateIniPathOverride = ini2; // 切新文件避免回拨水位干扰
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.NotActivated, "ClearActivation 后 NotActivated", Gate.CurrentState.ToString());
+
+                    // 永久激活
+                    string permCode = LocalIssuer.IssueActivationCode(dev, true, 0, null, out pid, out pf, out pc);
+                    string e2 = Gate.TryActivate(permCode, ch);
+                    Check(e2 == null, "永久码激活成功", e2 ?? "");
+                    Check(Gate.CurrentState == LicenseState.Permanent, "永久状态=Permanent", Gate.CurrentState.ToString());
+                    Check(Gate.IsProductionAllowed() && Gate.CheckFeature(4), "永久态放行");
+
+                    // 指纹不符（篡改 ini 里的 Fingerprint）
+                    string txt2 = File.ReadAllText(ini2, Encoding.UTF8);
+                    string[] l2 = File.ReadAllLines(ini2, Encoding.UTF8);
+                    for (int i = 0; i < l2.Length; i++)
+                        if (l2[i].StartsWith("Fingerprint=", StringComparison.OrdinalIgnoreCase)) l2[i] = "Fingerprint=00000000";
+                    File.WriteAllLines(ini2, l2, new UTF8Encoding(true));
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.FingerprintError, "ini 指纹不符→FingerprintError", Gate.CurrentState + " / " + Gate.LastReason);
+
+                    // 过期码（签发起点 5 天前 + 1 天）→ 写盘后 Refresh 为 Expired
+                    Gate.StateIniPathOverride = Path.Combine(tmpDir, "state3.ini");
+                    Gate.Refresh();
+                    string expiredCode = LocalIssuer.IssueActivationCode(dev, false, 1, DateTime.Today.AddDays(-5), out pid, out pf, out pc);
+                    string e3 = Gate.TryActivate(expiredCode, ch);
+                    Check(e3 != null, "过期试用码激活被拒（写入后校验非可用态）", e3 ?? "null");
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.Expired, "过期码落盘后状态=Expired", Gate.CurrentState.ToString());
+                }
+            }
+            catch (Exception ex)
+            {
+                Check(false, "测试异常", ex.ToString());
+            }
+            finally
+            {
+                DeleteRegTree(regRootSub);
+                try { Directory.Delete(tmpDir, true); } catch (Exception) { }
+            }
+            Summary();
+        }
+
+        private static void Summary()
+        {
+            Console.WriteLine();
+            Console.WriteLine(string.Format("LicenseNativeTests: pass={0} fail={1}", _pass, _fail));
+            Environment.ExitCode = _fail == 0 ? 0 : 1;
+        }
+    }
+}
