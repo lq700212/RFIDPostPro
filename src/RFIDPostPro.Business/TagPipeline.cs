@@ -94,14 +94,10 @@ namespace RFIDPostPro.Business
         private readonly bool _reportLeave;
         private readonly TimeSpan _window;
         private readonly Dictionary<string, long> _unmappedNotice = new Dictionary<string, long>();
-        private readonly Dictionary<string, long> _invalidNotice = new Dictionary<string, long>();
         private readonly object _noticeLock = new object();
 
         /// <summary>未映射天线的告警间隔：同一根天线 30 秒内只提示一次。</summary>
         private const int UnmappedNoticeIntervalMs = 30000;
-
-        /// <summary>载体号超限的告警间隔：同一个异常标签 30 秒内只提示一次（常驻标签每轮都会读到）。</summary>
-        private const int InvalidCarrierNoticeIntervalMs = 30000;
 
         private long _parseFailures;
         private long _unmappedCount;
@@ -230,9 +226,10 @@ namespace RFIDPostPro.Business
             {
                 if (rejectReason != null)
                 {
+                    // 只计数 + 通知诊断页（TagSkipped），不写运行日志：
+                    // 工位旁常驻的 ASCII 标签每轮都会被读到，打日志/弹通知会刷屏。
                     Interlocked.Increment(ref _invalidCarrier);
                     RaiseSkipped(reader, tag, TagSkipStage.InvalidCarrier, rejectReason);
-                    NoticeInvalidCarrier(reader, tag, rejectReason, now);
                 }
                 else
                 {
@@ -398,40 +395,6 @@ namespace RFIDPostPro.Business
             {
                 RaiseWarning(LocCore.F("设备[{0}] 天线{1} 未映射工位，已忽略读到的标签（该口不应轮询，请检查天线映射与现场串读）",
                     reader.Name, antenna));
-            }
-        }
-
-        /// <summary>
-        /// 载体号超限的告警：同一设备 + 天线 + 异常标签（EPC 前 16 个十六进制字符）30 秒内只报一次。
-        /// 这类标签往往是常驻在工位旁的（每轮都读到），不节流会把日志刷满。
-        /// 带上原始 EPC，现场能直接看出是哪个标签、贴在哪。
-        /// </summary>
-        private void NoticeInvalidCarrier(ReaderConfig reader, TagReply tag, string reason, long now)
-        {
-            string epc = tag == null || tag.Epc == null ? "" : tag.Epc.Trim();
-            string prefix = epc.Length > 16 ? epc.Substring(0, 16) : epc;
-
-            string key = (reader == null ? "" : reader.Id) + "/"
-                + (tag == null ? -1 : tag.Antenna) + "/" + prefix;
-            bool raise = false;
-
-            lock (_noticeLock)
-            {
-                long last;
-                if (!_invalidNotice.TryGetValue(key, out last) || unchecked(now - last) >= InvalidCarrierNoticeIntervalMs)
-                {
-                    _invalidNotice[key] = now;
-                    raise = true;
-                }
-            }
-
-            if (raise)
-            {
-                RaiseWarning(LocCore.F("设备[{0}] 天线{1} 读到疑似非本线标签（{2}），已忽略；原始数据 {3}",
-                    reader == null ? "" : reader.Name,
-                    tag == null ? -1 : tag.Antenna,
-                    reason,
-                    epc.Length == 0 ? LocCore.T("（空）") : epc));
             }
         }
 

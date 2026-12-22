@@ -48,20 +48,6 @@
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="104" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Loc '最低级别'}" FontSize="14"
-                     Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" HorizontalAlignment="Right"
-                     Margin="0,0,12,0" />
-          <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}"
-                          ItemsSource="{Binding LevelOptions}"
-                          SelectedItem="{Binding MinLevel, Mode=TwoWay}" />
-        </Grid>
-
-        <Grid Margin="0,0,0,14">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="104" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>

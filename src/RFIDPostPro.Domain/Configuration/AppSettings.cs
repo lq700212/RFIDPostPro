@@ -789,15 +789,11 @@ namespace RFIDPostPro.Domain.Configuration
         /// <summary>是否记录原始通讯帧（高频，默认关）。</summary>
         public bool LogCommFrames { get; set; }
 
-        /// <summary>最低级别：Debug / Info / Warn / Error。</summary>
-        public string MinLevel { get; set; }
-
         public LoggingSettings()
         {
             Directory = "data/logs";
             RetainDays = 90;
             LogCommFrames = false;
-            MinLevel = "Info";
         }
     }
 

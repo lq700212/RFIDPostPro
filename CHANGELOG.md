@@ -6,6 +6,36 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.61] — 2026-12-22 日志去掉等级机制 + 全部启用读点上报（确认表 G 列更正）
+
+### 修改内容
+
+- **日志不分等级**：按现场要求彻底移除日志等级机制——
+  `DailyFileLogger` 只保留 `Write(string)` / `Write(string, Exception)`，统一追加到 `{日期}RunLog.txt`
+  （行首只有 `yyyy-MM-dd HH:mm:ss.fff`，不再带 `[INFO]` / `[WARN]` / `[ERROR]` 标记），不再双写 `ErrorLog.txt`
+  （`CleanupOldFiles` 仍清理历史遗留的 `RunLog` / `ErrorLog` 过期文件）；
+  删除 `LoggingSettings.MinLevel` 与 `00_ExeBuild/appsettings.json` 的 `Logging.MinLevel`；
+  实时日志面板与「日志与数据」弹窗去掉级别下拉、等级列、按等级着色、级别/合计计数，设置页去掉「最低级别」；
+  `LogsViewModel` 只按关键词筛选；`AppHost` / `MainViewModel` / `DiagnosticsViewModel` / `App.xaml.cs`
+  全部日志调用统一为 `_logger.Write(...)`（Kaleidoscope `LogHelper` 接管日志也统一写 RunLog）。
+- **疑似非本线标签告警静默**：删除 `TagPipeline.NoticeInvalidCarrier` 与节流字段；超 `carrierMaxLength`
+  的标签仍丢弃、不生成记录、不上报 MES，只计 `TagSkipped(InvalidCarrier)`，不再写日志、不弹通知（拦截口径不变）。
+- **上报口径更正：全部启用读点都上报**（含缓存位）：
+  - `DefaultSettingsFactory` 48 口种子：46 个启用口 `ReportEnabled = true`（原 23 个缓存位为 `false`），
+    2 个空口（`4107 空` / `4110 空`）保持 `Enabled=false, ReportEnabled=false`；
+    `00_ExeBuild/appsettings.json` 同步 23 处 `ReportEnabled` false→true；
+  - 批量建线：删除弹窗「上报读点」输入项、`BatchBuildOptions.ReportPointIndex`、
+    `BatchBuildDialogViewModel.ReportPointText` 与相关校验；生成时所有读点 `m.ReportEnabled = true`，
+    预览文案改为「所有启用读点均上报」；
+  - 《天线逐口确认表》`Docs/天线逐口确认表.xlsx` 用 Excel COM 原地把 46 个启用行 G 列「是否上报」
+    改「是」（23 处 `否→是`），第 15/21 行两个空口保持「否」；仅 G 列 23 格变化，其余单元格/样式/合并/数据验证不变；
+  - 映射页表头/行内「上报」提示改为「默认所有启用读点都上报，仅排障时可临时关闭」。
+- **测试/国际化/文档**：`tests` 更新为 46 个启用且上报读点、缓存位 `4101` 生成记录并上报 `@X0028&4101:OK`、
+  `SuppressedCount = 0`，共 **244 通过 / 0 失败**；`build_keys.py` 键清单 1743 条、7 个语言包补齐并清理旧键，
+  `verify_packs.py` 全 PASS；同步 `Docs/00_项目总纲.md`、`AGENTS.md`、`README.md`。
+- **发布脚本**：新增 `scripts/build-release.ps1`（Release 构建 → Obfuscar 混淆 → 混淆后测试 → 打包 zip →
+  解压冒烟 → SHA256SUMS）；本轮发布包 `artifacts/RFIDPostPro-0.0.61-win-x64.zip`。
+
 ## [0.0.60] — 2026-12-22 读点名称按进/出站规范 + 确认表列名「芯片号」
 
 ### 客户确认（2026-12-22）

@@ -190,6 +190,13 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
 - **旧线参考**：`我的应用程序\data\日志记录发送接收日志` 旧程序日志里，同站进站如 `4071`、出站如 `4071_1`，
   报文模板相同（`上传数据 @X...&4071_1:OK`）；本程序沿用同一做法，不需要在程序里额外拼后缀，
   后缀写在映射的 `StationId` 里直接上报。
+- **上报口径（2026-12-22 现场更正）**：**所有启用读点都打开「上报」**（含缓存位与 23 号站两个缓存读点；
+  2 个空口 `4107 空` / `4110 空` 保持 `Enabled=false, ReportEnabled=false`）。`DefaultSettingsFactory` 启用口一律
+  `true, true`、`00_ExeBuild/appsettings.json` 46 个启用口 `ReportEnabled=true`、批量建线生成 `m.ReportEnabled = true`
+  （批量建线弹窗已无「上报读点」输入项，`BatchBuildOptions.ReportPointIndex` 已删）。
+  《天线逐口确认表》G 列「是否上报」同步：46 个启用行=「是」、2 个空口=「否」。
+  读点级 `ReportEnabled` 开关保留，仅排障时可临时关闭（关闭 = 只轮询/计数、不生成记录、不占去重窗口）。
+  `carrierMaxLength` 拦截仍保留：超限视为疑似非本线标签/误解析，丢弃、不生成记录、不上报，**不再输出告警日志**。
 
 ## 国际化（8 种语言，改动界面文案前必读）
 
@@ -268,7 +275,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 键目录文件的文案漏进 `_keys.json` | `SettingLabels.cs` / `ProtocolCatalog.cs` 的中文是**数据键**（由 `LocCore.T(LabelKey/TipKey)` 动态查表），不是 `LocCore.T` 的直接字符串第一参数 | 键目录加入 `build_keys.py` 的 `CATALOG_FILES` 整文件收字面量；`SettingLabels` 的中文是键本身，**不需要再包一层 `LocCore.T`** |
 | 系统异常文本匹配被误翻后判断失效 | `LinkErrors.IsReadTimeout`（Socket 10060）与 `ReaderProbe` 的「拒绝 / 超时 / 无法访问」是对操作系统异常文本做技术匹配 | 这 4 处保留中文并注释说明不译；新增超时/拒绝判定一律看错误码（`SocketError`），不靠文本 |
 | 出厂配置 / 用户配置数据被扫进待翻清单 | `DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」、设备名（`设备一`…）是数据不是界面文案 | 按「不翻译的东西」保留；切语言后日志里设备名仍原样属于正常 |
-| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1737 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
+| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1743 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
 
 ### 不翻译的东西（有意为之）
 
@@ -363,7 +370,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 权限不同、区块多少不同的弹窗底部总有一大块空白（如用户管理非 dev 看不到"添加用户"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`，不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
 | 弹窗右上角 × 悬停是浅蓝、不是宿主配的红色 | 库 `TitleBar` 三钮只设了 `Background`，WPF 默认 Button 模板由系统主题画 hover chrome，红色被压在下面 | 通讯库 V2.6.4 起三钮自带最小 `ControlTemplate`（Border + ContentPresenter + TemplateBinding），**不要删这段模板**；自己写系统钮同理，必须给模板 |
 | 账号/登录按钮点击左右摇摆，观感像"抖动" | `KxIconButton.ClickMotion="Wobble"` 是"提醒/呼叫"语义（手机配对），常规入口用它会抢注意力 | 常规入口用 `ClickMotion="Nod"`（V2.6.4 新增，垂直轻点头）+ `MotionDuration="0.36"`；Wobble 只留给需要提醒的按钮 |
-| 同一站接缓存 + 人工两个读点，缓存先读到时人工位被 120 秒去重吞掉 | 去重键是「载体 + 工位号」，不区分读点；两个读点填同一工位号时先读到者占窗口，后者被判 `Duplicate` | 读点级「上报」开关：缓存位关掉（仍轮询/计数，但不占去重窗口），人工位或设备位负责过账；新口径两个读点工位号不同（进站 `41XX` / 出站 `41XX_1`），要都报时本来就不会互相占窗口 |
+| 同一站接缓存 + 人工两个读点，缓存先读到时人工位被 120 秒去重吞掉 | 去重键是「载体 + 工位号」，不区分读点；两个读点填同一工位号时先读到者占窗口，后者被判 `Duplicate` | 新口径进站 `41XX` / 出站 `41XX_1` 工位号不同，两个读点都上报也不会互吞；若现场仍把两个读点填同一工位号，才用读点级「上报」临时关掉一个（仍轮询/计数，但不占去重窗口）。默认所有启用读点都上报 |
 | 通用消息弹窗（ShowMessage）多行文案被裁，只能看到前两行、也没有明显滚动条 | `MessageDialog.xaml` 写死 `Height="200"`：标题栏 46 + 按钮行 + 上下边距吃掉一大半，内容区只剩约 70px（3 行） | 固定 `Width` + `SizeToContent="Height"` + `MaxHeight`（620）；内容区本来就是 `ScrollViewer`，超长自动滚动，短消息靠 `MinHeight` 保底。**不要把 Height 写死** |
 | 设备页/工位页改了输入框，界面显示变了但配置没变、或改一半就被写进配置 | 行内编辑是**草稿模式**：`NameInput`/`IpInput`/`StationIdInput` 等只是 VM 草稿，`ApplyToConfig()` 只在点「保存修改」时调用；若在 `LostFocus` 里提交，失焦即生效，等于回到"改完立即写配置" | 输入框只绑草稿属性（`UpdateSourceTrigger=PropertyChanged`），**不要在 LostFocus/TextChanged 里写配置**；保存时先整表 `Validate()`，全通过再 `ApplyToConfig()` + `SaveConfigOnly`/`SaveAndApply` |
 | 设备页点保存后，工位映射页刚改的草稿全没了 | 设备保存会 `Stations.Reload()`（设备名/顺序变了必须重建分组），工位页未保存草稿被静默丢弃 | `DevicesViewModel.Save()` 开头检查 `_main.Stations.HasUnsavedChanges`，有草稿就拦下并在状态条提示"请先保存或还原工位映射" |
@@ -406,6 +413,9 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | WPF 下拉框展开后圆角发毛/外侧一圈灰边、条目贴边、出现系统默认蓝色高亮块与虚线焦点框 | 旧 `AppComboBox` 模板把 `DropShadowEffect` 直接挂在 Popup 内的 `Border` 上且无阴影留白（被 HWND 矩形硬裁），下拉卡片无内衬；没有条目容器模板而落到系统 `ComboBoxItem` 默认样式 | 统一用库控件 `ui:KxSelectBox`（V2.10.9，`Themes/Controls.xaml` 的 `AppComboBox` 集中注入配色）；下拉层内部是 `KxShadowCard`（独立投影层 + 自动留白），条目 `KxSelectItem` 自带圆角悬停/选中态。新增下拉禁止再自写 `ComboBox` 模板（v0.0.54） |
 | `KxSelectItem` 选中前景色永远不生效（选中项文字变纯黑） | 在 `ContentPresenter` 上直接写 `TextElement.Foreground="{TemplateBinding Foreground}"`，模板触发器的优先级低于元素上的本地 `TemplateBinding`，`IsSelected` 触发器切 `SelectedForegroundBrush` 被压住 | 模板里 `ContentPresenter` 改挂内嵌本地 `Style`：默认 `TextElement.Foreground` 绑 `Foreground, RelativeSource=TemplatedParent`，`DataTrigger IsSelected=True` 再切到 `SelectedForegroundBrush`（库 `Generic.xaml` 已按此定稿，别改回直接 TemplateBinding）（v0.0.54） |
 | 点「打开目录」打开的是"文档"文件夹，不是日志目录 `data\logs` | 配置写 `data/logs`（正斜杠），`Path.Combine` 原样保留成 `...\data/logs` 混斜杠；`Process.Start("explorer.exe", "\"" + dir + "\"")` 走命令行，explorer 解析不了混斜杠路径 → 退回默认"文档"。目录带尾反斜杠时 `"...\"` 的引号还会被转义吃掉参数 | 打开目录一律走 `App/Services/ShellFolders.Open(dir)`（ShellExecute 直接开目录，不拼 explorer 参数）；目录路径按 `Path.GetFullPath` 规范化（`DailyFileLogger` 构造里已做）再交给界面/日志。**禁止再写 `Process.Start("explorer.exe", ...)` 拼参数**（v0.0.57） |
+
+| 界面/日志再次出现「日志级别」「[INFO]」「ErrorLog.txt」 | v0.0.61 已按用户要求彻底移除等级机制（原 `DailyFileLogger` 按 `MinLevel` 分 RunLog/ErrorLog，界面按级别筛选、着色） | 日志不分等级：`DailyFileLogger` 只有 `Write(string)` / `Write(string, Exception)`，统一追加到 `{日期}RunLog.txt`（行首只有 `yyyy-MM-dd HH:mm:ss.fff`，无 `[INFO]` 标记）；`LogEntry` 只有 `Time`/`Message`，界面只按关键词筛选；`Logging.MinLevel` / 设置页最低级别 / 级别列等均已删除，`CleanupOldFiles` 仍清理历史遗留的 RunLog/ErrorLog。新日志一律 `_logger.Write` / `LocCore` 文案 |
+| 日志里反复刷「读到疑似非本线标签」告警 | ASCII 文本标签（如 `CUX_PMES041M`）按十进制解出超长数会被 `carrierMaxLength=8` 拦截，旧版 `TagPipeline.NoticeInvalidCarrier` 会节流告警 | 已删告警与节流字段（只保留 `_invalidCarrier` 计数 + `TagSkipped` 事件，不写日志、不通知、不产生记录）；`carrierMaxLength` 拦截本身不动 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -450,7 +460,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **AppHost 兜底门禁** | `AppHost.Start()` 锁内再判一次 `IsProductionAllowed()`；失败写 `LocCore.F("授权校验未通过（{0}），已拒绝启动采集", ...)` + `RaiseNotice` + `RaiseLicenseBlocked` + `RaiseRunningChanged` 并返回（`_running` 保持 false）。`TryApplySettings` 自动重启也受它保护 |
 | **激活成功统一入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`（`OpenActivateCommand` 与 `SettingsViewModel.OpenActivate()` 同源）：`Settings.RefreshLicense()` 刷授权卡片 → `RefreshTopBar()` → **仅当 `_licenseBlocked` 且已授权**才 `_host.Start()` 自动恢复采集；用户主动暂停（`ToggleCollecting` 会清 `_licenseBlocked`）激活后不擅自拉起 |
 | **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 打开激活窗口，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
-| **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1742 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
+| **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1743 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
 | **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭）；Release 无该兜底，未激活即拦截。验证未激活锁采集要用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，且**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
 
 ## 复用通讯库的控件（V2.6.1 起）
@@ -527,7 +537,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.60**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.61**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -672,6 +682,9 @@ dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj
 dotnet build tools\MesSimulator\MesSimulator.csproj
 tools\MesSimulator\bin\Debug\net472\MesSimulator.exe --port 6001
 
+# Release 混淆发布包（Release 构建 → Obfuscar → 混淆后 golden 用例 → zip → 解压冒烟 → SHA256SUMS）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
+
 # 生成图标（改品牌色后重跑）
 python tools\make_icon.py
 
@@ -707,6 +720,7 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 - [ ] 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、文本分隔符协议、
       记录归档回放、手动补过账（扩展思路见 `Docs/00_项目总纲.md` §十）。
       ~~超过 8 口的天线~~ 已于 v0.0.37 支持（1~32 口，`ReaderConfig.AntennaCount`）。
+      ~~缓存位不上报~~ 已按 2026-12-22 现场口径更正：所有启用读点默认都上报（见 §10 上报口径）。
 - [ ] 未做 24 小时以上稳定性测试。
 - [ ] **设备一（192.168.0.171）设天线后仍轮转全部天线**：2026-12-12 现场报文流里设天线
       1/4/5/6/7/0 时，标签仍出现在天线 2/3，盘存结束帧天线号恒为 `07`；设备二正常回显所设天线。

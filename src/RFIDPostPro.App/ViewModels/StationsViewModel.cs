@@ -476,7 +476,7 @@ namespace RFIDPostPro.App.ViewModels
                         m.StationName = RenderTemplate(o.StationNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
                         m.PointName = RenderTemplate(o.PointNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
                         m.Enabled = true;
-                        m.ReportEnabled = (pointIdx + 1) == o.ReportPointIndex;
+                        m.ReportEnabled = true;
                     }
 
                     r.Antennas.Add(m);
@@ -855,7 +855,7 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
-        /// 该读点是否上报。关闭 = 只轮询、只计数，不生成记录（缓存位兜底用）。
+        /// 该读点是否上报。关闭 = 只轮询、只计数，不生成记录（默认所有启用读点都上报）。
         /// 未映射时禁用（没有工位号，上报开关没有意义）。
         /// </summary>
         public bool ReportEnabled

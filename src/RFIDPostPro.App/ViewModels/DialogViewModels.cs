@@ -721,9 +721,6 @@ namespace RFIDPostPro.App.ViewModels
         public string StationNameTemplate;
         public string PointNameTemplate;
 
-        /// <summary>第几个读点负责上报（1 基）。缓存位只读不报，由它过账。</summary>
-        public int ReportPointIndex;
-
         /// <summary>是否清空现有工位表与映射（否则只覆盖前 N 台设备的口）。</summary>
         public bool ReplaceExisting;
     }
@@ -753,7 +750,6 @@ namespace RFIDPostPro.App.ViewModels
         private string _stationStepText;
         private string _stationNameTemplate;
         private string _pointNameTemplate;
-        private string _reportPointText;
         private bool _replaceExisting;
         private string _previewText;
         private string _errorText;
@@ -790,7 +786,6 @@ namespace RFIDPostPro.App.ViewModels
             _stationStepText = "1";
             _stationNameTemplate = "{n}号站";
             _pointNameTemplate = "读点{p}";
-            _reportPointText = "2";
             _replaceExisting = true;
 
             GenerateCommand = new RelayCommand(Generate);
@@ -841,12 +836,6 @@ namespace RFIDPostPro.App.ViewModels
             set { if (Set(ref _pointNameTemplate, value)) RefreshPreview(); }
         }
 
-        public string ReportPointText
-        {
-            get { return _reportPointText; }
-            set { if (Set(ref _reportPointText, value)) RefreshPreview(); }
-        }
-
         public bool ReplaceExisting
         {
             get { return _replaceExisting; }
@@ -876,10 +865,10 @@ namespace RFIDPostPro.App.ViewModels
 
         private void RefreshPreview()
         {
-            int devices, perDevice, points, step, reportPoint;
+            int devices, perDevice, points, step;
             long start;
 
-            if (!TryParseAll(out devices, out perDevice, out points, out step, out start, out reportPoint,
+            if (!TryParseAll(out devices, out perDevice, out points, out step, out start,
                     out _previewText))
             {
                 ErrorText = _previewText;
@@ -901,8 +890,8 @@ namespace RFIDPostPro.App.ViewModels
             string text = Loc.F("共 {0} 个天线口 → {1} 个工位 × {2} 个读点",
                 total, stations, points);
             if (left > 0) text += Loc.F("；余下 {0} 个口不映射（界面标黄，可稍后手工补）", left);
-            text += Loc.F("\n工位号：{0} ~ {1}（每站第 1 个读点 = 站号，第 2 个读点起加 _1/_2…），每个工位第 {2} 个读点负责上报（其余只读不报）",
-                PadId(start, idWidth), PadId(last, idWidth), reportPoint);
+            text += Loc.F("\n工位号：{0} ~ {1}（每站第 1 个读点 = 站号，第 2 个读点起加 _1/_2…），所有启用读点均上报",
+                PadId(start, idWidth), PadId(last, idWidth));
 
             PreviewText = text;
         }
@@ -925,9 +914,9 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         private bool TryParseAll(out int devices, out int perDevice, out int points, out int step,
-            out long start, out int reportPoint, out string error)
+            out long start, out string error)
         {
-            devices = perDevice = points = step = reportPoint = 0;
+            devices = perDevice = points = step = 0;
             start = 0;
             error = null;
 
@@ -954,12 +943,6 @@ namespace RFIDPostPro.App.ViewModels
             if (!int.TryParse((_stationStepText ?? "").Trim(), out step) || step < 1 || step > 1000)
             {
                 error = Loc.T("工位号步长必须是 1~1000 的整数");
-                return false;
-            }
-
-            if (!int.TryParse((_reportPointText ?? "").Trim(), out reportPoint) || reportPoint < 1 || reportPoint > points)
-            {
-                error = Loc.F("上报读点必须是第 1~{0} 个读点", points);
                 return false;
             }
 
@@ -991,11 +974,11 @@ namespace RFIDPostPro.App.ViewModels
 
         private void Generate()
         {
-            int devices, perDevice, points, step, reportPoint;
+            int devices, perDevice, points, step;
             long start;
             string error;
 
-            if (!TryParseAll(out devices, out perDevice, out points, out step, out start, out reportPoint, out error))
+            if (!TryParseAll(out devices, out perDevice, out points, out step, out start, out error))
             {
                 ErrorText = error;
                 return;
@@ -1011,7 +994,6 @@ namespace RFIDPostPro.App.ViewModels
                 StationStep = step,
                 StationNameTemplate = _stationNameTemplate ?? "",
                 PointNameTemplate = _pointNameTemplate ?? "",
-                ReportPointIndex = reportPoint,
                 ReplaceExisting = _replaceExisting
             };
 

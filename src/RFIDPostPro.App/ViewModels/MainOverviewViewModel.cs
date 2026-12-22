@@ -53,7 +53,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>
         /// 首屏实时日志（原独立"日志查看"页下线后搬到右下角）。
         /// <para>
-        /// 【为什么复用 LogsViewModel】日志的订阅、两级缓冲、级别筛选、清空/打开目录
+        /// 【为什么复用 LogsViewModel】日志的订阅、两级缓冲、关键词筛选、清空/打开目录
         /// 都已经在 LogsViewModel 里验证过，首屏只是换一个更紧凑的视图展示同一份数据。
         /// 新建一份会变成两个订阅者各存一份缓冲，内存与行为都不一致。
         /// </para>

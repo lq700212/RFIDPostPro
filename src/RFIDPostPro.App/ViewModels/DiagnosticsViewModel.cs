@@ -1252,7 +1252,7 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_host != null && _host.Logger != null)
                 {
-                    _host.Logger.Info("MES 报文对照诊断 " + host + ":" + port + " → " + conclusion);
+                    _host.Logger.Write("MES 报文对照诊断 " + host + ":" + port + " → " + conclusion);
                 }
             }
             catch { }

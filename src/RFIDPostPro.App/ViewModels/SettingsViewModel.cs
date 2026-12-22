@@ -35,7 +35,6 @@ namespace RFIDPostPro.App.ViewModels
         private string _mesPortText;
         private string _mesSendTimeoutText;
         private string _retainDays;
-        private string _minLevel;
         private string _dataDirectory;
         private bool _logCommFrames;
         private bool _hasUnsavedChanges;
@@ -45,8 +44,6 @@ namespace RFIDPostPro.App.ViewModels
         private string _licenseBadgeText;
         private string _licenseBadgeKind;
         private string _licenseDeviceCode;
-
-        public ObservableCollection<string> LevelOptions { get; private set; }
 
         /// <summary>可选语言清单（设置页「界面与语言」下拉的数据源）。</summary>
         public System.Collections.Generic.IReadOnlyList<LanguageOption> LanguageOptions
@@ -129,8 +126,6 @@ namespace RFIDPostPro.App.ViewModels
         {
             _host = host;
             _main = main;
-
-            LevelOptions = new ObservableCollection<string> { "Debug", "Info", "Warn", "Error" };
 
             SaveCommand = new RelayCommand(() => SaveAll());
             OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
@@ -382,12 +377,6 @@ namespace RFIDPostPro.App.ViewModels
             set { if (Set(ref _retainDays, value)) MarkDirty(); }
         }
 
-        public string MinLevel
-        {
-            get { return _minLevel; }
-            set { if (Set(ref _minLevel, value)) MarkDirty(); }
-        }
-
         public bool LogCommFrames
         {
             get { return _logCommFrames; }
@@ -423,7 +412,6 @@ namespace RFIDPostPro.App.ViewModels
 
             var log = _host.Settings.Logging;
             _retainDays = log.RetainDays.ToString();
-            _minLevel = log.MinLevel;
             _logCommFrames = log.LogCommFrames;
 
             DataDirectory = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
@@ -431,7 +419,7 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(MesIp), nameof(MesPortText), nameof(MesSendTimeoutText),
                 nameof(MesTransportText), nameof(MesGateText), nameof(MesGateTone),
-                nameof(RetainDays), nameof(MinLevel), nameof(LogCommFrames),
+                nameof(RetainDays), nameof(LogCommFrames),
                 nameof(HasUnsavedChanges), nameof(MesStatusText), nameof(MesStatusBrush),
                 nameof(MesMetaText), nameof(ConfigPathText));
 
@@ -502,7 +490,6 @@ namespace RFIDPostPro.App.ViewModels
                 return false;
             }
 
-            _host.Settings.Logging.MinLevel = _minLevel;
             _host.Settings.Logging.LogCommFrames = _logCommFrames;
 
             // 保存 + 热更

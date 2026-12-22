@@ -240,27 +240,20 @@ namespace RFIDPostPro.Business
                 _settings = loaded;
                 ConfigWarning = _configRepo.LastWarning;
 
-                // 日志器：先建，后面所有组件都用它
-                LogLevel minLevel = DailyFileLogger.ParseLevel(_settings.Logging.MinLevel);
-                _logger = new DailyFileLogger(_settings.Logging.Directory, _settings.Logging.RetainDays, minLevel);
+                // 日志器：先建，后面所有组件都用它（不分等级，统一写 RunLog）
+                _logger = new DailyFileLogger(_settings.Logging.Directory, _settings.Logging.RetainDays);
                 _logger.CleanupOldFiles();
                 _logger.EntryWritten += OnLogEntryWritten;
 
                 // 库日志接管：Kaleidoscope 内部（TcpKeepAlive 等）的日志并入本项目的日志体系
                 Kaleidoscope.Utils.LogHelper.LogAction = (level, message) =>
                 {
-                    string line = LocCore.F("[库] {0}", message);
-                    switch (level)
-                    {
-                        case "ERROR": _logger.Error(line); break;
-                        case "WARN": _logger.Warn(line); break;
-                        default: _logger.Info(line); break;
-                    }
+                    _logger.Write(LocCore.F("[库] {0}", message));
                 };
 
-                _logger.Info(LocCore.T("========== 程序启动 =========="));
+                _logger.Write(LocCore.T("========== 程序启动 =========="));
                 if (!fromFile && !string.IsNullOrEmpty(ConfigWarning))
-                    _logger.Warn(ConfigWarning);
+                    _logger.Write(ConfigWarning);
 
                 // 账号仓储：data\users.json（首次启动播种 dev/dev123 与 admin/123456）。
                 // 只在这里建一次——热更（ApplySettings）不重建它，账号不会因改设备配置而丢。
@@ -268,14 +261,14 @@ namespace RFIDPostPro.Business
                     AppDomain.CurrentDomain.BaseDirectory, "data", "users.json");
                 _accounts = new UserAccountStore(usersPath);
                 _accounts.EnsureSeeded();
-                _logger.Info(LocCore.F("账号仓储已就绪：{0}（账号 {1} 个）", usersPath,
+                _logger.Write(LocCore.F("账号仓储已就绪：{0}（账号 {1} 个）", usersPath,
                     _accounts.LoadAll().Count));
 
                 // 登录历史：data\login-history.json（只记账号名，不记密码；缺失时按空历史）
                 string loginHistoryPath = System.IO.Path.Combine(
                     AppDomain.CurrentDomain.BaseDirectory, "data", "login-history.json");
                 _loginHistory = new LoginHistoryStore(loginHistoryPath);
-                _logger.Info(_loginHistory.LastUserName.Length > 0
+                _logger.Write(_loginHistory.LastUserName.Length > 0
                     ? LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号，上次登录 {2}）",
                         loginHistoryPath, _loginHistory.UserNames.Count, _loginHistory.LastUserName)
                     : LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号）",
@@ -288,7 +281,7 @@ namespace RFIDPostPro.Business
                     ConfigWarning = string.IsNullOrEmpty(ConfigWarning)
                         ? configError
                         : ConfigWarning + "；" + configError;
-                    _logger.Warn(LocCore.F("配置有问题：{0}", configError));
+                    _logger.Write(LocCore.F("配置有问题：{0}", configError));
                 }
 
                 BuildComponents();
@@ -298,7 +291,7 @@ namespace RFIDPostPro.Business
                     : (_settings.Mes.ReportEnabled
                         ? LocCore.F("MES {0}", _settings.Mes.TransportValue)
                         : LocCore.F("MES {0}（闸门关闭）", _settings.Mes.TransportValue));
-                _logger.Info(LocCore.F("配置已加载：{0}（设备 {1} 台，工位 {2} 个，采集方式 {3}，{4}）",
+                _logger.Write(LocCore.F("配置已加载：{0}（设备 {1} 台，工位 {2} 个，采集方式 {3}，{4}）",
                     _configRepo.ConfigPath, _settings.Reader.Devices.Count, _settings.Stations.Count,
                     _settings.Reader.InventoryModeValue, report));
             }
@@ -328,10 +321,10 @@ namespace RFIDPostPro.Business
             // —— 标签管道 ——
             _pipeline = new TagPipeline(_settings, _dedup, NextRecordId);
             if (!string.IsNullOrEmpty(_pipeline.ParserError))
-                _logger.Warn(_pipeline.ParserError);
+                _logger.Write(_pipeline.ParserError);
 
             _pipeline.RecordProduced += OnRecordProduced;
-            _pipeline.PipelineWarning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
+            _pipeline.PipelineWarning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
             _pipeline.TagSkipped += (s, e) => RaiseTagSkipped(e);
 
             // —— MES 客户端（传输方式决定实现：TCP 客户端/服务端、串口、HTTP、不上报） ——
@@ -348,7 +341,7 @@ namespace RFIDPostPro.Business
                 if (cfg == null) continue;
                 if (!cfg.Enabled)
                 {
-                    _logger.Info(LocCore.F("设备[{0}] 配置为停用，跳过连接", cfg.Name));
+                    _logger.Write(LocCore.F("设备[{0}] 配置为停用，跳过连接", cfg.Name));
                     continue;
                 }
 
@@ -359,7 +352,7 @@ namespace RFIDPostPro.Business
                 }
                 catch (Exception ex)
                 {
-                    _logger.Error(LocCore.F("设备[{0}] 创建客户端失败", cfg.Name), ex);
+                    _logger.Write(LocCore.F("设备[{0}] 创建客户端失败", cfg.Name), ex);
                     continue;
                 }
 
@@ -370,7 +363,7 @@ namespace RFIDPostPro.Business
                     if (e == null) return;
                     RaiseTrace(e.IsSend, e.ReaderId, e.Raw, e.Note, e.IsAbnormal, e.IsChecksumFailure);
                 };
-                poller.Warning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
+                poller.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
                 client.Notice += OnReaderNotice;
 
                 _readerClients.Add(client);
@@ -384,12 +377,12 @@ namespace RFIDPostPro.Business
             _monitor.SetMesClient(_mesClient);
             _monitor.ReaderStateChanged += (s, e) => RaiseReaderState(e);
             _monitor.MesStateChanged += (s, connected) => RaiseMesState(connected);
-            _monitor.ReconnectNotice += (s, msg) => { _logger.Info(msg); RaiseNotice(msg); };
+            _monitor.ReconnectNotice += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
 
             // —— 上报调度 ——
             _resend = new ResendScheduler(_mesClient, _pending, _settings.Business, _settings.Mes, NextSequence);
             _resend.RecordUpdated += OnRecordUpdated;
-            _resend.Warning += (s, msg) => { _logger.Warn(msg); RaiseNotice(msg); };
+            _resend.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
             _resend.Trace += (s, e) =>
             {
                 if (e == null) return;
@@ -399,7 +392,7 @@ namespace RFIDPostPro.Business
                 if (e.IsSend && string.Equals(e.Channel, "MES", StringComparison.Ordinal) && _logger != null)
                 {
                     // 用语言无关的 IsResend 判定，不能拿中文 Note 前缀比较（切外语后比较必失效）
-                    _logger.Info(OperationLog.FormatUpload(Decode(e.Raw), e.IsResend));
+                    _logger.Write(OperationLog.FormatUpload(Decode(e.Raw), e.IsResend));
                 }
 
                 RaiseTrace(e.IsSend, e.Channel, e.Raw, e.Note, e.IsAbnormal, e.IsChecksumFailure, e.IsResend);
@@ -407,7 +400,7 @@ namespace RFIDPostPro.Business
 
             // —— 现场反馈（没配任何动作就不订阅，零开销） ——
             _feedback = new FeedbackService(_settings.Feedback, _settings.Reader,
-                FindReaderClient, msg => { _logger.Warn(msg); RaiseNotice(msg); });
+                FindReaderClient, msg => { _logger.Write(msg); RaiseNotice(msg); });
         }
 
         /// <summary>
@@ -428,7 +421,7 @@ namespace RFIDPostPro.Business
                 if (!LicenseGate.IsProductionAllowed())
                 {
                     string message = LocCore.F("授权校验未通过（{0}），已拒绝启动采集", DescribeLicenseState());
-                    _logger.Warn(message);
+                    _logger.Write(message);
                     RaiseNotice(message);
                     RaiseLicenseBlocked();
                     RaiseRunningChanged();
@@ -445,7 +438,7 @@ namespace RFIDPostPro.Business
                     _sweepTimer = new Timer(OnSweepTick, null, SweepIntervalMs, SweepIntervalMs);
 
                 _running = true;
-                _logger.Info(ReportingEnabled
+                _logger.Write(ReportingEnabled
                     ? LocCore.F("采集已启动（设备 {0} 台）", _pollers.Count)
                     : LocCore.F("采集已启动（设备 {0} 台，上报闸门关闭：只采集不上报）", _pollers.Count));
                 RaiseRunningChanged();
@@ -460,7 +453,7 @@ namespace RFIDPostPro.Business
                 if (!_running) return;
                 StopInternalNoLock();
                 _running = false;
-                _logger.Info(LocCore.T("采集已停止"));
+                _logger.Write(LocCore.T("采集已停止"));
                 RaiseRunningChanged();
             }
         }
@@ -503,7 +496,7 @@ namespace RFIDPostPro.Business
                 if (error != null)
                 {
                     string message = LocCore.F("配置未生效：{0}", error);
-                    _logger.Warn(message);
+                    _logger.Write(message);
                     RaiseNotice(message);
                     return error;
                 }
@@ -517,11 +510,11 @@ namespace RFIDPostPro.Business
                     try
                     {
                         _configRepo.Save(_settings);
-                        _logger.Info(LocCore.F("配置已保存：{0}", _configRepo.ConfigPath));
+                        _logger.Write(LocCore.F("配置已保存：{0}", _configRepo.ConfigPath));
                     }
                     catch (Exception ex)
                     {
-                        _logger.Error(LocCore.T("配置保存失败"), ex);
+                        _logger.Write(LocCore.T("配置保存失败"), ex);
                         RaiseNotice(LocCore.F("配置保存失败：{0}", ex.Message));
                     }
                 }
@@ -533,7 +526,7 @@ namespace RFIDPostPro.Business
                 _running = false;
                 if (wasRunning) Start();
 
-                _logger.Info(LocCore.F("配置已生效（设备 {0} 台）", _settings.Reader.Devices.Count));
+                _logger.Write(LocCore.F("配置已生效（设备 {0} 台）", _settings.Reader.Devices.Count));
                 return null;
             }
         }
@@ -586,7 +579,7 @@ namespace RFIDPostPro.Business
 
                 if (_logger != null)
                 {
-                    _logger.Info(LocCore.T("========== 程序退出 =========="));
+                    _logger.Write(LocCore.T("========== 程序退出 =========="));
                     _logger.EntryWritten -= OnLogEntryWritten;
                     try { _logger.Dispose(); } catch { }
                     _logger = null;
@@ -606,7 +599,7 @@ namespace RFIDPostPro.Business
             if (q == null) return;
 
             q.Clear();
-            if (_logger != null) _logger.Warn(LocCore.F("待发队列已被手动清空（{0} 条剩余）", q.Count));
+            if (_logger != null) _logger.Write(LocCore.F("待发队列已被手动清空（{0} 条剩余）", q.Count));
         }
 
         /// <summary>清空去重表（危险操作）。在场状态与路线进度一并清，否则换了映射旧状态会误判。</summary>
@@ -617,7 +610,7 @@ namespace RFIDPostPro.Business
 
             d.Clear();
             if (_pipeline != null) _pipeline.ClearState();
-            if (_logger != null) _logger.Warn(LocCore.T("去重表已被手动清空（在场状态与路线进度同时清空）"));
+            if (_logger != null) _logger.Write(LocCore.T("去重表已被手动清空（在场状态与路线进度同时清空）"));
         }
 
         /// <summary>立即重连（单台或全部）。</summary>
@@ -628,7 +621,7 @@ namespace RFIDPostPro.Business
 
             m.ForceReconnect(readerId);
             if (_logger != null)
-                _logger.Info(readerId == null
+                _logger.Write(readerId == null
                     ? LocCore.T("已请求全部设备立即重连")
                     : LocCore.F("已请求设备[{0}]立即重连", readerId));
         }
@@ -656,7 +649,7 @@ namespace RFIDPostPro.Business
                 try { mes.Disconnect(); } catch { }
             }
 
-            if (_logger != null) _logger.Info(LocCore.T("MES 报文对照诊断：已暂停生产连接与上报"));
+            if (_logger != null) _logger.Write(LocCore.T("MES 报文对照诊断：已暂停生产连接与上报"));
         }
 
         /// <summary>诊断结束恢复生产上报（清掉重连退避，下一轮心跳立即重连）。</summary>
@@ -668,7 +661,7 @@ namespace RFIDPostPro.Business
             ConnectionMonitor monitor = _monitor;
             if (monitor != null) monitor.SetMesPaused(false);
 
-            if (_logger != null) _logger.Info(LocCore.T("MES 报文对照诊断结束：已恢复生产连接与上报"));
+            if (_logger != null) _logger.Write(LocCore.T("MES 报文对照诊断结束：已恢复生产连接与上报"));
         }
 
         /// <summary>保存配置并热更（界面"保存"按钮）。</summary>
@@ -686,11 +679,11 @@ namespace RFIDPostPro.Business
                 try
                 {
                     _configRepo.Save(_settings);
-                    if (_logger != null) _logger.Info(LocCore.F("配置已保存：{0}", _configRepo.ConfigPath));
+                    if (_logger != null) _logger.Write(LocCore.F("配置已保存：{0}", _configRepo.ConfigPath));
                 }
                 catch (Exception ex)
                 {
-                    if (_logger != null) _logger.Error(LocCore.T("配置保存失败"), ex);
+                    if (_logger != null) _logger.Write(LocCore.T("配置保存失败"), ex);
                     RaiseNotice(LocCore.F("配置保存失败：{0}", ex.Message));
                 }
             }
@@ -715,7 +708,7 @@ namespace RFIDPostPro.Business
             }
 
             if (before != after && _logger != null)
-                _logger.Warn(after
+                _logger.Write(after
                     ? LocCore.T("上报闸门已打开：新记录将发给 MES")
                     : LocCore.T("上报闸门已关闭：新记录只采集不上报"));
         }
@@ -760,7 +753,7 @@ namespace RFIDPostPro.Business
 
             // 运行日志与界面实时日志：只写十进制载体号 + 工位号，不灌原始 EPC 十六进制
             if (_logger != null)
-                _logger.Info(OperationLog.FormatTagRead(record, ReportingEnabled));
+                _logger.Write(OperationLog.FormatTagRead(record, ReportingEnabled));
 
             RaiseRecordEvent(RecordProduced, record);
 
@@ -789,7 +782,7 @@ namespace RFIDPostPro.Business
 
             // 运行日志留一行回复原文（十进制报文，如 REC@X0028&4106_1:OK / ERR@...）
             if (_logger != null && !string.IsNullOrWhiteSpace(e.RawLine))
-                _logger.Info(OperationLog.FormatMesReply(e.RawLine));
+                _logger.Write(OperationLog.FormatMesReply(e.RawLine));
 
             MesReply reply = e.Reply;
             if (reply == null)
@@ -816,7 +809,7 @@ namespace RFIDPostPro.Business
 
         private void OnReaderNotice(object sender, string message)
         {
-            if (_logger != null) _logger.Warn(message);
+            if (_logger != null) _logger.Write(message);
             RaiseNotice(message);
         }
 
@@ -830,7 +823,7 @@ namespace RFIDPostPro.Business
             try { pipeline.Sweep(); }
             catch (Exception ex)
             {
-                if (_logger != null) _logger.Error(LocCore.T("在场扫描异常"), ex);
+                if (_logger != null) _logger.Write(LocCore.T("在场扫描异常"), ex);
             }
         }
 
@@ -866,14 +859,14 @@ namespace RFIDPostPro.Business
                 string where = cfg == null ? "" : LocCore.F("（{0}:{1}）", cfg.Ip, cfg.Port);
                 if (e.Connected)
                 {
-                    _logger.Info(LocCore.F("设备[{0}]{1} 已连接", name, where));
+                    _logger.Write(LocCore.F("设备[{0}]{1} 已连接", name, where));
                 }
                 else
                 {
                     string reason = string.IsNullOrEmpty(e.Reason)
                         ? LocCore.T("未记录（多为主动断开）")
                         : e.Reason;
-                    _logger.Info(LocCore.F("设备[{0}]{1} 连接已断开（存活 {2}ms，原因：{3}），后台将持续自动重连",
+                    _logger.Write(LocCore.F("设备[{0}]{1} 连接已断开（存活 {2}ms，原因：{3}），后台将持续自动重连",
                         name, where, e.ConnectedMs, reason));
                 }
             }
@@ -906,7 +899,7 @@ namespace RFIDPostPro.Business
             {
                 if (connected)
                 {
-                    _logger.Info(LocCore.F("MES 服务器{0} 已连接", how));
+                    _logger.Write(LocCore.F("MES 服务器{0} 已连接", how));
                 }
                 else
                 {
@@ -920,7 +913,7 @@ namespace RFIDPostPro.Business
                         ? ""
                         : LocCore.F("，存活 {0}ms", unchecked(Environment.TickCount - _mesConnectedAt));
 
-                    _logger.Info(LocCore.F("MES 服务器{0} 连接已断开（{1}{2}），后台将持续自动重连",
+                    _logger.Write(LocCore.F("MES 服务器{0} 连接已断开（{1}{2}），后台将持续自动重连",
                         how, reason, alive));
                 }
             }

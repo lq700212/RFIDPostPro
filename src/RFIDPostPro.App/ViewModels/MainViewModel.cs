@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.60";
+        private string _footVersionText = "v0.0.61";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -494,7 +494,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.60";
+                    return "v0.0.61";
                 }
             }
         }
@@ -829,7 +829,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.60";
+                FootVersionText = "v0.0.61";
             }
         }
 
@@ -888,7 +888,7 @@ namespace RFIDPostPro.App.ViewModels
             _host.Stop();
 
             string message = Loc.F("授权校验未通过（{0}），已停止采集", DescribeLicenseStateLabel());
-            try { _host.Logger?.Warn(message); } catch { }
+            try { _host.Logger?.Write(message); } catch { }
             Logs?.AppendNotice(message);
 
             RefreshTopBar();
@@ -991,7 +991,7 @@ namespace RFIDPostPro.App.ViewModels
                     {
                         _licenseBlocked = true;
                         string message = Loc.F("授权校验未通过（{0}），无法启动采集", DescribeLicenseStateLabel());
-                        try { _host.Logger?.Warn(message); } catch { }
+                        try { _host.Logger?.Write(message); } catch { }
                         Logs?.AppendNotice(message);
                     }
                     else
@@ -1235,7 +1235,7 @@ namespace RFIDPostPro.App.ViewModels
             // 工位状态是缓存字段，必须主动重算一次（否则要等下一秒 Tick 才变）
             try { Overview.RefreshAllStateText(); } catch { }
 
-            // 下拉项（日志级别 / 设备 / 方向 / 工位 / 结果）是 LocalizedOption，
+            // 下拉选项（设备 / 方向 / 工位 / 结果等）是 LocalizedOption，
             // Display 是计算属性，必须逐个发通知才会换语言
             try { Logs.RefreshLanguage(); } catch { }
             try { Diagnostics.RefreshLanguage(); } catch { }

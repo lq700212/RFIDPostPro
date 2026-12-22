@@ -16,9 +16,8 @@
     日志是实时事件流，比历史数据查询的打开频率高。原独立日志页已下线，
     完整能力（关键词、日期、导出目录）下沉到齿轮菜单的"日志与数据"弹窗。
 
-    【保留的能力】级别筛选、自动滚动开关、清空视图、打开日志目录——
-    这四项是现场排障最常用的，全部保留；面板空间有限，不再放关键词输入框
-    （关键词搜索去日志文件里查，或用"日志与数据"弹窗）。
+    【保留的能力】自动滚动开关、清空视图、打开日志目录——
+    这三项是现场排障最常用的，全部保留；日志不分等级，面板只显示时间 + 消息。
 
     【性能】列表用虚拟化 ListBox（Recycling）：日志缓冲 2000 行，
     不虚拟化时每次追加都会重排全部行，滚动会明显卡顿（项目已踩过的坑）。
@@ -92,23 +91,9 @@
             BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,0,0,1">
       <Grid>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <ui:KxSelectBox Style="{StaticResource AppComboBox}"
-                          Width="104" Height="28" FontSize="12" Padding="9,0"
-                          VerticalContentAlignment="Center"
-                          ItemsSource="{Binding LevelOptions}"
-                          SelectedItem="{Binding LevelFilter, Mode=TwoWay}"
-                          ToolTip="{loc:Loc '按日志级别筛选'}">
-            <!-- 自定义模板里 DisplayMemberPath 不生效（模板直连 SelectionBoxItem），
-                 必须用 ItemTemplate 才能显示 LocalizedOption.Display。 -->
-            <ui:KxSelectBox.ItemTemplate>
-              <DataTemplate>
-                <TextBlock Text="{Binding Display}" FontSize="12" />
-              </DataTemplate>
-            </ui:KxSelectBox.ItemTemplate>
-          </ui:KxSelectBox>
           <TextBlock Text="{loc:Loc '自动滚动'}" FontSize="12"
                      Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" Margin="10,0,0,0" />
+                     VerticalAlignment="Center" Margin="2,0,0,0" />
           <CheckBox Style="{StaticResource AppSwitch}" Margin="6,0,0,0"
                     VerticalAlignment="Center"
                     IsChecked="{Binding AutoScroll, Mode=TwoWay}"
@@ -148,25 +133,10 @@
 
         <ListBox.ItemTemplate>
           <DataTemplate DataType="{x:Type vm:LogRowViewModel}">
-            <Border Height="28" Padding="12,0">
-              <Border.Style>
-                <Style TargetType="Border">
-                  <Setter Property="Background" Value="Transparent" />
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding Level}" Value="Error">
-                      <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding Level}" Value="Warn">
-                      <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Border.Style>
-
+            <Border Height="28" Padding="12,0" Background="Transparent">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="54" />
-                  <ColumnDefinition Width="42" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -175,46 +145,11 @@
                            Foreground="{DynamicResource MutedBrush}"
                            VerticalAlignment="Center" />
 
-                <TextBlock Grid.Column="1" Text="{Binding LevelText}"
-                           FontSize="10.5" FontWeight="Bold"
-                           VerticalAlignment="Center">
-                  <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                      <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding Level}" Value="Warn">
-                          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Level}" Value="Error">
-                          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Level}" Value="Debug">
-                          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </TextBlock.Style>
-                </TextBlock>
-
-                <TextBlock Grid.Column="2" Text="{Binding Message}"
+                <TextBlock Grid.Column="1" Text="{Binding Message}"
                            FontSize="12" Foreground="{DynamicResource FgBrush}"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding Message}">
-                  <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding Level}" Value="Error">
-                          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Level}" Value="Debug">
-                          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </TextBlock.Style>
-                </TextBlock>
+                           ToolTip="{Binding Message}" />
               </Grid>
             </Border>
           </DataTemplate>

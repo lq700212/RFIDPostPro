@@ -147,7 +147,7 @@ namespace RFIDPostPro.App
                 }
                 catch (Exception ex)
                 {
-                    Host.Logger?.Error(Services.Localization.Loc.T("启动采集失败"), ex);
+                    Host.Logger?.Write(Services.Localization.Loc.T("启动采集失败"), ex);
                 }
             }), DispatcherPriority.ApplicationIdle);
         }
@@ -221,7 +221,7 @@ namespace RFIDPostPro.App
             // UI 线程异常：记日志 + 弹一次框 + 标记已处理（不让程序直接死）
             try
             {
-                Host?.Logger?.Error(Services.Localization.Loc.T("UI 线程未处理异常"), e.Exception);
+                Host?.Logger?.Write(Services.Localization.Loc.T("UI 线程未处理异常"), e.Exception);
             }
             catch { }
 
@@ -242,7 +242,7 @@ namespace RFIDPostPro.App
                 sb.AppendLine(Loc.T("========== 后台线程未处理异常，进程即将退出 =========="));
                 sb.AppendLine(ex == null ? e.ExceptionObject?.ToString() : ex.ToString());
 
-                Host?.Logger?.Error(sb.ToString());
+                Host?.Logger?.Write(sb.ToString());
             }
             catch { }
         }
@@ -252,7 +252,7 @@ namespace RFIDPostPro.App
             // Task 的异常没人 await：记日志并标记已观察（否则会累积）
             try
             {
-                Host?.Logger?.Error(Services.Localization.Loc.T("未观察的 Task 异常"), e.Exception);
+                Host?.Logger?.Write(Services.Localization.Loc.T("未观察的 Task 异常"), e.Exception);
             }
             catch { }
 

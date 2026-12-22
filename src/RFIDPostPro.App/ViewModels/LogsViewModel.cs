@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
-using System.Windows.Media;
 using RFIDPostPro.App.Services;
 using RFIDPostPro.Infrastructure.Logging;
 using RFIDPostPro.Business;
@@ -18,6 +17,7 @@ namespace RFIDPostPro.App.ViewModels
     /// 【原独立日志页已下线】日志是使用频率最高的信息，现在常驻运行总览页右下角；
     /// 历史数据查询收拢到顶栏"数据查询"一个入口。完整日志仍在文件里
     /// （data/logs/{日期}RunLog.txt），界面只负责"实时看"。
+    /// 日志不分等级：只按关键词筛选，界面只显示时间 + 消息。
     /// </para>
     ///
     /// <para>
@@ -30,9 +30,7 @@ namespace RFIDPostPro.App.ViewModels
     /// <para>
     /// 【两级缓冲：全量 + 视图】<see cref="_buffer"/> 存"最近 N 条原始行"，
     /// <see cref="Rows"/> 只是它按当前筛选条件过滤后的投影。
-    /// 首轮目检抓获的 bug：早期版本切换级别筛选时直接 Rows.Clear()，
-    /// 用户一切到 INFO 就什么都看不到了（历史被自己清掉）——
-    /// 现在改条件只重建投影，原始数据不动。
+    /// 筛选条件变化只重建投影，原始数据不动。
     /// </para>
     ///
     /// <para>
@@ -58,25 +56,8 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>当前筛选后的视图（界面绑定这个）。</summary>
         public ObservableCollection<LogRowViewModel> Rows { get; private set; }
 
-        /// <summary>
-        /// 「全部级别」的稳定哨兵值。
-        /// <para>
-        /// 【为什么用常量】筛选逻辑是 <c>_levelFilter == "全部级别"</c>——
-        /// 中文既当显示又当比较值，界面切英文后比较永远不成立、筛选静默失效。
-        /// 内部统一用不可翻译的哨兵值，显示层经 FilterValue 转换器翻译。
-        /// </para>
-        /// </summary>
-        private const string AllLevelsKey = "__all_levels__";
-
-        private LocalizedOption _levelFilter;
         private string _keyword = "";
         private bool _autoScroll = true;
-
-        private long _infoCount;
-        private long _warnCount;
-        private long _errorCount;
-
-        public ObservableCollection<LocalizedOption> LevelOptions { get; private set; }
 
         public ICommand ClearViewCommand { get; private set; }
         public ICommand OpenFolderCommand { get; private set; }
@@ -90,14 +71,6 @@ namespace RFIDPostPro.App.ViewModels
             _main = main;
 
             Rows = new ObservableCollection<LogRowViewModel>();
-            LevelOptions = new ObservableCollection<LocalizedOption>
-            {
-                new LocalizedOption(AllLevelsKey, "全部级别"),
-                new LocalizedOption("INFO", "INFO"),
-                new LocalizedOption("WARN", "WARN"),
-                new LocalizedOption("ERROR", "ERROR")
-            };
-            _levelFilter = LevelOptions[0];
 
             ClearViewCommand = new RelayCommand(ClearView);
             OpenFolderCommand = new RelayCommand(OpenFolder);
@@ -106,31 +79,10 @@ namespace RFIDPostPro.App.ViewModels
                 host.Logger.EntryWritten += OnLogEntry;
         }
 
-        /// <summary>
-        /// 当前级别筛选（LocalizedOption：显示走 Display，比较走 Key）。
-        /// <para>不能用裸字符串：中文既是显示值又是比较值，切语言后比较会静默失效。</para>
-        /// </summary>
-        public LocalizedOption LevelFilter
-        {
-            get { return _levelFilter; }
-            set
-            {
-                if (!Set(ref _levelFilter, value)) return;
-                RebuildFromBuffer();
-            }
-        }
-
-        /// <summary>
-        /// 语言切换后刷新下拉项的显示文本。
-        /// <para>
-        /// LocalizedOption.Display 是计算属性，但 WPF 不会自己知道"译文变了"，
-        /// 必须逐个发 PropertyChanged，否则下拉里仍显示旧语言（本项目实测过）。
-        /// </para>
-        /// </summary>
+        /// <summary>语言切换后刷新动态文案。</summary>
         public void RefreshLanguage()
         {
-            LocalizedOptions.RefreshAll(LevelOptions);
-            Raise(nameof(LevelFilter));
+            RaiseAll(nameof(HeaderSubText), nameof(EmptyHintText));
         }
 
         public string Keyword
@@ -149,28 +101,6 @@ namespace RFIDPostPro.App.ViewModels
             set { Set(ref _autoScroll, value); }
         }
 
-        public long InfoCount
-        {
-            get { return _infoCount; }
-            private set { if (Set(ref _infoCount, value)) Raise(nameof(InfoCountText)); }
-        }
-
-        public long WarnCount
-        {
-            get { return _warnCount; }
-            private set { if (Set(ref _warnCount, value)) Raise(nameof(WarnCountText)); }
-        }
-
-        public long ErrorCount
-        {
-            get { return _errorCount; }
-            private set { if (Set(ref _errorCount, value)) Raise(nameof(ErrorCountText)); }
-        }
-
-        public string InfoCountText { get { return "INFO " + _infoCount.ToString("N0"); } }
-        public string WarnCountText { get { return "WARN " + _warnCount.ToString("N0"); } }
-        public string ErrorCountText { get { return "ERROR " + _errorCount.ToString("N0"); } }
-
         public string TodayText { get { return DateTime.Now.ToString("yyyy-MM-dd"); } }
 
         /// <summary>标题右侧的"共 N 行"——统计的是<b>当前视图</b>，与界面所见一致。</summary>
@@ -178,7 +108,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                if (_levelFilter != null && _levelFilter.Key == AllLevelsKey && string.IsNullOrWhiteSpace(_keyword))
+                if (string.IsNullOrWhiteSpace(_keyword))
                     return Loc.F("{0} 行", Rows.Count);
                 return Loc.F("{0} 行 / 共 {1} 行", Rows.Count, _buffer.Count);
             }
@@ -202,7 +132,7 @@ namespace RFIDPostPro.App.ViewModels
             get
             {
                 if (_buffer.Count == 0) return Loc.T("日志会在程序运行过程中实时追加");
-                return Loc.T("当前筛选条件下没有匹配行，可放宽级别或清空关键词");
+                return Loc.T("当前筛选条件下没有匹配行，可清空关键词");
             }
         }
 
@@ -222,7 +152,6 @@ namespace RFIDPostPro.App.ViewModels
 
             LogEntry entry = new LogEntry();
             entry.Time = DateTime.Now;
-            entry.Level = LogLevel.Info;
             entry.Message = message;
             OnLogEntry(null, entry);
         }
@@ -234,13 +163,6 @@ namespace RFIDPostPro.App.ViewModels
             // 业务事件在后台线程触发，必须封送
             UiInvoke(() =>
             {
-                switch (entry.Level)
-                {
-                    case LogLevel.Error: ErrorCount++; break;
-                    case LogLevel.Warn: WarnCount++; break;
-                    default: InfoCount++; break;
-                }
-
                 LogRowViewModel row = new LogRowViewModel(entry);
 
                 // ① 先进全量缓冲（不管当前筛选条件）
@@ -270,13 +192,9 @@ namespace RFIDPostPro.App.ViewModels
             });
         }
 
-        /// <summary>一行是否命中当前筛选条件（级别 + 关键词）。</summary>
+        /// <summary>一行是否命中当前筛选条件（关键词）。</summary>
         private bool Matches(LogRowViewModel row)
         {
-            if (_levelFilter != null && _levelFilter.Key == "INFO" && row.Level != LogLevel.Info) return false;
-            if (_levelFilter != null && _levelFilter.Key == "WARN" && row.Level != LogLevel.Warn) return false;
-            if (_levelFilter != null && _levelFilter.Key == "ERROR" && row.Level != LogLevel.Error) return false;
-
             if (!string.IsNullOrWhiteSpace(_keyword))
             {
                 if (row.Message == null ||
@@ -290,7 +208,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>
         /// 筛选条件变化后从全量缓冲重建视图。
         /// <para>
-        /// 【为什么不清空数据】早期版本这里 Rows.Clear()，切一次级别历史就没了。
+        /// 【为什么不清空数据】早期版本这里 Rows.Clear()，切一次筛选历史就没了。
         /// 正确做法是只重建投影（_buffer 不动），这样来回切筛选不丢任何行。
         /// </para>
         /// </summary>
@@ -326,9 +244,6 @@ namespace RFIDPostPro.App.ViewModels
 
             _buffer.Clear();
             Rows.Clear();
-            InfoCount = 0;
-            WarnCount = 0;
-            ErrorCount = 0;
             RaiseAll(nameof(HeaderSubText), nameof(IsEmpty), nameof(EmptyHintText));
         }
 
@@ -352,14 +267,10 @@ namespace RFIDPostPro.App.ViewModels
         public LogRowViewModel(LogEntry entry)
         {
             TimeText = entry.Time.ToString("HH:mm:ss");
-            LevelText = entry.LevelText;
             Message = entry.Message;
-            Level = entry.Level;
         }
 
         public string TimeText { get; private set; }
-        public string LevelText { get; private set; }
         public string Message { get; private set; }
-        public LogLevel Level { get; private set; }
     }
 }

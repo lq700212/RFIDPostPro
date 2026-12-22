@@ -218,7 +218,7 @@
               <TextBlock Grid.Column="4" Text="{loc:Loc '上报'}" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" HorizontalAlignment="Center"
-                         ToolTip="{loc:Loc '关闭后该读点只采集、不生成上报记录（缓存位兜底用）'}" />
+                         ToolTip="{loc:Loc '关闭后该读点只采集、不生成上报记录（默认全部启用读点都上报，仅排障时可临时关闭）'}" />
               <TextBlock Grid.Column="5" Text="{loc:Loc '启用'}" FontSize="13" FontWeight="SemiBold"
                          Foreground="{DynamicResource TheadFgBrush}"
                          VerticalAlignment="Center" HorizontalAlignment="Center" />
@@ -364,14 +364,14 @@
                                          PreviewKeyDown="MappingCell_PreviewKeyDown" />
                               </Grid>
 
-                              <!-- 上报：关闭后只轮询、只计数，不生成记录（缓存位兜底）。
+                              <!-- 上报：关闭后只轮询、只计数，不生成记录（默认所有启用读点都上报）。
                                    关闭的读点不占用去重窗口，同工位其他读点照常上报。 -->
                               <CheckBox Grid.Column="4" Style="{StaticResource AppSwitch}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
                                         IsChecked="{Binding ReportEnabled, Mode=TwoWay}"
                                         IsEnabled="{Binding IsMapped}"
                                         AutomationProperties.Name="{Binding ReportAutomationName}"
-                                        ToolTip="{DynamicResource '关闭后该读点只采集、不上报（缓存位兜底用）'}" />
+                                        ToolTip="{DynamicResource '关闭后该读点只采集、不上报（默认全部启用读点都上报，仅排障时可临时关闭）'}" />
 
                               <CheckBox Grid.Column="5" Style="{StaticResource AppSwitch}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"

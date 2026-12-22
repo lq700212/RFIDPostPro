@@ -732,7 +732,7 @@
                       <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="{loc:Loc '日志与数据'}" FontSize="14.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="{loc:Loc '保留 · 级别 · 目录'}" FontSize="11.5"
+                        <TextBlock Text="{loc:Loc '保留 · 轮转 · 目录'}" FontSize="11.5"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
                       </StackPanel>
                       <ctrl:ChipPresenter Grid.Column="2"

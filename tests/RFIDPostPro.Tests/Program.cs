@@ -1361,7 +1361,7 @@ namespace RFIDPostPro.Tests
                 }
             }
             Equal("48 口中启用 46 口", "46", enabled.ToString());
-            Equal("启用且上报读点 23 个", "23", reportEnabled.ToString());
+            Equal("启用读点全部上报（46 个）", "46", reportEnabled.ToString());
             True("每个映射的出站号都归得到站表基础站", allBasesInStations);
 
             // —— 端到端管道：读点级工位号进入记录并原样进 MES 报文 ——
@@ -1382,8 +1382,12 @@ namespace RFIDPostPro.Tests
             antCache.Epc = epc28;
             antCache.Antenna = 0;
             antCache.RssiDbm = TagReply.RssiUnknown;
-            True("1号站进站缓存位不上报", pipeline.Process(antCache, d1) == null);
-            Equal("缓存位计入只采集不上报", "1", pipeline.SuppressedCount.ToString());
+            ReadRecord cacheRec = pipeline.Process(antCache, d1);
+            True("1号站进站缓存位也上报（生成记录）", cacheRec != null);
+            Equal("缓存位记录工位号 4101", "4101", cacheRec.StationId);
+            Equal("缓存位上报报文", "@X0028&4101:OK",
+                MesMessageCodec.BuildUpText(cacheRec, new MesSettings(), 1));
+            Equal("缓存位不再计入只采集不上报", "0", pipeline.SuppressedCount.ToString());
 
             TagReply ant7 = new TagReply();
             ant7.Epc = epc28;

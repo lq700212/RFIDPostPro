@@ -149,23 +149,6 @@
                    ToolTip="{loc:Loc '可用变量：{p} 站内读点序号、{n} 工位序号、{a} 天线口号'}" />
         </Grid>
 
-        <Grid Margin="0,0,0,10">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="110" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Loc '上报读点'}" FontSize="13"
-                     Foreground="{DynamicResource MutedBrush}"
-                     VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
-          <TextBox Grid.Column="1" Style="{StaticResource AppTextBox}" Height="34"
-                   VerticalContentAlignment="Center"
-                   Text="{Binding ReportPointText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="{loc:Loc '上报读点序号'}" />
-          <TextBlock Grid.Column="2" Text="{loc:Loc '第几个读点负责过账，其余只读不报'}" FontSize="12" Margin="8,0,0,0"
-                     Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-        </Grid>
-
         <Grid Margin="0,0,0,12">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="110" />

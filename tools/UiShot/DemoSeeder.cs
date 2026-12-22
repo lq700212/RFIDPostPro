@@ -186,17 +186,13 @@ namespace UiShot
             LogsViewModel lv = vm.Logs;
             List<ReaderConfig> readers = EnabledReaders(host);
 
-            // harness 启动时 Logger 会写一行 Debug 授权提示，截图里不要它：
-            // 清空视图与级别计数，再按演示内容重新灌（不删日志文件）
+            // harness 启动时 Logger 会写一行授权提示，截图里不要它：
+            // 清空视图后再按演示内容重新灌（不删日志文件）
             System.Collections.IList buffer =
                 (System.Collections.IList)Reflect.GetField(lv, "_buffer");
             buffer.Clear();
             lv.Rows.Clear();
-            Reflect.SetField(lv, "_infoCount", 0L);
-            Reflect.SetField(lv, "_warnCount", 0L);
-            Reflect.SetField(lv, "_errorCount", 0L);
-            Reflect.RaiseAll(lv, "InfoCountText", "WarnCountText", "ErrorCountText",
-                "HeaderSubText", "IsEmpty", "EmptyHintText");
+            Reflect.RaiseAll(lv, "HeaderSubText", "IsEmpty", "EmptyHintText");
 
             string[] lines =
             {
@@ -235,14 +231,9 @@ namespace UiShot
             int count = lines.Length;
             for (int i = 0; i < count; i++)
             {
-                LogLevel level = LogLevel.Info;
-                if (i == 23) level = LogLevel.Warn;
-                if (i == 26) level = LogLevel.Error;
-
                 LogEntry e = new LogEntry
                 {
                     Time = now.AddSeconds(-(count - i) * 9),
-                    Level = level,
                     Message = lines[i]
                 };
                 Reflect.Call(lv, "OnLogEntry", null, e);

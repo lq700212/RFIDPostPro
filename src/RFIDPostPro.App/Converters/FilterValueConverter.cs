@@ -37,7 +37,6 @@ namespace RFIDPostPro.App.Converters
             {
                 case "__all_stations__": return Loc.T("全部工位");
                 case "__all_results__": return Loc.T("全部结果");
-                case "__all_levels__": return Loc.T("全部级别");
             }
 
             // 非哨兵值（真实工位号、设备名）原样显示
