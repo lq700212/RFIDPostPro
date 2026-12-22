@@ -29,6 +29,57 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- ===================== 设备卡片：天线口图标 =====================
+         自绘 16 网格线性图标（射频信号扇形：发射点 + 两道同心弧），不依赖字体码位，
+         避免 Segoe MDL2 Assets 版本差异导致"空心方框"（tofu）。
+         颜色跟随设备状态：默认灰（在线）、断线红、停用灰（与数字同口径）。 -->
+    <Style x:Key="AntennaGlyph" TargetType="Path">
+      <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+      <Setter Property="StrokeStartLineCap" Value="Round" />
+      <Setter Property="StrokeEndLineCap" Value="Round" />
+      <Setter Property="StrokeLineJoin" Value="Round" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsConnected}" Value="False">
+          <Setter Property="Stroke" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <!-- 停用优先级最高：配置里主动关掉的不是故障，保持灰色 -->
+        <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+          <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 信号扇形底部的发射点（与弧线同色） -->
+    <Style x:Key="AntennaDot" TargetType="Ellipse">
+      <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsConnected}" Value="False">
+          <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+          <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 天线口数文字（与图标同色，断线红、停用灰） -->
+    <Style x:Key="AntennaCountText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsConnected}" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+          <Setter Property="FontWeight" Value="Normal" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <!-- 卡头通栏（设计稿 .card-h.band） -->
     <Style x:Key="BandHeader" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
@@ -617,31 +668,55 @@
                                 </TextBlock.Style>
                               </TextBlock>
                             </Grid>
-                            <TextBlock Grid.Column="1" Text="{Binding AntennaText}" FontSize="12"
-                                       Margin="6,0,0,0"
-                                       FontWeight="SemiBold" HorizontalAlignment="Right"
+                            <!-- 天线口启用数：图标 + "6/8"（断线/停用也常显，连接状态见下一行） -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Center" Margin="6,0,0,0"
+                                        ToolTip="{Binding AntennaToolTip}">
+                              <Viewbox Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,3,0">
+                                <Canvas Width="16" Height="16">
+                                  <!-- 天线：顶部两道同心弧 + 天线杆 + 杆顶小球（天线口语义）。
+                                       不要画"三角塔"——13px 下会被看成警告标志 ⚠。 -->
+                                  <Path Style="{StaticResource AntennaGlyph}"
+                                        Data="M4.9,8.3 A4.6,4.6 0 0 1 11.1,8.3" />
+                                  <Path Style="{StaticResource AntennaGlyph}"
+                                        Data="M2.6,5.6 A8.2,8.2 0 0 1 13.4,5.6" />
+                                  <Path Style="{StaticResource AntennaGlyph}" Data="M8,11.6 L8,15.2" />
+                                  <Ellipse Style="{StaticResource AntennaDot}" Width="2.6" Height="2.6"
+                                           Canvas.Left="6.7" Canvas.Top="10.3" />
+                                </Canvas>
+                              </Viewbox>
+                              <TextBlock Text="{Binding AntennaText}"
+                                         Style="{StaticResource AntennaCountText}"
+                                         AutomationProperties.Name="{Binding AntennaAutomationName}" />
+                            </StackPanel>
+                          </Grid>
+
+                          <!-- 第二行：地址（左）+ 连接状态（右；在线时为空，不占位） -->
+                          <Grid Margin="0,3,0,0">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding IpText}" FontSize="12"
+                                       FontFamily="{DynamicResource Fn.MonoFont}"
+                                       Foreground="{DynamicResource MutedBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="12"
+                                       FontWeight="SemiBold" Margin="6,0,0,0"
                                        VerticalAlignment="Center">
                               <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                  <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                  <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
                                   <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                      <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
-                                      <Setter Property="FontWeight" Value="Bold" />
-                                    </DataTrigger>
                                     <!-- 停用：灰色，不报警 -->
                                     <DataTrigger Binding="{Binding IsDisabled}" Value="True">
                                       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                      <Setter Property="FontWeight" Value="Normal" />
                                     </DataTrigger>
                                   </Style.Triggers>
                                 </Style>
                               </TextBlock.Style>
                             </TextBlock>
                           </Grid>
-                          <TextBlock Text="{Binding IpText}" FontSize="12"
-                                     FontFamily="{DynamicResource Fn.MonoFont}"
-                                     Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
                         </StackPanel>
                       </Border>
                     </DataTemplate>

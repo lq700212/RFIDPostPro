@@ -1031,24 +1031,68 @@ namespace RFIDPostPro.App.ViewModels
             private set { Set(ref _isConnected, value); }
         }
 
-        public string AntennaText
+        /// <summary>该设备物理天线口数（1~32，配置缺省回落 8，不要写死 8）。</summary>
+        private int AntennaTotal { get { return _config.EffectiveAntennaCount; } }
+
+        /// <summary>启用的天线口数（只数物理口范围内的映射行，多余映射行不算）。</summary>
+        private int AntennaEnabledCount
         {
             get
             {
-                // 停用优先：配置里主动关掉的设备显示"停用"，不是"断线"
+                if (_config.Antennas == null) return 0;
+
+                int total = AntennaTotal;
+                int enabled = 0;
+                for (int i = 0; i < _config.Antennas.Count; i++)
+                {
+                    AntennaMapping m = _config.Antennas[i];
+                    if (m != null && m.Index < total && m.Enabled) enabled++;
+                }
+                return enabled;
+            }
+        }
+
+        /// <summary>
+        /// 天线口启用数（"6/8"）。
+        /// <para>
+        /// 【为什么不和状态共用一个字段】天线口数是**配置事实**，不是连接状态：
+        /// 旧实现断线时这里只写"断线"、在线时才显示"6/8"，现场断线排查时
+        /// 看不到"这台设备到底配了几个口"。现在数字常显，状态单独一行（<see cref="StatusText"/>）。
+        /// </para>
+        /// </summary>
+        public string AntennaText
+        {
+            get { return AntennaEnabledCount + "/" + AntennaTotal; }
+        }
+
+        /// <summary>连接状态文字（在线时为空串，不占位；停用优先于断线）。</summary>
+        public string StatusText
+        {
+            get
+            {
                 if (!_config.Enabled) return Loc.T("停用");
                 if (!_isConnected) return Loc.T("断线");
-
-                int enabled = 0;
-                if (_config.Antennas != null)
-                {
-                    for (int i = 0; i < _config.Antennas.Count; i++)
-                    {
-                        if (_config.Antennas[i] != null && _config.Antennas[i].Enabled) enabled++;
-                    }
-                }
-                return enabled + "/8";
+                return "";
             }
+        }
+
+        /// <summary>天线口数的完整说明（悬停提示 / 无障碍名用）。</summary>
+        public string AntennaToolTip
+        {
+            get
+            {
+                if (!_config.Enabled) return Loc.T("停用");
+                return Loc.F("{0} / {1} 个天线口启用", AntennaEnabledCount, AntennaTotal);
+            }
+        }
+
+        /// <summary>
+        /// 无障碍名：必须带设备名。
+        /// 同一页 6 台设备的数字都是"6/8"，不带设备名的话自动化工具无法唯一定位。
+        /// </summary>
+        public string AntennaAutomationName
+        {
+            get { return Name + " · " + AntennaToolTip; }
         }
 
         public string StatusTag
@@ -1063,7 +1107,8 @@ namespace RFIDPostPro.App.ViewModels
             if (connected != _isConnected)
             {
                 IsConnected = connected;
-                RaiseAll(nameof(AntennaText), nameof(StatusTag));
+                RaiseAll(nameof(AntennaText), nameof(StatusTag),
+                         nameof(StatusText), nameof(AntennaToolTip), nameof(AntennaAutomationName));
             }
         }
     }

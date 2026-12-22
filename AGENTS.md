@@ -416,6 +416,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 | 界面/日志再次出现「日志级别」「[INFO]」「ErrorLog.txt」 | v0.0.61 已按用户要求彻底移除等级机制（原 `DailyFileLogger` 按 `MinLevel` 分 RunLog/ErrorLog，界面按级别筛选、着色） | 日志不分等级：`DailyFileLogger` 只有 `Write(string)` / `Write(string, Exception)`，统一追加到 `{日期}RunLog.txt`（行首只有 `yyyy-MM-dd HH:mm:ss.fff`，无 `[INFO]` 标记）；`LogEntry` 只有 `Time`/`Message`，界面只按关键词筛选；`Logging.MinLevel` / 设置页最低级别 / 级别列等均已删除，`CleanupOldFiles` 仍清理历史遗留的 RunLog/ErrorLog。新日志一律 `_logger.Write` / `LocCore` 文案 |
 | 日志里反复刷「读到疑似非本线标签」告警 | ASCII 文本标签（如 `CUX_PMES041M`）按十进制解出超长数会被 `carrierMaxLength=8` 拦截，旧版 `TagPipeline.NoticeInvalidCarrier` 会节流告警 | 已删告警与节流字段（只保留 `_invalidCarrier` 计数 + `TagSkipped` 事件，不写日志、不通知、不产生记录）；`carrierMaxLength` 拦截本身不动 |
+| 总览设备卡片断线时只显示「断线」，看不到天线口启用数；口数分母还写死 `/8` | `DeviceTileViewModel.AntennaText` 把状态和数字塞进一个字段（断线/停用返回状态词），在线才显示 `6/8`；分母硬编码 8 | 数字与状态分开：`AntennaText` 常显 `启用口数/总口数`（分母用 `ReaderConfig.EffectiveAntennaCount`，只数 `Index < 总口数` 的映射行），状态挪到 `StatusText` 放第二行 IP 右侧；数字前加自绘射频图标（`AntennaGlyph`/`AntennaDot`，16 网格 Path，**不要用三角塔**——13px 下会被看成警告标志 ⚠）；图标颜色走 `DataTrigger`（在线灰/断线红/停用灰） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -537,7 +538,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.61**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.62**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
