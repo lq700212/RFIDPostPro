@@ -5,6 +5,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Localization;
 using RFIDPostPro.Domain.Protocols;
 
@@ -138,19 +139,20 @@ namespace RFIDPostPro.Infrastructure.Tcp
         /// <para>
         /// 【为什么是这 7 组】第 0 组是对照组，用来分开"链路问题"与"报文问题"；
         /// 第 1 组是生产<b>真正发出去的字节</b>（基准，用来复现现场现象）；
-        /// 第 2/3/6 组验证「工位号要不要 <c>_1</c> 出工位后缀」；
+        /// 第 2/3/6 组验证「工位号要不要 <c>_1</c> 出站后缀」（同站次读点为 41XX_1）；
         /// 第 4/5 组验证行结束符。
         /// </para>
         /// <para>
-        /// 【2026-12-18 旧版日志统计结论】旧版 174.5 万条上报里，工位号带 <c>_1</c>
-        /// 与纯数字两种形态都有大量成功（100.0 万 / 74.5 万），说明 <c>_1</c> 不是必需；
-        /// 但保留这几组仍有价值——换线后口径可能不同，探针要能现场自证。
+        /// 【2026-12-22 新口径】产线前缀 41 + 站号：进站读点 4101，出站读点 4101_1；
+        /// 单读点站（7/10 号站）直接 4107/4110 无后缀。第 2/6 组一律按基础站号拼 <c>_1</c>，
+        /// 即使当前 station 本身已带后缀也不会拼出非法的 <c>4101_1_1</c>。
         /// </para>
         /// </summary>
         public static List<MesProbeVariant> BuildDefaultVariants(string carrier, string station, string lineEnding)
         {
             string c = string.IsNullOrWhiteSpace(carrier) ? "0028" : carrier.Trim();
-            string s = string.IsNullOrWhiteSpace(station) ? "0006" : station.Trim();
+            string s = string.IsNullOrWhiteSpace(station) ? "4101" : station.Trim();
+            string baseStation = StationIdFormat.BaseOf(s);
             string ending = lineEnding ?? MesMessageCodec.DefaultLineEnding;
 
             List<MesProbeVariant> list = new List<MesProbeVariant>(8);
@@ -171,12 +173,12 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 LocCore.T("与程序当前真正发出去的字节完全一致（用来复现现场现象）。"));
 
             // 2 —— 工位号带 _1
-            Add(list, "2", LocCore.T("工位号加 _1"), c + "&" + s + "_1:OK", ending,
-                LocCore.T("客户确认口径是 0006_1（_1 为出工位后缀）。验证 MES 是否要求这个后缀。"));
+            Add(list, "2", LocCore.T("工位号加 _1"), c + "&" + baseStation + "_1:OK", ending,
+                LocCore.T("客户确认口径：_1 为出工位后缀（如 4101_1）。验证 MES 是否要求这个后缀。"));
 
             // 3 —— 客户确认原例
-            Add(list, "3", LocCore.T("客户确认原例"), "0028&0006_1:OK", ending,
-                LocCore.T("直接用客户 2026-12-17 确认的原例字节，验证这一帧在别处能通。"));
+            Add(list, "3", LocCore.T("客户确认原例"), "0028&4106_1:OK", ending,
+                LocCore.T("直接用客户确认的新口径原例字节（0028&4106_1），验证这一帧在别处能通。"));
 
             // 4 —— 只 LF
             Add(list, "4", LocCore.T("仅 LF 结尾"), c + "&" + s + ":OK", "\n",
@@ -187,7 +189,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 LocCore.T("验证服务是否要求必须带换行。不带换行时多数按行读的服务不会立刻处理。"));
 
             // 6 —— 4 位补零 + _1
-            Add(list, "6", LocCore.T("4 位补零 + _1"), "0028&" + s + "_1:OK", ending,
+            Add(list, "6", LocCore.T("4 位补零 + _1"), "0028&" + baseStation + "_1:OK", ending,
                 LocCore.T("同时满足「盘子号 4 位」与「工位号带 _1」，覆盖两个口径差异。"));
 
             return list;

@@ -389,14 +389,42 @@ namespace RFIDPostPro.App.ViewModels
         {
             StationOptions.Clear();
             StationOptions.Add(AllStationsKey);
+            if (_host.Settings == null) return;
 
-            if (_host.Settings == null || _host.Settings.Stations == null) return;
+            // 下拉列实际读点级工位号（4101 / 4101_1 …）：新口径下客户按"芯片号=工位号"
+            // 过账，进站和出站是两个号，筛 4101_1 必须能单独查到出站记录。
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            seen.Add(AllStationsKey);
 
-            for (int i = 0; i < _host.Settings.Stations.Count; i++)
+            if (_host.Settings.Reader != null && _host.Settings.Reader.Devices != null)
             {
-                Station s = _host.Settings.Stations[i];
-                if (s == null || !s.Enabled) continue;
-                StationOptions.Add(s.StationId);
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
+                {
+                    ReaderConfig cfg = _host.Settings.Reader.Devices[i];
+                    if (cfg == null || cfg.Antennas == null) continue;
+
+                    for (int a = 0; a < cfg.Antennas.Count; a++)
+                    {
+                        AntennaMapping m = cfg.Antennas[a];
+                        if (m == null || !m.Enabled || !m.IsMapped) continue;
+
+                        string id = m.StationId.Trim();
+                        if (seen.Add(id)) StationOptions.Add(id);
+                    }
+                }
+            }
+
+            // 站级号兜底（没有映射的站在站表里仍可见），保持原有工位表顺序。
+            if (_host.Settings.Stations != null)
+            {
+                for (int i = 0; i < _host.Settings.Stations.Count; i++)
+                {
+                    Station s = _host.Settings.Stations[i];
+                    if (s == null || !s.Enabled || string.IsNullOrWhiteSpace(s.StationId)) continue;
+
+                    string id = s.StationId.Trim();
+                    if (seen.Add(id)) StationOptions.Add(id);
+                }
             }
         }
 

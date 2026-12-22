@@ -9,18 +9,26 @@ namespace RFIDPostPro.Infrastructure.Storage
     /// 默认配置工厂（首次启动 / 配置损坏重置时用）。
     ///
     /// <para>
-    /// 【默认值来源】对齐客户 2026-12-09 填写的《天线逐口确认表》
-    ///（<c>Docs/天线逐口确认表-20261209已确认.xlsx</c>）：6 台 QBG985N-8P，IP 按
-    /// <c>192.168.0.171</c>~<c>176</c> 顺序编号；每台 8 个天线口，**相邻两口组成一个工位**
-    ///（缓存位 + 人工/设备位），共 24 个工位（工位号 <c>0001</c>~<c>0024</c>）。
+    /// 【默认值来源】对齐客户《天线逐口确认表》及 2026-12-22 新口径：
+    /// 6 台 QBG985N-8P，IP 按 <c>192.168.0.171</c>~<c>176</c> 顺序编号；每台 8 个天线口，
+    /// **相邻两口组成一个工位**，共 24 个工位（站级工位号 <c>4101</c>~<c>4124</c>，
+    /// 41 为当前产线标识，后续换线可能为 42/43）。
     /// </para>
     ///
     /// <para>
-    /// 【工位名称怎么来的】确认表把每个读点的位置写成「1_1号站 / 1_2号站」，
-    /// 其中前半截是站号、后半截是读点序号。工位本身按工位号共享（一站多点），
-    /// 名称取「1号站」~「24号站」；读点性质（缓存 / 人工 / 螺丝机 / 口子胶 /
-    /// 重合机进料 / 重合机出料 / 空）进 <see cref="AntennaMapping.PointName"/>，
-    /// 不参与 MES 报文。
+    /// 【工位号怎么来的】动作 2026-12-22 客户确认：客户 MES 要的"芯片号"就是确认表的
+    /// 工位号，整张表在原 4 位站号前加产线前缀 <c>41</c>（<c>0001</c> → <c>4101</c>）。
+    /// 同一个站有两个读点时：第 1 个读点（进站）=<c>41XX</c>，第 2 个读点（出站）=<c>41XX_1</c>；
+    /// 只有一个启用读点的站（7 号站口子胶、10 号站重合机进料；另一行是"空/停用"）没有进站/出站，
+    /// 整站直接用 <c>4107</c> / <c>4110</c>（见 <see cref="AntennaMapping.StationId"/>，用于 MES 上报）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【站级表与读点级映射分开】工位表 <see cref="Station.StationId"/> 只存站级基础号
+    /// <c>4101</c>~<c>4124</c>，用于总览 24 工位轨道/统计；带 <c>_1</c> 的出站读点号只放在
+    /// 对应天线映射的 <see cref="AntennaMapping.StationId"/>，由
+    /// <see cref="StationIdFormat.BaseOf"/> 归回站级，避免总览出现 48 行。
+    /// 工位名称（<c>1_1号站</c> / <c>1_2号站</c>）仍逐口照抄确认表，不参与 MES 报文。
     /// </para>
     ///
     /// <para>
@@ -77,19 +85,19 @@ namespace RFIDPostPro.Infrastructure.Storage
         };
 
         /// <summary>
-        /// 现场工位：24 个，工位号 <c>0001</c>~<c>0024</c>。
+        /// 现场工位：24 个站级基础工位号 <c>4101</c>~<c>4124</c>（41 为当前产线标识）。
         /// <para>
-        /// 【来源】《天线逐口确认表》按「每台设备 8 口 = 4 个工位」展开：
-        /// 设备一 1~4 号站、设备二 5~8 号站……设备六 21~24 号站。
-        /// 旧口径（2026-12-08 沟通的 1~9 号站）已被逐口表推翻，不要再改回去。
+        /// 【来源】《天线逐口确认表》按「每台设备 8 口 = 4 个工位」展开 + 2026-12-22
+        /// 客户确认加产线前缀 <c>41</c>：设备一 1~4 号站、设备二 5~8 号站……设备六 21~24 号站。
+        /// 换线（42/43）时改映射/批量建线起始工位号，不要把 <c>41</c> 写进判断逻辑。
         /// </para>
         /// </summary>
         private static readonly string[] DefaultStationIds =
         {
-            "0001", "0002", "0003", "0004", "0005", "0006",
-            "0007", "0008", "0009", "0010", "0011", "0012",
-            "0013", "0014", "0015", "0016", "0017", "0018",
-            "0019", "0020", "0021", "0022", "0023", "0024"
+            "4101", "4102", "4103", "4104", "4105", "4106",
+            "4107", "4108", "4109", "4110", "4111", "4112",
+            "4113", "4114", "4115", "4116", "4117", "4118",
+            "4119", "4120", "4121", "4122", "4123", "4124"
         };
 
         private static readonly string[] DefaultStationNames =
@@ -124,13 +132,21 @@ namespace RFIDPostPro.Infrastructure.Storage
         /// <summary>
         /// 48 个天线口的逐口默认值，按设备顺序（设备一~六）、每台天线口 0~7 排列。
         /// <para>
-        /// 【必须逐口照抄确认表，不要按规则推算】"工位名称"列是逐口的
-        /// （<c>1_1号站</c> / <c>1_2号站</c> …），读点性质、上报开关、启用开关也不规律
-        /// （例如 7_2、10_2 是空口不启用；23 号站两个读点都是缓存且都不上报）。
+        /// 【必须逐口照抄确认表，不要按规则推算】站内第 1 个读点用基础站号（<c>4101</c>），
+        /// 第 2 个读点用出站号（<c>4101_1</c>）；但 7_2、10_2 是"空"且停用，对应站只有
+        /// 一个启用读点，没有进站/出站，两个读点行都写基础号 <c>4107</c> / <c>4110</c>（不带 _1）。
+        /// 读点性质、上报开关、启用开关也不规律（23 号站两个读点都是缓存且都不上报）。
         /// 按规则生成会把现场接线配错，也会让映射页与客户表格对不上。
         /// </para>
         /// <para>
-        /// 【空口为什么保留工位号】确认表给空口也填了所属工位（0007 / 0010），
+        /// 【读点名称 2026-12-22 客户确认口径】双读点站按进/出站命名：
+        /// 第 1 个（进站）为 <c>进站（原读点类型）</c>、第 2 个（出站）为 <c>出站（原读点类型）</c>
+        /// （如 <c>进站（缓存）</c> / <c>出站（人工）</c> / <c>出站（螺丝机）</c>）；
+        /// 只有一个启用读点的 7/10 号站没有进站/出站，保留原工艺名（<c>口子胶</c> / <c>重合机进料</c>）；
+        /// 空口行为 <c>空</c>。同一口径同步写在《天线逐口确认表》F 列。
+        /// </para>
+        /// <para>
+        /// 【空口为什么保留工位号】确认表给空口也填了所属站号（4107 / 4110），
         /// 保留映射但 <c>Enabled = false</c>，界面能看出"这口属于哪站、只是没接线"，
         /// 不会误报成未配置。
         /// </para>
@@ -140,79 +156,81 @@ namespace RFIDPostPro.Infrastructure.Storage
             // —— 设备一 192.168.0.171：1~4 号站 ——
             new[]
             {
-                new AntennaSeed("0001", "1_1号站", "缓存", false, true),
-                new AntennaSeed("0001", "1_2号站", "人工", true, true),
-                new AntennaSeed("0002", "2_1号站", "缓存", false, true),
-                new AntennaSeed("0002", "2_2号站", "人工", true, true),
-                new AntennaSeed("0003", "3_1号站", "缓存", false, true),
-                new AntennaSeed("0003", "3_2号站", "人工", true, true),
-                new AntennaSeed("0004", "4_1号站", "缓存", false, true),
-                new AntennaSeed("0004", "4_2号站", "人工", true, true)
+                new AntennaSeed("4101", "1_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4101_1", "1_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4102", "2_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4102_1", "2_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4103", "3_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4103_1", "3_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4104", "4_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4104_1", "4_2号站", "出站（人工）", true, true)
             },
 
             // —— 设备二 192.168.0.172：5~8 号站 ——
             new[]
             {
-                new AntennaSeed("0005", "5_1号站", "缓存", false, true),
-                new AntennaSeed("0005", "5_2号站", "人工", true, true),
-                new AntennaSeed("0006", "6_1号站", "缓存", false, true),
-                new AntennaSeed("0006", "6_2号站", "螺丝机", true, true),
-                new AntennaSeed("0007", "7_1号站", "口子胶", true, true),
-                new AntennaSeed("0007", "7_2号站", "空", false, false),
-                new AntennaSeed("0008", "8_1号站", "缓存", false, true),
-                new AntennaSeed("0008", "8_2号站", "人工", true, true)
+                new AntennaSeed("4105", "5_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4105_1", "5_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4106", "6_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4106_1", "6_2号站", "出站（螺丝机）", true, true),
+                // 7 号站只有口子胶一个启用读点：没有进站/出站，整站 4107 不带 _1，读点名保留原工艺名
+                new AntennaSeed("4107", "7_1号站", "口子胶", true, true),
+                new AntennaSeed("4107", "7_2号站", "空", false, false),
+                new AntennaSeed("4108", "8_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4108_1", "8_2号站", "出站（人工）", true, true)
             },
 
             // —— 设备三 192.168.0.173：9~12 号站 ——
             new[]
             {
-                new AntennaSeed("0009", "9_1号站", "人工", true, true),
-                new AntennaSeed("0009", "9_2号站", "缓存", false, true),
-                new AntennaSeed("0010", "10_1号站", "重合机进料", true, true),
-                new AntennaSeed("0010", "10_2号站", "空", false, false),
-                new AntennaSeed("0011", "11_1号站", "缓存", false, true),
-                new AntennaSeed("0011", "11_2号站", "重合机出料", true, true),
-                new AntennaSeed("0012", "12_1号站", "缓存", false, true),
-                new AntennaSeed("0012", "12_2号站", "人工", true, true)
+                new AntennaSeed("4109", "9_1号站", "进站（人工）", true, true),
+                new AntennaSeed("4109_1", "9_2号站", "出站（缓存）", false, true),
+                // 10 号站只有重合机进料一个启用读点：整站 4110 不带 _1，读点名保留原工艺名
+                new AntennaSeed("4110", "10_1号站", "重合机进料", true, true),
+                new AntennaSeed("4110", "10_2号站", "空", false, false),
+                new AntennaSeed("4111", "11_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4111_1", "11_2号站", "出站（重合机出料）", true, true),
+                new AntennaSeed("4112", "12_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4112_1", "12_2号站", "出站（人工）", true, true)
             },
 
             // —— 设备四 192.168.0.174：13~16 号站 ——
             new[]
             {
-                new AntennaSeed("0013", "13_1号站", "缓存", false, true),
-                new AntennaSeed("0013", "13_2号站", "人工", true, true),
-                new AntennaSeed("0014", "14_1号站", "缓存", false, true),
-                new AntennaSeed("0014", "14_2号站", "螺丝机", true, true),
-                new AntennaSeed("0015", "15_1号站", "缓存", false, true),
-                new AntennaSeed("0015", "15_2号站", "人工", true, true),
-                new AntennaSeed("0016", "16_1号站", "缓存", false, true),
-                new AntennaSeed("0016", "16_2号站", "人工", true, true)
+                new AntennaSeed("4113", "13_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4113_1", "13_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4114", "14_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4114_1", "14_2号站", "出站（螺丝机）", true, true),
+                new AntennaSeed("4115", "15_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4115_1", "15_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4116", "16_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4116_1", "16_2号站", "出站（人工）", true, true)
             },
 
             // —— 设备五 192.168.0.175：17~20 号站 ——
             new[]
             {
-                new AntennaSeed("0017", "17_1号站", "缓存", false, true),
-                new AntennaSeed("0017", "17_2号站", "人工", true, true),
-                new AntennaSeed("0018", "18_1号站", "缓存", false, true),
-                new AntennaSeed("0018", "18_2号站", "人工", true, true),
-                new AntennaSeed("0019", "19_1号站", "缓存", false, true),
-                new AntennaSeed("0019", "19_2号站", "人工", true, true),
-                new AntennaSeed("0020", "20_1号站", "缓存", false, true),
-                new AntennaSeed("0020", "20_2号站", "螺丝机", true, true)
+                new AntennaSeed("4117", "17_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4117_1", "17_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4118", "18_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4118_1", "18_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4119", "19_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4119_1", "19_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4120", "20_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4120_1", "20_2号站", "出站（螺丝机）", true, true)
             },
 
             // —— 设备六 192.168.0.176：21~24 号站 ——
             new[]
             {
-                new AntennaSeed("0021", "21_1号站", "缓存", false, true),
-                new AntennaSeed("0021", "21_2号站", "螺丝机", true, true),
-                new AntennaSeed("0022", "22_1号站", "缓存", false, true),
-                new AntennaSeed("0022", "22_2号站", "人工", true, true),
-                new AntennaSeed("0023", "23_1号站", "缓存", false, true),
-                new AntennaSeed("0023", "23_2号站", "缓存", false, true),
-                new AntennaSeed("0024", "24_1号站", "缓存", false, true),
-                new AntennaSeed("0024", "24_2号站", "人工", true, true)
+                new AntennaSeed("4121", "21_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4121_1", "21_2号站", "出站（螺丝机）", true, true),
+                new AntennaSeed("4122", "22_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4122_1", "22_2号站", "出站（人工）", true, true),
+                new AntennaSeed("4123", "23_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4123_1", "23_2号站", "出站（缓存）", false, true),
+                new AntennaSeed("4124", "24_1号站", "进站（缓存）", false, true),
+                new AntennaSeed("4124_1", "24_2号站", "出站（人工）", true, true)
             }
         };
 

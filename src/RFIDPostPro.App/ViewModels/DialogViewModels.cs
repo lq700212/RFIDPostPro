@@ -784,7 +784,9 @@ namespace RFIDPostPro.App.ViewModels
             _deviceCountText = devices.ToString();
             _antennasPerDeviceText = perDevice.ToString();
             _pointsPerStationText = "2";
-            _startStationIdText = "0001";
+            // 默认取当前站级工位表的第一个站号：41 线是 4101，换 42/43 线读到 4201/4301，
+            // 不在界面里写死当前产线前缀（出厂兜底 4101）。
+            _startStationIdText = FirstStationId(host);
             _stationStepText = "1";
             _stationNameTemplate = "{n}号站";
             _pointNameTemplate = "读点{p}";
@@ -899,10 +901,27 @@ namespace RFIDPostPro.App.ViewModels
             string text = Loc.F("共 {0} 个天线口 → {1} 个工位 × {2} 个读点",
                 total, stations, points);
             if (left > 0) text += Loc.F("；余下 {0} 个口不映射（界面标黄，可稍后手工补）", left);
-            text += Loc.F("\n工位号：{0} ~ {1}，每个工位第 {2} 个读点负责上报（其余只读不报）",
+            text += Loc.F("\n工位号：{0} ~ {1}（每站第 1 个读点 = 站号，第 2 个读点起加 _1/_2…），每个工位第 {2} 个读点负责上报（其余只读不报）",
                 PadId(start, idWidth), PadId(last, idWidth), reportPoint);
 
             PreviewText = text;
+        }
+
+        /// <summary>当前配置里排序最前的启用站号（换 42/43 线后默认起始号自动跟随）。</summary>
+        private static string FirstStationId(AppHost host)
+        {
+            if (host != null && host.Settings != null && host.Settings.Stations != null)
+            {
+                Station best = null;
+                for (int i = 0; i < host.Settings.Stations.Count; i++)
+                {
+                    Station st = host.Settings.Stations[i];
+                    if (st == null || !st.Enabled || string.IsNullOrWhiteSpace(st.StationId)) continue;
+                    if (best == null || st.SortOrder < best.SortOrder) best = st;
+                }
+                if (best != null) return best.StationId.Trim();
+            }
+            return "4101";
         }
 
         private bool TryParseAll(out int devices, out int perDevice, out int points, out int step,
@@ -946,7 +965,7 @@ namespace RFIDPostPro.App.ViewModels
 
             if (startText.Length == 0 || startText.Length > 8)
             {
-                error = Loc.T("起始工位号必须是 1~8 位数字，例如 0001");
+                error = Loc.T("起始工位号必须是 1~8 位数字，例如 4101");
                 return false;
             }
 

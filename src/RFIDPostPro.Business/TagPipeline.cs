@@ -244,6 +244,10 @@ namespace RFIDPostPro.Business
 
             string stationId = mapping.StationId.Trim();
 
+            // 工艺路线按站级号配（4101），映射里存的是读点级号（4101_1 出站）：
+            // 路线校验/进度统一用基础站号，避免出站读点被当成"不在路线里的工位"绕过校验。
+            string routeStationId = StationIdFormat.BaseOf(stationId);
+
             // ③.5 读点只采集、不上报（典型：缓存位）
             //     仍然轮询、仍然解析、仍然计数——现场能确认"缓存位读到了哪个载体"；
             //     但不生成记录、不占用去重窗口、不推进工艺路线，让人工位/设备位负责过账。
@@ -260,7 +264,7 @@ namespace RFIDPostPro.Business
             if (_routeEnabled)
             {
                 string violation;
-                if (!_route.Allow(carrierId, stationId, out violation))
+                if (!_route.Allow(carrierId, routeStationId, out violation))
                 {
                     if (_routeBlock)
                     {
@@ -298,7 +302,7 @@ namespace RFIDPostPro.Business
                 DateTime.Now, ReadDirection.In);
 
             if (state != null) _presence.MarkReported(state, now);
-            if (_routeEnabled) _route.Record(carrierId, stationId);
+            if (_routeEnabled) _route.Record(carrierId, routeStationId);
 
             OnRecordCreated(record);
             return record;

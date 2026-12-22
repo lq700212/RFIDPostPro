@@ -1254,13 +1254,15 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             List<Station> stations = _draft.Stations;
-            if (stations == null) return "";
-
-            for (int i = 0; i < stations.Count; i++)
+            if (stations != null)
             {
-                Station s = stations[i];
-                if (s != null && string.Equals(s.StationId, stationId, StringComparison.Ordinal))
-                    return s.DisplayName ?? "";
+                string baseId = StationIdFormat.BaseOf(stationId);
+                for (int i = 0; i < stations.Count; i++)
+                {
+                    Station s = stations[i];
+                    if (s != null && string.Equals(s.StationId, baseId, StringComparison.Ordinal))
+                        return s.DisplayName ?? "";
+                }
             }
             return "";
         }
@@ -1279,8 +1281,8 @@ namespace RFIDPostPro.App.ViewModels
 
                 case "message":
                     MsgCarrier = "1351";
-                    MsgStation = "0003";
-                    MsgReply = "REC@X1351&0003:OK";
+                    MsgStation = "4106_1";
+                    MsgReply = "REC@X1351&4106_1:OK";
                     TryMessage();
                     break;
 

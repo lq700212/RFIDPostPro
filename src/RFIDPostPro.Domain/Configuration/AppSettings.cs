@@ -461,7 +461,7 @@ namespace RFIDPostPro.Domain.Configuration
             // —— 标签解析 ——
             // 本线已确认口径（2026-12-16 现场计算器核对）：EPC 前 12 字节是大端序列号，
             // 转十进制就是盘子号——0x751 = 1873、0x752 = 1874；后 12 字节是芯片 TID，不参与。
-            // 2026-12-17 客户确认：盘子号 4 位、不足左补零（@X0028&0006_1:OK；5 位 19528 不截断）。
+            // 2026-12-17 客户确认：盘子号 4 位、不足左补零（@X0028&4106_1:OK；5 位 19528 不截断）。
             // 换线只改配置：编码不同就换 EpcDecode，位数不同就改 CarrierDecimalBytes。
             EpcDecode = EpcDecodeMode.HexToDecimal.ToString();
             EpcExtract = EpcExtractMode.Regex.ToString();
@@ -496,6 +496,7 @@ namespace RFIDPostPro.Domain.Configuration
             RouteAction = RFIDPostPro.Domain.Configuration.RouteAction.Warn.ToString();
 
             // —— 工位号格式 ——
+            // 工位号格式默认 ^\d{4}(_\d+)?$：4 位数字，可带 _n 出站后缀（4101 / 4101_1）
             StationIdPattern = DefaultStationIdPattern;
 
             // —— 重发 ——
@@ -583,7 +584,7 @@ namespace RFIDPostPro.Domain.Configuration
         /// <summary>是否做工艺路线校验（载体必须按 <see cref="RouteStations"/> 的顺序经过工位）。</summary>
         public bool RouteCheckEnabled { get; set; }
 
-        /// <summary>工艺路线：按顺序写的工位号列表（逗号分隔），如 <c>0003,0004,0005</c>。</summary>
+        /// <summary>工艺路线：按顺序写的站级工位号列表（逗号分隔，不带 _1 出站后缀），如 <c>4101,4102,4103</c>。</summary>
         public string RouteStations { get; set; }
 
         /// <summary>路线校验不通过时的处理，见 <see cref="RouteAction"/>。</summary>
@@ -641,13 +642,13 @@ namespace RFIDPostPro.Domain.Configuration
         }
 
         /// <summary>
-        /// 工位号格式的出厂默认值：4 位数字、允许前导零，可带 <c>_数字</c> 出工位后缀
-        /// （现场口径如 <c>4101</c> / <c>4107_1</c>，2026-12-17 上海现场确认）。
+        /// 工位号格式的出厂默认值：4 位数字、允许前导零，可带 <c>_数字</c> 出站后缀
+        /// （41 为当前产线标识，如进站 <c>4101</c> / 出站 <c>4101_1</c>；42/43 线同理）。
         /// </summary>
         public const string DefaultStationIdPattern = @"^\d{4}(_\d+)?$";
 
         /// <summary>
-        /// 工位号格式（正则，整串匹配）。默认 <c>^\d{4}(_\d+)?$</c>（如 <c>0001</c> / <c>4107_1</c>）。
+        /// 工位号格式（正则，整串匹配）。默认 <c>^\d{4}(_\d+)?$</c>（如 <c>4101</c> / <c>4101_1</c>）。
         /// 换一个客户时工位号可能是 3 位、5 位或带字母（如 <c>ST01</c>），改这里即可，
         /// 不要在界面代码里写死"4 位数字"。
         /// </summary>

@@ -98,7 +98,7 @@
                    VerticalContentAlignment="Center"
                    Text="{Binding StartStationIdText, UpdateSourceTrigger=PropertyChanged}"
                    AutomationProperties.Name="{loc:Loc '起始工位号'}" />
-          <TextBlock Grid.Column="2" Text="{loc:Loc '纯数字，保留前导零'}" FontSize="12" Margin="8,0,0,0"
+          <TextBlock Grid.Column="2" Text="{loc:Loc '纯数字，如 4101；换线改 4201'}" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
 

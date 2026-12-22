@@ -84,7 +84,7 @@ namespace UiShot
             {
                 Station st = stations[i % stations.Count];
                 ReaderConfig rc = readers[i % readers.Count];
-                ReadRecord r = MakeRecord(st, rc, now.AddSeconds(-(i * 7 + 4)), 9000 + i);
+                ReadRecord r = MakeRecord(host, st, rc, now.AddSeconds(-(i * 7 + 4)), 9000 + i);
                 bool err = i == 2;
                 r.MesResult = err ? MesResult.Err : MesResult.Rec;
                 r.Status = err ? ReadStatus.Rejected : ReadStatus.Acked;
@@ -104,11 +104,11 @@ namespace UiShot
 
                 ReaderConfig rc = readers[i % readers.Count];
                 if (i < 4)
-                    row.RegisterRead(MakeRecord(st, rc, now.AddSeconds(-(i * 6 + 5)), 100 + i));
+                    row.RegisterRead(MakeRecord(host, st, rc, now.AddSeconds(-(i * 6 + 5)), 100 + i));
                 else if (i < 7)
-                    row.RegisterRead(MakeRecord(st, rc, now.AddMinutes(-(4 + (i - 4))), 200 + i));
+                    row.RegisterRead(MakeRecord(host, st, rc, now.AddMinutes(-(4 + (i - 4))), 200 + i));
                 else if (i == 7)
-                    row.RegisterRead(MakeRecord(st, rc, now.AddMinutes(-12), 300));
+                    row.RegisterRead(MakeRecord(host, st, rc, now.AddMinutes(-12), 300));
             }
 
             // 工位表的"今日读取"给演示累计值（真实运行里由每次读取累加）
@@ -155,7 +155,7 @@ namespace UiShot
             {
                 Station st = stations[i % stations.Count];
                 ReaderConfig rc = readers[i % readers.Count];
-                ReadRecord r = MakeRecord(st, rc, now.AddMinutes(-i), 40000 + i);
+                ReadRecord r = MakeRecord(host, st, rc, now.AddMinutes(-i), 40000 + i);
 
                 bool err = i % 19 == 0;
                 r.MesResult = err ? MesResult.Err : MesResult.Rec;
@@ -206,30 +206,30 @@ namespace UiShot
                 ConnLog(readers, 2),
                 "采集已启动 · 48 个天线口轮询中",
                 "[MES] 连接成功 · 心跳间隔 10s",
-                "R1 天线 1 读到载体 X0244 → 工位 0003",
-                "上报成功 REC@X0244:0003",
-                "R2 天线 3 读到载体 X0318 → 工位 0004",
-                "上报成功 REC@X0318:0004",
-                "R3 天线 5 读到载体 X0527 → 工位 0005",
-                "上报成功 REC@X0527:0005",
+                "R1 天线 1 读到载体 X0244 → 工位 4101_1",
+                "上报成功 REC@X0244&4101_1",
+                "R2 天线 3 读到载体 X0318 → 工位 4106_1",
+                "上报成功 REC@X0318&4106_1",
+                "R3 天线 5 读到载体 X0527 → 工位 4111_1",
+                "上报成功 REC@X0527&4111_1",
                 "[MES] 最近回包 46 ms",
-                "R4 天线 2 读到载体 X0611 → 工位 0006",
-                "上报成功 REC@X0611:0006",
-                "R5 天线 7 读到载体 X0782 → 工位 0009",
-                "上报成功 REC@X0782:0009",
-                "R6 天线 4 读到载体 X0945 → 工位 0010",
-                "上报成功 REC@X0945:0010",
-                "R1 天线 6 读到载体 X1103 → 工位 0003",
-                "上报成功 REC@X1103:0003",
-                "R2 天线 8 读到载体 X1246 → 工位 0004",
-                "上报成功 REC@X1246:0004",
+                "R4 天线 3 读到载体 X0611 → 工位 4114_1",
+                "上报成功 REC@X0611&4114_1",
+                "R5 天线 7 读到载体 X0782 → 工位 4120_1",
+                "上报成功 REC@X0782&4120_1",
+                "R6 天线 3 读到载体 X0945 → 工位 4122_1",
+                "上报成功 REC@X0945&4122_1",
+                "R1 天线 1 读到载体 X1103 → 工位 4101_1",
+                "上报成功 REC@X1103&4101_1",
+                "R2 天线 7 读到载体 X1246 → 工位 4108_1",
+                "上报成功 REC@X1246&4108_1",
                 "R4 读超时 2 次，已标记断线并转入重连退避",
                 "重连 R4（第 1 次，5 秒后）",
                 ReconnLog(readers, 3),
-                "上报失败：MES 连接超时（X1377 / 0007），进入待重发队列",
-                "重发成功 REC@X1377:0007（第 1 次重发）",
-                "R3 天线 1 读到载体 X1489 → 工位 0005",
-                "上报成功 REC@X1489:0005"
+                "上报失败：MES 连接超时（X1377 / 4108_1），进入待重发队列",
+                "重发成功 REC@X1377&4108_1（第 1 次重发）",
+                "R3 天线 0 读到载体 X1489 → 工位 4109",
+                "上报成功 REC@X1489&4109"
             };
 
             int count = lines.Length;
@@ -337,14 +337,39 @@ namespace UiShot
             return null;
         }
 
-        private static ReadRecord MakeRecord(Station st, ReaderConfig rc, DateTime time, int seq)
+        /// <summary>找一个站的上报读点（优先 ReportEnabled，其次任意启用映射），只用于演示数据。</summary>
+        private static AntennaMapping FindReportingPoint(AppHost host, string stationId)
         {
+            if (host == null || host.Settings == null || host.Settings.Reader == null
+                || host.Settings.Reader.Devices == null) return null;
+
+            AntennaMapping fallback = null;
+            for (int i = 0; i < host.Settings.Reader.Devices.Count; i++)
+            {
+                ReaderConfig rc = host.Settings.Reader.Devices[i];
+                if (rc == null || rc.Antennas == null) continue;
+                for (int a = 0; a < rc.Antennas.Count; a++)
+                {
+                    AntennaMapping m = rc.Antennas[a];
+                    if (m == null || !m.Enabled || !m.IsMapped) continue;
+                    if (!string.Equals(StationIdFormat.BaseOf(m.StationId), stationId, StringComparison.Ordinal)) continue;
+                    if (m.ReportEnabled) return m;
+                    if (fallback == null) fallback = m;
+                }
+            }
+            return fallback;
+        }
+
+        private static ReadRecord MakeRecord(AppHost host, Station st, ReaderConfig rc, DateTime time, int seq)
+        {
+            // 记录用读点级工位号（进站 4101 / 出站 4101_1），与真实采集记录口径一致。
+            AntennaMapping point = FindReportingPoint(host, st.StationId);
             return new ReadRecord
             {
                 Id = seq,
                 CarrierId = Carriers[seq % Carriers.Length],
-                StationId = st.StationId,
-                StationName = st.DisplayName,
+                StationId = point != null ? point.StationId : st.StationId,
+                StationName = point != null ? (point.StationName ?? "") : st.DisplayName,
                 ReaderId = rc == null ? "R1" : rc.Id,
                 ReaderName = rc == null ? "设备一" : rc.Name,
                 Antenna = seq % 8 + 1,

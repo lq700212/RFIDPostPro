@@ -1425,11 +1425,13 @@ namespace RFIDPostPro.App.ViewModels
             _mesHostText = mes == null ? "" : (mes.Ip ?? "");
             _mesPortText = mes == null ? "6001" : mes.Port.ToString();
 
-            // 示例号：用配置里第一个已映射天线的工位号，比写死 0006 更贴近现场
-            string station = "0006";
+            // 示例号：取配置里第一个已启用的读点级工位号（4101 / 4101_1…），
+            // 不写死当前产线前缀；没有配置映射时才用出厂兜底 4101。
+            string station = "4101";
+            bool stationFound = false;
             if (_host != null && _host.Settings != null && _host.Settings.Reader != null)
             {
-                for (int i = 0; i < _host.Settings.Reader.Devices.Count && station == "0006"; i++)
+                for (int i = 0; i < _host.Settings.Reader.Devices.Count && !stationFound; i++)
                 {
                     ReaderConfig cfg = _host.Settings.Reader.Devices[i];
                     if (cfg == null || cfg.Antennas == null) continue;
@@ -1439,6 +1441,7 @@ namespace RFIDPostPro.App.ViewModels
                         AntennaMapping m = cfg.Antennas[a];
                         if (m == null || !m.Enabled || !m.IsMapped) continue;
                         station = m.StationId.Trim();
+                        stationFound = true;
                         break;
                     }
                 }

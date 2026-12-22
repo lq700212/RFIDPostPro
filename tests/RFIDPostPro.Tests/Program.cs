@@ -41,6 +41,7 @@ namespace RFIDPostPro.Tests
             Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
+            Section("新口径工位号（41 前缀 / 出站 _1）", StationIdSchemeTests);
 
             Console.WriteLine();
             Console.WriteLine("通过 " + _passed + "，失败 " + _failed);
@@ -230,8 +231,8 @@ namespace RFIDPostPro.Tests
             Equal("前端补零到 4 位", "0028", padCarrier);
             ReadRecord padRecord = new ReadRecord();
             padRecord.CarrierId = padCarrier;
-            padRecord.StationId = "0006_1";
-            Equal("端到端出工位报文", "@X0028&0006_1:OK",
+            padRecord.StationId = "4106_1";
+            Equal("端到端出工位报文", "@X0028&4106_1:OK",
                 MesMessageCodec.BuildUpText(padRecord, new MesSettings(), 1));
 
             // 过滤：信号门限 / 忽略前缀
@@ -308,25 +309,25 @@ namespace RFIDPostPro.Tests
             MesReply other = MesMessageCodec.ClassifyReply("REC@X9999&0003:OK", mes, record);
             True("别的载体的应答被忽略", other == null);
 
-            // 出工位号带 _1（2026-12-17 上海现场确认：_1 是出工位，不是重发后缀）
-            record.StationId = "4107_1";
-            Equal("出工位报文", "@X1351&4107_1:OK", MesMessageCodec.BuildUpText(record, mes, 3));
-            MesReply outOk = MesMessageCodec.ClassifyReply("REC@X1351&4107_1:OK", mes, record);
+            // 出工位号带 _1（新口径：同站第 2 个读点为出站读点，_1 是工位号的一部分）
+            record.StationId = "4101_1";
+            Equal("出工位报文", "@X1351&4101_1:OK", MesMessageCodec.BuildUpText(record, mes, 3));
+            MesReply outOk = MesMessageCodec.ClassifyReply("REC@X1351&4101_1:OK", mes, record);
             True("出工位回显命中", outOk != null && outOk.Result == MesResult.Rec);
 
-            MesReply echoOut = MesMessageCodec.ParseEcho("REC@X1351&4107_1:OK");
-            True("回显解析保留 _1", echoOut != null && echoOut.StationId == "4107_1");
+            MesReply echoOut = MesMessageCodec.ParseEcho("REC@X1351&4101_1:OK");
+            True("回显解析保留 _1", echoOut != null && echoOut.StationId == "4101_1");
 
-            record.StationId = "4107";
-            MesReply prefixClash = MesMessageCodec.ClassifyReply("REC@X1351&4107_1:OK", mes, record);
-            True("4107_1 的应答不误认成 4107", prefixClash == null);
+            record.StationId = "4101";
+            MesReply prefixClash = MesMessageCodec.ClassifyReply("REC@X1351&4101_1:OK", mes, record);
+            True("4101_1 的应答不误认成 4101", prefixClash == null);
             record.StationId = "0003";
 
-            // 默认工位号格式：4 位数字，允许出工位 _n 后缀
+            // 默认工位号格式：4 位数字，允许出站 _n 后缀
             BusinessSettings biz = new BusinessSettings();
-            True("工位号 4107 通过", biz.IsValidStationId("4107"));
-            True("出工位号 4107_1 通过", biz.IsValidStationId("4107_1"));
-            True("工位号 4107_1_1 被拒", !biz.IsValidStationId("4107_1_1"));
+            True("工位号 4101 通过", biz.IsValidStationId("4101"));
+            True("出站工位号 4101_1 通过", biz.IsValidStationId("4101_1"));
+            True("工位号 4101_1_1 被拒", !biz.IsValidStationId("4101_1_1"));
 
             // 按流水号核对
             MesSettings seq = new MesSettings();
@@ -561,17 +562,26 @@ namespace RFIDPostPro.Tests
 
         private static void MesProbeTests()
         {
-            List<MesProbeVariant> variants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "");
+            List<MesProbeVariant> variants = MesProbeRunner.BuildDefaultVariants("1871", "4101", "");
             True("默认变体 7 组（对照组 + 6 种格式）", variants.Count == 7
                                                       && variants[0].Key == MesProbeRunner.KeyControl
                                                       && variants[1].Payload.Length > 0);
-            Equal("第 1 组与生产报文一致（默认无换行）", "@X1871&0013:OK",
+            Equal("第 1 组与生产报文一致（默认无换行）", "@X1871&4101:OK",
                 Encoding.ASCII.GetString(variants[1].Payload));
-            Equal("第 5 组不带行结束符", "@X1871&0013:OK",
+            Equal("第 2 组按基础站号加 _1", "@X1871&4101_1:OK",
+                Encoding.ASCII.GetString(variants[2].Payload));
+            Equal("第 3 组客户确认新原例", "@X0028&4106_1:OK",
+                Encoding.ASCII.GetString(variants[3].Payload));
+            Equal("第 5 组不带行结束符", "@X1871&4101:OK",
                 Encoding.ASCII.GetString(variants[5].Payload));
-            List<MesProbeVariant> crlfVariants = MesProbeRunner.BuildDefaultVariants("1871", "0013", "\r\n");
-            Equal("显式 CRLF 时第 1 组带换行", "@X1871&0013:OK\r\n",
+            List<MesProbeVariant> crlfVariants = MesProbeRunner.BuildDefaultVariants("1871", "4101", "\r\n");
+            Equal("显式 CRLF 时第 1 组带换行", "@X1871&4101:OK\r\n",
                 Encoding.ASCII.GetString(crlfVariants[1].Payload));
+
+            // station 本身已带 _1：第 2 组仍只能得到合法的 4101_1，不能拼出 4101_1_1
+            List<MesProbeVariant> suffixedVariants = MesProbeRunner.BuildDefaultVariants("1871", "4101_1", "");
+            Equal("已带 _1 时第 2 组不重复拼后缀", "@X1871&4101_1:OK",
+                Encoding.ASCII.GetString(suffixedVariants[2].Payload));
 
             // ---- 真发送成功才置 Sent；对照组只连接不发 ----
             Thread serverThread;
@@ -1095,25 +1105,25 @@ namespace RFIDPostPro.Tests
         {
             ReadRecord r = new ReadRecord();
             r.CarrierId = "0028";
-            r.StationId = "0006_1";
+            r.StationId = "4106_1";
             r.ReaderName = "设备一";
             r.Antenna = 3;
 
-            Equal("读到标签日志（十进制）", "读到标签：X0028 @ 0006_1（设备一/天线3）",
+            Equal("读到标签日志（十进制）", "读到标签：X0028 @ 4106_1（设备一/天线3）",
                 OperationLog.FormatTagRead(r, true));
-            Equal("闸门关闭时读到标签日志", "读到标签：X0028 @ 0006_1（设备一/天线3）（未上报：上报闸门关闭）",
+            Equal("闸门关闭时读到标签日志", "读到标签：X0028 @ 4106_1（设备一/天线3）（未上报：上报闸门关闭）",
                 OperationLog.FormatTagRead(r, false));
             r.Direction = ReadDirection.Out;
-            Equal("离开记录日志", "离开记录：X0028 @ 0006_1（设备一/天线3）",
+            Equal("离开记录日志", "离开记录：X0028 @ 4106_1（设备一/天线3）",
                 OperationLog.FormatTagRead(r, true));
             r.Direction = ReadDirection.In;
 
-            Equal("上传数据日志", "上传数据 @X0028&0006_1:OK",
-                OperationLog.FormatUpload("@X0028&0006_1:OK", false));
-            Equal("重发数据日志", "重发数据 @X0028&0006_1:OK",
-                OperationLog.FormatUpload("@X0028&0006_1:OK", true));
-            Equal("服务器回复日志", "服务器回复数据  REC@X0028&0006_1:OK",
-                OperationLog.FormatMesReply("REC@X0028&0006_1:OK"));
+            Equal("上传数据日志", "上传数据 @X0028&4106_1:OK",
+                OperationLog.FormatUpload("@X0028&4106_1:OK", false));
+            Equal("重发数据日志", "重发数据 @X0028&4106_1:OK",
+                OperationLog.FormatUpload("@X0028&4106_1:OK", true));
+            Equal("服务器回复日志", "服务器回复数据  REC@X0028&4106_1:OK",
+                OperationLog.FormatMesReply("REC@X0028&4106_1:OK"));
         }
 
         // ==================== 配置 ====================
@@ -1131,7 +1141,7 @@ namespace RFIDPostPro.Tests
                 original.Mes.ReportEnabled = true;
                 original.Reader.Frame.Header = 0xE1;
                 original.Reader.TagReply.EndFrameDataLengths = "7,9";
-                original.Reader.Devices[0].Antennas[0].StationId = "0003";
+                original.Reader.Devices[0].Antennas[0].StationId = "4101";
                 original.Reader.Devices[0].Antennas[0].Enabled = true;
                 original.Reader.Devices[0].Antennas[0].PointName = "缓存";
                 original.Reader.Devices[0].Antennas[0].ReportEnabled = false;
@@ -1146,7 +1156,7 @@ namespace RFIDPostPro.Tests
                 True("闸门往返", loaded.Mes.ReportEnabled);
                 Equal("帧头往返", "E1", loaded.Reader.Frame.Header.ToString("X2"));
                 Equal("结束帧长度往返", "7,9", loaded.Reader.TagReply.EndFrameDataLengths);
-                Equal("映射往返", "0003", loaded.Reader.Devices[0].Antennas[0].StationId);
+                Equal("映射往返", "4101", loaded.Reader.Devices[0].Antennas[0].StationId);
                 Equal("读点名往返", "缓存", loaded.Reader.Devices[0].Antennas[0].PointName);
                 True("上报开关往返", !loaded.Reader.Devices[0].Antennas[0].ReportEnabled);
 
@@ -1237,6 +1247,205 @@ namespace RFIDPostPro.Tests
             route.Record("1351", "0003");
             True("跳站被拦", !route.Allow("1351", "0005", out violation) && violation != null);
             True("下一站放行", route.Allow("1351", "0004", out violation));
+        }
+
+        // ==================== 新口径工位号（41 前缀 / 出站 _1） ====================
+
+        private static void StationIdSchemeTests()
+        {
+            Equal("基础站号：出站 4101_1", "4101", StationIdFormat.BaseOf("4101_1"));
+            Equal("基础站号：进站 4101", "4101", StationIdFormat.BaseOf("4101"));
+            Equal("基础站号：换线 4203_1", "4203", StationIdFormat.BaseOf("4203_1"));
+            Equal("基础站号：单读点 4107 无后缀", "4107", StationIdFormat.BaseOf("4107"));
+            Equal("读点工位号：首读点", "4101", StationIdFormat.ForReadPoint("4101", 0));
+            Equal("读点工位号：次读点", "4101_1", StationIdFormat.ForReadPoint("4101", 1));
+            Equal("读点工位号：第 3 读点", "4101_2", StationIdFormat.ForReadPoint("4101", 2));
+
+            AppSettings settings = DefaultSettingsFactory.Create();
+            Equal("站表 24 站", "24", settings.Stations.Count.ToString());
+            Equal("站表首站 4101", "4101", settings.Stations[0].StationId);
+            Equal("站表末站 4124", "4124", settings.Stations[23].StationId);
+            True("站表只存基础号（无 _1）",
+                settings.Stations.TrueForAll(st => st.StationId.IndexOf('_') < 0));
+
+            ReaderConfig d1 = settings.Reader.Devices[0];
+            ReaderConfig d2 = settings.Reader.Devices[1];
+            ReaderConfig d3 = settings.Reader.Devices[2];
+            ReaderConfig d6 = settings.Reader.Devices[5];
+            Equal("1号站首读点 4101", "4101", d1.Antennas[0].StationId);
+            Equal("1号站次读点 4101_1", "4101_1", d1.Antennas[1].StationId);
+            Equal("6号站出站 4106_1", "4106_1", d2.Antennas[3].StationId);
+            Equal("7号站口子胶 4107", "4107", d2.Antennas[4].StationId);
+            Equal("7号站空口也 4107（无 _1）", "4107", d2.Antennas[5].StationId);
+            True("7号站空口停用", !d2.Antennas[5].Enabled);
+            Equal("10号站进料 4110", "4110", d3.Antennas[2].StationId);
+            Equal("10号站空口也 4110（无 _1）", "4110", d3.Antennas[3].StationId);
+            True("10号站空口停用", !d3.Antennas[3].Enabled);
+            Equal("24号站次读点 4124_1", "4124_1", d6.Antennas[7].StationId);
+
+            // —— 读点名称新口径（2026-12-22 确认表）：双读点站 进站（类型）/出站（类型），
+            //    单读点站（7/10 号站）保留原工艺名、空口为"空" ——
+            Equal("1号站进站读点名", "进站（缓存）", d1.Antennas[0].PointName);
+            Equal("1号站出站读点名", "出站（人工）", d1.Antennas[1].PointName);
+            Equal("6号站出站螺丝机读点名", "出站（螺丝机）", d2.Antennas[3].PointName);
+            Equal("7号站单读点保留口子胶", "口子胶", d2.Antennas[4].PointName);
+            Equal("7号站空口读点名", "空", d2.Antennas[5].PointName);
+            Equal("9号站进站人工读点名", "进站（人工）", d3.Antennas[0].PointName);
+            Equal("9号站出站缓存读点名", "出站（缓存）", d3.Antennas[1].PointName);
+            Equal("10号站单读点保留重合机进料", "重合机进料", d3.Antennas[2].PointName);
+            Equal("11号站出站重合机出料读点名", "出站（重合机出料）", d3.Antennas[5].PointName);
+            Equal("23号站进站缓存读点名", "进站（缓存）", d6.Antennas[4].PointName);
+            Equal("23号站出站缓存读点名", "出站（缓存）", d6.Antennas[5].PointName);
+
+            // 全表规则：启用读点 46 个，双读点站按进/出站前缀，单读点站不带前缀，空口为"空"
+            int prefixedIn = 0, prefixedOut = 0, singleKeep = 0, emptyKeep = 0;
+            bool pointNameRuleOk = true;
+            for (int di = 0; di < settings.Reader.Devices.Count; di++)
+            {
+                ReaderConfig rc = settings.Reader.Devices[di];
+                for (int ai = 0; ai < rc.Antennas.Count; ai++)
+                {
+                    AntennaMapping m = rc.Antennas[ai];
+                    if (!m.Enabled)
+                    {
+                        if (m.PointName == "空") emptyKeep++; else pointNameRuleOk = false;
+                    }
+                    else if (m.StationId.IndexOf('_') >= 0)
+                    {
+                        if (m.PointName.StartsWith("出站（", StringComparison.Ordinal)
+                            && m.PointName.EndsWith("）", StringComparison.Ordinal)) prefixedOut++;
+                        else pointNameRuleOk = false;
+                    }
+                    else
+                    {
+                        bool hasPair = false;
+                        for (int aj = 0; aj < rc.Antennas.Count; aj++)
+                        {
+                            if (aj != ai && rc.Antennas[aj].Enabled && rc.Antennas[aj].StationId == m.StationId + "_1")
+                                hasPair = true;
+                        }
+                        if (hasPair)
+                        {
+                            if (m.PointName.StartsWith("进站（", StringComparison.Ordinal)
+                                && m.PointName.EndsWith("）", StringComparison.Ordinal)) prefixedIn++;
+                            else pointNameRuleOk = false;
+                        }
+                        else
+                        {
+                            if (m.PointName == "口子胶" || m.PointName == "重合机进料") singleKeep++;
+                            else pointNameRuleOk = false;
+                        }
+                    }
+                }
+            }
+            True("全部 48 口读点名称符合进/出站规范", pointNameRuleOk);
+            Equal("进站读点 22 个", "22", prefixedIn.ToString());
+            Equal("出站读点 22 个", "22", prefixedOut.ToString());
+            Equal("单读点站保留原工艺名 2 个", "2", singleKeep.ToString());
+            Equal("空口读点名为空 2 个", "2", emptyKeep.ToString());
+
+            int enabled = 0;
+            int reportEnabled = 0;
+            bool allBasesInStations = true;
+            for (int di = 0; di < settings.Reader.Devices.Count; di++)
+            {
+                ReaderConfig rc = settings.Reader.Devices[di];
+                for (int ai = 0; ai < rc.Antennas.Count; ai++)
+                {
+                    AntennaMapping m = rc.Antennas[ai];
+                    if (m.Enabled) enabled++;
+                    if (m.Enabled && m.ReportEnabled) reportEnabled++;
+
+                    string baseId = StationIdFormat.BaseOf(m.StationId);
+                    if (!settings.Stations.Exists(s => s.StationId == baseId)) allBasesInStations = false;
+                }
+            }
+            Equal("48 口中启用 46 口", "46", enabled.ToString());
+            Equal("启用且上报读点 23 个", "23", reportEnabled.ToString());
+            True("每个映射的出站号都归得到站表基础站", allBasesInStations);
+
+            // —— 端到端管道：读点级工位号进入记录并原样进 MES 报文 ——
+            TagPipeline pipeline = new TagPipeline(settings, null, delegate { return 1L; });
+            const string epc28 = "00000000000000000000001CE280117120000062E9FA09B1";
+
+            TagReply antOut = new TagReply();
+            antOut.Epc = epc28;
+            antOut.Antenna = 1;
+            antOut.RssiDbm = TagReply.RssiUnknown;
+            ReadRecord outRec = pipeline.Process(antOut, d1);
+            True("1号站出站读点生成记录", outRec != null);
+            Equal("出站记录工位号 4101_1", "4101_1", outRec.StationId);
+            Equal("出站上报报文", "@X0028&4101_1:OK",
+                MesMessageCodec.BuildUpText(outRec, new MesSettings(), 1));
+
+            TagReply antCache = new TagReply();
+            antCache.Epc = epc28;
+            antCache.Antenna = 0;
+            antCache.RssiDbm = TagReply.RssiUnknown;
+            True("1号站进站缓存位不上报", pipeline.Process(antCache, d1) == null);
+            Equal("缓存位计入只采集不上报", "1", pipeline.SuppressedCount.ToString());
+
+            TagReply ant7 = new TagReply();
+            ant7.Epc = epc28;
+            ant7.Antenna = 4;
+            ant7.RssiDbm = TagReply.RssiUnknown;
+            ReadRecord rec7 = pipeline.Process(ant7, d2);
+            True("7号站口子胶生成记录", rec7 != null);
+            Equal("7号站工位号 4107（无 _1）", "4107", rec7.StationId);
+            Equal("7号站上报报文", "@X0028&4107:OK",
+                MesMessageCodec.BuildUpText(rec7, new MesSettings(), 1));
+
+            TagReply ant10 = new TagReply();
+            ant10.Epc = epc28;
+            ant10.Antenna = 2;
+            ant10.RssiDbm = TagReply.RssiUnknown;
+            ReadRecord rec10 = pipeline.Process(ant10, d3);
+            True("10号站重合机进料生成记录", rec10 != null);
+            Equal("10号站工位号 4110（无 _1）", "4110", rec10.StationId);
+            Equal("10号站上报报文", "@X0028&4110:OK",
+                MesMessageCodec.BuildUpText(rec10, new MesSettings(), 1));
+
+            TagReply ant6 = new TagReply();
+            ant6.Epc = epc28;
+            ant6.Antenna = 3;
+            ant6.RssiDbm = TagReply.RssiUnknown;
+            ReadRecord rec6 = pipeline.Process(ant6, d2);
+            True("6号站螺丝机出站生成记录", rec6 != null);
+            Equal("6号站出站上报报文", "@X0028&4106_1:OK",
+                MesMessageCodec.BuildUpText(rec6, new MesSettings(), 1));
+
+            TagReply antEmpty = new TagReply();
+            antEmpty.Epc = epc28;
+            antEmpty.Antenna = 5;
+            antEmpty.RssiDbm = TagReply.RssiUnknown;
+            True("7号站空口停用不上报", pipeline.Process(antEmpty, d2) == null);
+
+            // —— 工艺路线按基础站匹配：出站读点 4101_1 属于 4101 站 ——
+            AppSettings routeSettings = DefaultSettingsFactory.Create();
+            routeSettings.Business.RouteCheckEnabled = true;
+            routeSettings.Business.RouteStations = "4101,4102";
+            routeSettings.Business.RouteAction = RouteAction.Block.ToString();
+            TagPipeline routePipe = new TagPipeline(routeSettings, null, delegate { return 2L; });
+            ReaderConfig rd1 = routeSettings.Reader.Devices[0];
+
+            TagReply route1 = new TagReply();
+            route1.Epc = epc28;
+            route1.Antenna = 1;       // 4101_1
+            route1.RssiDbm = TagReply.RssiUnknown;
+            True("路线第一站：出站读点按 4101 识别放行", routePipe.Process(route1, rd1) != null);
+
+            TagReply route2 = new TagReply();
+            route2.Epc = epc28;
+            route2.Antenna = 3;       // 4102_1
+            route2.RssiDbm = TagReply.RssiUnknown;
+            True("路线下一站：出站读点按 4102 识别放行", routePipe.Process(route2, rd1) != null);
+
+            TagReply routeBack = new TagReply();
+            routeBack.Epc = epc28;
+            routeBack.Antenna = 1;    // 4101_1
+            routeBack.RssiDbm = TagReply.RssiUnknown;
+            True("路线回退被拦截（出站读点按基础站校验）",
+                routePipe.Process(routeBack, rd1) == null && routePipe.RouteBlockedCount == 1);
         }
 
         // ==================== 断言工具 ====================

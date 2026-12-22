@@ -585,7 +585,11 @@ namespace RFIDPostPro.App.ViewModels
             {
                 ReadRecord record = _todayRecords[i];
                 if (record == null) continue;
-                if (stationId != null && !string.Equals(record.StationId, stationId, StringComparison.Ordinal))
+
+                // 总览一行 = 一个站（基础号 4101），点开要含该站进站 4101 与出站 4101_1 的全部记录。
+                if (stationId != null
+                    && !string.Equals(StationIdFormat.BaseOf(record.StationId),
+                                      StationIdFormat.BaseOf(stationId), StringComparison.Ordinal))
                     continue;
 
                 rows.Add(new ReadDetailRowViewModel(record));
@@ -708,8 +712,11 @@ namespace RFIDPostPro.App.ViewModels
                 for (int a = 0; a < cfg.Antennas.Count; a++)
                 {
                     AntennaMapping m = cfg.Antennas[a];
-                    if (m == null || !m.Enabled) continue;
-                    if (string.Equals(m.StationId, stationId, StringComparison.Ordinal)) count++;
+                    if (m == null || !m.Enabled || !m.IsMapped) continue;
+
+                    // 出站读点 4101_1 也计入 4101 站，否则站行读点数少一半、离线判断漏口。
+                    if (string.Equals(StationIdFormat.BaseOf(m.StationId), stationId, StringComparison.Ordinal))
+                        count++;
                 }
             }
             return count;
@@ -751,9 +758,12 @@ namespace RFIDPostPro.App.ViewModels
 
         private StationRowViewModel FindStation(string stationId)
         {
+            string baseId = StationIdFormat.BaseOf(stationId);
+            if (baseId.Length == 0) return null;
+
             for (int i = 0; i < Stations.Count; i++)
             {
-                if (string.Equals(Stations[i].StationId, stationId, StringComparison.Ordinal))
+                if (string.Equals(Stations[i].StationId, baseId, StringComparison.Ordinal))
                     return Stations[i];
             }
             return null;
@@ -967,7 +977,8 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     AntennaMapping m = cfg.Antennas[a];
                     if (m == null || !m.IsMapped) continue;
-                    if (!string.Equals(m.StationId, _station.StationId, StringComparison.Ordinal)) continue;
+                    if (!string.Equals(StationIdFormat.BaseOf(m.StationId), _station.StationId, StringComparison.Ordinal))
+                        continue;
 
                     anyEnabled = true;
 

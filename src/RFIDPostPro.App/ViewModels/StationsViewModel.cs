@@ -312,11 +312,13 @@ namespace RFIDPostPro.App.ViewModels
                     string stationId = row.StationIdDraft;
                     if (stationId.Length == 0) continue;
 
-                    // 逐口名称已写进 AntennaMapping；这里只兜工位表缺号
-                    // （现场新增工位时，总览轨道与记录查询的工位下拉要能出现）。
-                    if (FindStation(stationId) == null)
+                    // 逐口名称已写进 AntennaMapping；这里只兜站级工位表缺号。
+                    // 出站读点号（4101_1）归回基础站号 4101 补站，绝不要把 _1 后缀
+                    // 当成新工位塞进工位表（否则总览 24 工位轨道会凭空多出一倍行）。
+                    string baseStationId = StationIdFormat.BaseOf(stationId);
+                    if (FindStation(baseStationId) == null)
                         _host.Settings.Stations.Add(
-                            new Station(stationId, DefaultStationName(stationId), NextStationSortOrder()));
+                            new Station(baseStationId, DefaultStationName(baseStationId), NextStationSortOrder()));
                 }
             }
 
@@ -334,11 +336,27 @@ namespace RFIDPostPro.App.ViewModels
             SetStatus("已保存，映射已生效", "Ok");
         }
 
-        /// <summary>工位表缺号时补站级记录的默认名（<c>0001</c> → <c>1号站</c>）。</summary>
+        /// <summary>
+        /// 工位表缺号时补站级记录的默认名（<c>4101</c> → <c>1号站</c>，<c>4110</c> → <c>10号站</c>）。
+        /// 不把产线前缀 <c>41</c> 当站号（换 42/43 线同样取后两位）。
+        /// </summary>
         private static string DefaultStationName(string stationId)
         {
-            if (string.IsNullOrEmpty(stationId)) return "";
-            string trimmed = stationId.TrimStart('0');
+            string raw = (stationId ?? "").Trim();
+            if (raw.Length == 0) return "";
+
+            // 4 位纯数字工位号：产线前缀 2 位 + 站序号 2 位
+            if (raw.Length == 4)
+            {
+                bool allDigits = true;
+                for (int i = 0; i < raw.Length; i++)
+                {
+                    if (raw[i] < '0' || raw[i] > '9') { allDigits = false; break; }
+                }
+                if (allDigits) raw = raw.Substring(2);
+            }
+
+            string trimmed = raw.TrimStart('0');
             if (trimmed.Length == 0) trimmed = "0";
             return Loc.F("{0}号站", trimmed);
         }
@@ -452,7 +470,9 @@ namespace RFIDPostPro.App.ViewModels
                         string id = FormatStationId(
                             o.StartStationNumber + (long)stationIdx * o.StationStep, o.StationIdWidth);
 
-                        m.StationId = id;
+                        // 读点级工位号（MES 上报用）：第 1 个读点 = 站号（41XX），
+                        // 第 2 个读点起加 _1、_2…（出站读点）。工位表本身仍只建站级 id。
+                        m.StationId = StationIdFormat.ForReadPoint(id, pointIdx);
                         m.StationName = RenderTemplate(o.StationNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
                         m.PointName = RenderTemplate(o.PointNameTemplate, stationIdx + 1, id, pointIdx + 1, d + 1, a);
                         m.Enabled = true;
@@ -473,9 +493,12 @@ namespace RFIDPostPro.App.ViewModels
                 for (int i = 0; i < r.Antennas.Count; i++)
                 {
                     AntennaMapping m = r.Antennas[i];
-                    if (m != null && m.IsMapped && FindStation(m.StationId) == null)
+                    if (m == null || !m.IsMapped) continue;
+
+                    string baseId = StationIdFormat.BaseOf(m.StationId);
+                    if (FindStation(baseId) == null)
                         _host.Settings.Stations.Add(
-                            new Station(m.StationId, DefaultStationName(m.StationId), NextStationSortOrder()));
+                            new Station(baseId, DefaultStationName(baseId), NextStationSortOrder()));
                 }
             }
 
@@ -492,7 +515,7 @@ namespace RFIDPostPro.App.ViewModels
                 stationCount, readPointCount, total);
         }
 
-        /// <summary>工位号按起始号的位数补零（<c>0001</c> + 1 → <c>0002</c>）。</summary>
+        /// <summary>工位号按起始号的位数补零（<c>4101</c> + 1 → <c>4102</c>；出站读点另加 _1）。</summary>
         private static string FormatStationId(long value, int width)
         {
             if (width < 1) width = 4;
@@ -551,11 +574,15 @@ namespace RFIDPostPro.App.ViewModels
                         continue;
                     }
 
+                    // 按站级基础号分组：进站 4101 与出站 4101_1 属于同一工位，
+                    // 两个读点都要有读点名（否则排障分不清哪个点位没读到）。
+                    // 23 号站两读点为"进站（缓存）"/"出站（缓存）"（历史口径同为缓存位，同名允许）。
                     List<MappingRowViewModel> list;
-                    if (!seen.TryGetValue(stationId, out list))
+                    string groupId = StationIdFormat.BaseOf(stationId);
+                    if (!seen.TryGetValue(groupId, out list))
                     {
                         list = new List<MappingRowViewModel>();
-                        seen[stationId] = list;
+                        seen[groupId] = list;
                     }
                     list.Add(row);
                 }
@@ -563,8 +590,9 @@ namespace RFIDPostPro.App.ViewModels
                 // 【一站多点不是错误】现场一个工位可能接缓存位 + 人工位（或设备位），
                 // 多个天线映射到同一工位是合法结构。这里只检查这些读点有没有填读点名——
                 // 没有名字，排障时分不清是"缓存没读到"还是"人工没读到"。
-                // 【重名允许】2026-12-09 逐口表里 23 号站两个读点都叫"缓存"（双缓存位），
-                // 同名是现场真实结构，不能当配置错误拦下；行内还有天线口可区分。
+                // 【重名允许】2026-12-09 逐口表里 23 号站两个读点同为缓存位（2026-12-22 起读点名为
+                // "进站（缓存）"/"出站（缓存）"），重名是现场真实结构，不能当配置错误拦下；
+                // 行内还有天线口可区分。
                 foreach (var kv in seen)
                 {
                     if (kv.Value.Count <= 1) continue;
@@ -813,7 +841,7 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
-        /// 读点名称草稿（如"缓存""人工""螺丝机"）。
+        /// 读点名称草稿（如"进站（缓存）""出站（人工）""出站（螺丝机）"）。
         /// 只用于界面辨识与排障，不参与 MES 报文；同一个工位的多个读点靠它区分。
         /// </summary>
         public string PointNameInput

@@ -382,13 +382,13 @@
                                FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
                                Text="{Binding MsgStation, UpdateSourceTrigger=PropertyChanged}"
                                AutomationProperties.Name="{loc:Loc '报文试算工位号'}"
-                               ToolTip="{loc:Loc '工位号，如 0003'}" />
+                               ToolTip="{loc:Loc '工位号，如 4106_1'}" />
                     </Grid>
                     <TextBox Style="{StaticResource AppTextBox}" FontFamily="{DynamicResource Fn.MonoFont}"
                              FontSize="12.5" Margin="0,8,0,0"
                              Text="{Binding MsgReply, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.Name="{loc:Loc '报文试算服务器应答'}"
-                             ToolTip="{loc:Loc '贴一行 MES 的回复，如 REC@X1351&amp;0003:OK'}" />
+                             ToolTip="{loc:Loc '贴一行 MES 的回复，如 REC@X1351&amp;4106_1:OK'}" />
                     <Button Content="{loc:Loc '试算报文与应答'}" Style="{StaticResource AppPrimaryButton}"
                             Height="30" Padding="14,0" FontSize="12.5"
                             HorizontalAlignment="Left" Margin="0,9,0,9"

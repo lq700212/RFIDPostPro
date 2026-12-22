@@ -14,7 +14,7 @@ namespace MesSimulator
     ///
     /// <para>
     /// 【报文口径（2026-12-21 旧线抓包实测）】<br/>
-    /// ① 客户端业务帧默认不带换行：<c>@X{载体号}&amp;{工位号}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>），
+    /// ① 客户端业务帧默认不带换行：<c>@X{载体号}&amp;{工位号}:OK</c>（例 <c>@X0028&amp;4106_1:OK</c>），
     ///    也兼容带 <c>\r\n</c> / <c>\n</c> 的发送；<br/>
     /// ② 客户端约每秒发一条 5 字节裸 <c>ALIVE</c> 保活（不带换行），只计不回复（TCP ACK）；<br/>
     /// ③ 服务端应答默认不带换行，短于 19 字节时用空格补齐到 19 字节
@@ -256,8 +256,8 @@ namespace MesSimulator
         }
 
         /// <summary>
-        /// 从 <c>@X1351&amp;0003:OK</c>（或出工位 <c>@X1351&amp;4107_1:OK</c>）里拆出载体号与工位号。
-        /// 工位号原样保留（<c>_1</c> 是出工位号后缀，不是重发后缀）。
+        /// 从 <c>@X1351&amp;4106_1:OK</c>（或出工位 <c>@X1351&amp;4101_1:OK</c>）里拆出载体号与工位号。
+        /// 工位号原样保留（<c>_1</c> 是出站工位号后缀，不是重发后缀）。
         /// 也容忍报文前后有其它内容（按第一个 '@' 起算）。
         /// </summary>
         private static bool TryParseLine(string line, out string carrier, out string station)

@@ -395,7 +395,7 @@ namespace RFIDPostPro.Business
                 if (e == null) return;
 
                 // 诊断报文流继续走 Trace；同时像旧版监控程序那样，在运行日志留一行十进制
-                // 「上传数据 @X0028&0006_1:OK」（重发写「重发数据」），现场看日志就是十进制。
+                // 「上传数据 @X0028&4106_1:OK」（重发写「重发数据」），现场看日志就是十进制。
                 if (e.IsSend && string.Equals(e.Channel, "MES", StringComparison.Ordinal) && _logger != null)
                 {
                     // 用语言无关的 IsResend 判定，不能拿中文 Note 前缀比较（切外语后比较必失效）
@@ -787,7 +787,7 @@ namespace RFIDPostPro.Business
             // 回包也进诊断（无论抓包开关，回包量不大）
             if (e == null) return;
 
-            // 运行日志留一行回复原文（十进制报文，如 REC@X0028&0006_1:OK / ERR@...）
+            // 运行日志留一行回复原文（十进制报文，如 REC@X0028&4106_1:OK / ERR@...）
             if (_logger != null && !string.IsNullOrWhiteSpace(e.RawLine))
                 _logger.Info(OperationLog.FormatMesReply(e.RawLine));
 

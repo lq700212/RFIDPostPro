@@ -11,7 +11,7 @@ namespace RFIDPostPro.Domain.Protocols
     ///
     /// <para>
     /// 【上行报文】由模板 <see cref="MesSettings.MessageTemplate"/> 拼出来，默认
-    /// <c>@X{carrier}&amp;{station}:OK</c>（例 <c>@X0028&amp;0006_1:OK</c>：盘子号 + 工位号 + 固定 OK）。
+    /// <c>@X{carrier}&amp;{station}:OK</c>（例 <c>@X0028&amp;4106_1:OK</c>：盘子号 + 工位号 + 固定 OK）。
     /// 换一套 MES 只改模板，占位符见 <see cref="BuildVariables"/>。
     /// </para>
     ///
@@ -44,8 +44,8 @@ namespace RFIDPostPro.Domain.Protocols
         public const int LegacyReplyWidth = 19;
 
         /// <summary>
-        /// 默认上行模板：盘子号 + 工位号 + 固定 <c>OK</c>（2026-12-17 客户确认，例
-        /// <c>@X0028&amp;0006_1:OK</c>：<c>0028</c> 是盘子号、<c>0006_1</c> 是出工位号，
+        /// 默认上行模板：盘子号 + 工位号 + 固定 <c>OK</c>（客户确认口径，例
+        /// <c>@X0028&amp;4106_1:OK</c>：<c>0028</c> 是盘子号、<c>4106_1</c> 是 6 号站出站读点，
         /// 读取成功上报就写 <c>OK</c>）。重发报文与首发相同，没有重发标记。
         /// </summary>
         public const string DefaultTemplate = "@X{carrier}&{station}:OK";
@@ -427,7 +427,7 @@ namespace RFIDPostPro.Domain.Protocols
                     if (inFlight == null) return null;
 
                     // 旧格式回显（REC@X…&…:OK）优先按结构精确核对：
-                    // 工位号可能互为前缀（4107 与出工位 4107_1），子串包含会把 4107_1 的应答误认成 4107 的。
+                    // 工位号可能互为前缀（4101 与出站 4101_1），子串包含会把 4101_1 的应答误认成 4101 的。
                     MesReply structured = ParseEcho(reply.RawText);
                     if (structured != null && !string.IsNullOrEmpty(structured.CarrierId) && !string.IsNullOrEmpty(structured.StationId))
                     {
@@ -507,7 +507,7 @@ namespace RFIDPostPro.Domain.Protocols
         }
 
         /// <summary>
-        /// 解析旧格式下行报文 <c>REC@X1351&amp;0003:OK</c> / <c>ERR@X1351&amp;4107_1:OK</c>，
+        /// 解析下行报文 <c>REC@X1351&amp;4101:OK</c> / <c>ERR@X1351&amp;4106_1:OK</c>（工位号可带 <c>_1</c> 出站后缀），
         /// 前缀大小写不敏感。前缀认不出时返回 null。
         /// 工位号原样返回（<c>_1</c> 是出工位号后缀，不是重发后缀，不能裁掉）。
         /// </summary>
@@ -544,7 +544,7 @@ namespace RFIDPostPro.Domain.Protocols
             reply.Result = result;
             reply.RawText = s;
 
-            // body 形如 "1351&0003:OK" 或 "1351&4107_1:OK"（_1 是出工位号的一部分，保留）
+            // body 形如 "1351&4101:OK" 或 "1351&4106_1:OK"（_1 是出站工位号的一部分，保留）
             int amp = body.IndexOf('&');
             if (amp <= 0) return reply;
 

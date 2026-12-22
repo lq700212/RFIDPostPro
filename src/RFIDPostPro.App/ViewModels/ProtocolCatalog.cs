@@ -384,7 +384,7 @@ namespace RFIDPostPro.App.ViewModels
                         "打开后载体必须按下面的路线顺序经过工位。默认关闭：防跳站一般由 MES 负责，上位机这道只是在脏数据发出去之前先拦一下。",
                         s => s.Business.RouteCheckEnabled, (s, v) => s.Business.RouteCheckEnabled = v),
                     Text("business.routeStations", "工艺路线",
-                        "按顺序写的工位号，逗号分隔，如 0003,0004,0005。不在路线里的工位不校验。",
+                        "按顺序写的工位号，逗号分隔，如 4101,4102,4103（站级基础号，不带 _1 后缀）。不在路线里的工位不校验。",
                         s => s.Business.RouteStations, (s, v) => s.Business.RouteStations = v).AsMono()
                         .When(s => s.Business.RouteCheckEnabled),
                     Choice<RouteAction>("business.routeAction", "不通过时",
@@ -394,7 +394,7 @@ namespace RFIDPostPro.App.ViewModels
 
                 new GroupDef("station", "工位编号", "工位号格式 · 映射页与批量建线的校验口径",
                     Memo("business.stationIdPattern", "工位号格式（正则）",
-                        "「工位映射」与「批量建线」都按这个正则校验工位号。默认 ^\\d{4}(_\\d+)?$ = 4 位数字，可带出工位后缀（如 0001、4107_1）。换项目时改成实际格式，比如 ^[A-Z]\\d{3}$。写坏的正则会自动退回默认规则并在保存时提示，不会让映射页失效。",
+                        "「工位映射」与「批量建线」都按这个正则校验工位号。默认 ^\\d{4}(_\\d+)?$ = 4 位数字，可带出站后缀（进站 4101、出站 4101_1）；41 为当前产线标识，换 42/43 线时把批量建线起始工位号改成 4201/4301 即可，单读点站直接 41XX。换项目时改成实际格式，比如 ^[A-Z]\\d{3}$。写坏的正则会自动退回默认规则并在保存时提示，不会让映射页失效。",
                         s => s.Business.StationIdPattern, (s, v) => s.Business.StationIdPattern = v).AsMono()),
 
                 new GroupDef("resend", "重发与队列", "上报失败怎么办 · 断线时缓存多少",
