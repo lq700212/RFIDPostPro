@@ -43,6 +43,7 @@ namespace RFIDPostPro.Tests
             Section("配置 JSON 往返", ConfigTests);
             Section("在场跟踪与上报策略", PresenceTests);
             Section("新口径工位号（41 前缀 / 出站 _1）", StationIdSchemeTests);
+            Section("读取记录持久化（SQLite）", ReadRecordStoreTests);
 
             Console.WriteLine();
             Console.WriteLine("通过 " + _passed + "，失败 " + _failed);
@@ -1535,6 +1536,391 @@ namespace RFIDPostPro.Tests
             routeBack.RssiDbm = TagReply.RssiUnknown;
             True("路线回退被拦截（出站读点按基础站校验）",
                 routePipe.Process(routeBack, rd1) == null && routePipe.RouteBlockedCount == 1);
+        }
+
+        // ==================== 读取记录持久化（SQLite） ====================
+
+        /// <summary>
+        /// 读取记录仓储回归：未注册安全降级 → 写入 → 关闭重开（模拟程序重启）→
+        /// 多条件查询与统计 → 分页倒序 → 更新 / 更新回退插入 → 过期清理 → 重启幂等。
+        /// 全部在临时目录建库，不碰 00_ExeBuild\data。
+        /// </summary>
+        private static void ReadRecordStoreTests()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "rfidpostpro-readstore-" + Guid.NewGuid().ToString("N"));
+            string dbPath = Path.Combine(root, "data", ReadRecordStore.DefaultFileName);
+
+            try
+            {
+                // —— 未注册时安全降级（不抛异常、读空、写 false） ——
+                ReadRecordStore unopened = new ReadRecordStore(dbPath);
+                unopened.Log = delegate { };
+                True("未注册时 IsReady=false", !unopened.IsReady);
+                True("未注册时 EnqueueInsert 返回 false",
+                    !unopened.EnqueueInsert(MakeRecord(1, "0028", "4101",
+                        new DateTime(2026, 12, 23, 10, 0, 0, 0), MesResult.Rec, ReadStatus.Acked)));
+                Equal("未注册时 GetMaxId=0", "0", unopened.GetMaxId().ToString());
+                Equal("未注册时 Query 总数为 0", "0", unopened.Query(null, 0, 50).TotalCount.ToString());
+                Equal("未注册时 QueryAll 为空", "0", unopened.QueryAll(null).Count.ToString());
+
+                // —— 第一轮：建库写入 5 条不同维度记录，Close 排干（模拟程序退出） ——
+                ReadRecordStore first = new ReadRecordStore(dbPath);
+                List<string> logs = new List<string>();
+                first.Log = delegate(string m) { lock (logs) { logs.Add(m); } };
+                try
+                {
+                    True("首次 Register 成功", first.Register());
+                    True("Register 后 IsReady=true", first.IsReady);
+                    True("Register 后库文件已创建", File.Exists(dbPath));
+                    True("DbFilePath 与构造入参一致", first.DbFilePath == dbPath);
+
+                    ReadRecord r1 = MakeRecord(1, "0028", "4101",
+                        new DateTime(2026, 12, 23, 10, 0, 0, 0), MesResult.Rec, ReadStatus.Acked);
+                    r1.RssiDbm = -52;
+                    r1.AckedAt = new DateTime(2026, 12, 23, 10, 0, 0, 250);
+                    r1.MessageText = "@X0028&4101:OK";
+                    r1.Sequence = 101;
+
+                    ReadRecord r2 = MakeRecord(2, "0028", "4101_1",
+                        new DateTime(2026, 12, 23, 10, 0, 59, 999), MesResult.Err, ReadStatus.Rejected);
+                    r2.Direction = ReadDirection.Out;
+                    r2.RssiDbm = null;
+                    r2.AckedAt = null;
+                    r2.ResendCount = 1;
+                    r2.LastError = "ERR@X0028&4101_1:NG";
+                    r2.MessageText = "@X0028&4101_1:OK";
+                    r2.Sequence = 102;
+
+                    ReadRecord r3 = MakeRecord(3, "1873", "4106_1",
+                        new DateTime(2026, 12, 23, 10, 1, 0, 0), MesResult.None, ReadStatus.Skipped);
+                    r3.RssiDbm = null;
+                    r3.RawEpc = null;
+                    r3.AckedAt = null;
+                    r3.MessageText = null;
+                    r3.Sequence = 103;
+
+                    ReadRecord r4 = MakeRecord(4, "0029", "4101",
+                        new DateTime(2026, 12, 22, 23, 59, 59, 999), MesResult.Rec, ReadStatus.Acked);
+                    r4.RssiDbm = -40;
+                    r4.AckedAt = new DateTime(2026, 12, 23, 0, 0, 0, 0);
+                    r4.MessageText = "@X0029&4101:OK";
+                    r4.Sequence = 104;
+
+                    ReadRecord r5 = MakeRecord(5, "AB9999CD", "4102",
+                        new DateTime(2026, 12, 23, 10, 5, 0, 0), MesResult.Rec, ReadStatus.Acked);
+                    r5.Antenna = 7;
+                    r5.RssiDbm = -61;
+                    r5.AckedAt = new DateTime(2026, 12, 23, 10, 5, 0, 100);
+                    r5.MessageText = "@XAB9999CD&4102:OK";
+                    r5.Sequence = 105;
+
+                    True("入队 #1", first.EnqueueInsert(r1));
+                    True("入队 #2", first.EnqueueInsert(r2));
+                    True("入队 #3", first.EnqueueInsert(r3));
+                    True("入队 #4", first.EnqueueInsert(r4));
+                    True("入队 #5", first.EnqueueInsert(r5));
+                    // 入队后写线程异步落库；Close 会排干队列
+                    first.Close();
+                    True("Close 后 IsReady=false", !first.IsReady);
+                }
+                finally
+                {
+                    first.Dispose();
+                }
+
+                // —— 第二轮：重新打开同一库文件（等价于程序重启后查询历史） ——
+                ReadRecordStore second = new ReadRecordStore(dbPath);
+                second.Log = delegate { };
+                try
+                {
+                    True("重开 Register 成功", second.Register());
+                    Equal("重启后 GetMaxId=5", "5", second.GetMaxId().ToString());
+
+                    ReadRecordQueryResult all = second.Query(null, 0, 50);
+                    Equal("重启后总记录数 5", "5", all.TotalCount.ToString());
+                    Equal("REC 统计 3", "3", all.RecCount.ToString());
+                    Equal("ERR 统计 1", "1", all.ErrCount.ToString());
+                    Equal("去重载体数 4", "4", all.CarrierCount.ToString());
+                    Equal("默认按时间倒序完整顺序", "5,3,2,1,4", IdsOf(all.Records));
+
+                    // 字段逐项往返（含 NULL 字段与毫秒精度）
+                    ReadRecord got2 = FindRecord(all.Records, 2);
+                    True("#2 存在", got2 != null);
+                    if (got2 != null)
+                    {
+                        Equal("#2 载体号", "0028", got2.CarrierId);
+                        Equal("#2 工位号", "4101_1", got2.StationId);
+                        Equal("#2 工位名", "站-4101_1", got2.StationName);
+                        Equal("#2 设备 Id", "R1", got2.ReaderId);
+                        Equal("#2 设备名", "设备一", got2.ReaderName);
+                        Equal("#2 天线", "2", got2.Antenna.ToString());
+                        True("#2 读取时刻精确到毫秒",
+                            got2.ReadAt == new DateTime(2026, 12, 23, 10, 0, 59, 999));
+                        Equal("#2 方向 Out", "Out", got2.Direction.ToString());
+                        Equal("#2 原始标签", "000000000000000000000752", got2.RawEpc);
+                        True("#2 RSSI 为 null", !got2.RssiDbm.HasValue);
+                        Equal("#2 重发次数 1", "1", got2.ResendCount.ToString());
+                        Equal("#2 状态 Rejected", "Rejected", got2.Status.ToString());
+                        Equal("#2 结果 Err", "Err", got2.MesResult.ToString());
+                        True("#2 确认时刻为 null", !got2.AckedAt.HasValue);
+                        Equal("#2 失败原因", "ERR@X0028&4101_1:NG", got2.LastError);
+                        Equal("#2 报文", "@X0028&4101_1:OK", got2.MessageText);
+                        Equal("#2 流水号 102", "102", got2.Sequence.ToString());
+                    }
+
+                    ReadRecord got1 = FindRecord(all.Records, 1);
+                    True("#1 存在", got1 != null);
+                    if (got1 != null)
+                    {
+                        True("#1 RSSI=-52", got1.RssiDbm.HasValue && got1.RssiDbm.Value == -52);
+                        True("#1 确认时刻精确到毫秒",
+                            got1.AckedAt.HasValue &&
+                            got1.AckedAt.Value == new DateTime(2026, 12, 23, 10, 0, 0, 250));
+                        Equal("#1 状态 Acked", "Acked", got1.Status.ToString());
+                        Equal("#1 结果 Rec", "Rec", got1.MesResult.ToString());
+                        Equal("#1 流水号 101", "101", got1.Sequence.ToString());
+                    }
+
+                    ReadRecord got3 = FindRecord(all.Records, 3);
+                    True("#3 存在", got3 != null);
+                    if (got3 != null)
+                    {
+                        True("#3 可空字段 NULL 往返（RawEpc）", got3.RawEpc == null);
+                        True("#3 可空字段 NULL 往返（MessageText）", got3.MessageText == null);
+                        True("#3 可空字段 NULL 往返（AckedAt）", !got3.AckedAt.HasValue);
+                        True("#3 可空字段 NULL 往返（LastError）", got3.LastError == null);
+                        Equal("#3 状态 Skipped", "Skipped", got3.Status.ToString());
+                        Equal("#3 结果 None", "None", got3.MesResult.ToString());
+                    }
+
+                    // 时间范围：终点包含该整分钟（#2 在 10:00:59.999 应命中，#3 在 10:01 不命中）
+                    ReadRecordQuery byMinute = new ReadRecordQuery();
+                    byMinute.From = new DateTime(2026, 12, 23, 0, 0, 0);
+                    byMinute.To = new DateTime(2026, 12, 23, 10, 0, 0);
+                    ReadRecordQueryResult minuteHit = second.Query(byMinute, 0, 50);
+                    Equal("终点含整分钟：命中 #1/#2", "2", minuteHit.TotalCount.ToString());
+                    Equal("终点含整分钟：顺序 #2,#1", "2,1", IdsOf(minuteHit.Records));
+                    Equal("终点含整分钟：REC=1", "1", minuteHit.RecCount.ToString());
+                    Equal("终点含整分钟：ERR=1", "1", minuteHit.ErrCount.ToString());
+                    Equal("终点含整分钟：去重载体=1", "1", minuteHit.CarrierCount.ToString());
+
+                    // 跨天范围（昨日 23:59:59.999 也在内）
+                    ReadRecordQuery crossDay = new ReadRecordQuery();
+                    crossDay.From = new DateTime(2026, 12, 22, 0, 0, 0);
+                    crossDay.To = new DateTime(2026, 12, 23, 10, 0, 0);
+                    Equal("跨天范围命中 3 条", "3", second.Query(crossDay, 0, 50).TotalCount.ToString());
+                    Equal("跨天范围顺序 #2,#1,#4", "2,1,4", IdsOf(second.Query(crossDay, 0, 50).Records));
+
+                    // 载体筛选：前导 X/x 剥离、部分匹配、区分大小写
+                    ReadRecordQuery carrierX = new ReadRecordQuery();
+                    carrierX.CarrierFilter = "X0028";
+                    Equal("载体筛选 X0028 命中 #2,#1", "2,1", IdsOf(second.Query(carrierX, 0, 50).Records));
+                    carrierX.CarrierFilter = "x0028";
+                    Equal("载体筛选 x0028 同样命中 2 条", "2", second.Query(carrierX, 0, 50).TotalCount.ToString());
+                    carrierX.CarrierFilter = "  X0028  ";
+                    Equal("载体筛选前后空白忽略", "2", second.Query(carrierX, 0, 50).TotalCount.ToString());
+                    carrierX.CarrierFilter = "0028";
+                    Equal("载体部分匹配 0028", "2", second.Query(carrierX, 0, 50).TotalCount.ToString());
+                    carrierX.CarrierFilter = "AB";
+                    Equal("载体匹配 AB 命中 #5", "5", IdsOf(second.Query(carrierX, 0, 50).Records));
+                    carrierX.CarrierFilter = "ab";
+                    Equal("载体匹配区分大小写（ab 不命中）", "0", second.Query(carrierX, 0, 50).TotalCount.ToString());
+                    carrierX.CarrierFilter = "   ";
+                    Equal("载体空白视为不过滤", "5", second.Query(carrierX, 0, 50).TotalCount.ToString());
+
+                    // 工位精确筛选
+                    ReadRecordQuery station = new ReadRecordQuery();
+                    station.StationId = "4101";
+                    Equal("工位 4101 命中 #1/#4", "1,4", IdsOf(second.Query(station, 0, 50).Records));
+                    station.StationId = "4101_1";
+                    Equal("工位 4101_1 只命中 #2", "2", IdsOf(second.Query(station, 0, 50).Records));
+
+                    // 结果筛选
+                    ReadRecordQuery resultQuery = new ReadRecordQuery();
+                    resultQuery.Result = MesResult.Rec;
+                    Equal("结果 Rec 命中 3 条", "3", second.Query(resultQuery, 0, 50).TotalCount.ToString());
+                    resultQuery.Result = MesResult.Err;
+                    Equal("结果 Err 只命中 #2", "2", IdsOf(second.Query(resultQuery, 0, 50).Records));
+                    resultQuery.Result = MesResult.None;
+                    Equal("结果 None 只命中 #3", "3", IdsOf(second.Query(resultQuery, 0, 50).Records));
+
+                    // 组合条件：日期 + 工位 + 结果
+                    ReadRecordQuery combo = new ReadRecordQuery();
+                    combo.From = new DateTime(2026, 12, 23, 0, 0, 0);
+                    combo.To = new DateTime(2026, 12, 23, 23, 59, 0);
+                    combo.StationId = "4101";
+                    combo.Result = MesResult.Rec;
+                    Equal("组合条件命中 #1", "1", IdsOf(second.Query(combo, 0, 50).Records));
+
+                    // 无命中日期范围
+                    ReadRecordQuery emptyRange = new ReadRecordQuery();
+                    emptyRange.From = new DateTime(2026, 12, 20, 0, 0, 0);
+                    emptyRange.To = new DateTime(2026, 12, 21, 23, 59, 0);
+                    ReadRecordQueryResult emptyHit = second.Query(emptyRange, 0, 50);
+                    Equal("空范围总数 0", "0", emptyHit.TotalCount.ToString());
+                    Equal("空范围当页无记录", "0", emptyHit.Records.Count.ToString());
+
+                    // 分页（每页 2 条）
+                    ReadRecordQueryResult page0 = second.Query(null, 0, 2);
+                    Equal("分页第 1 页 [#5,#3]", "5,3", IdsOf(page0.Records));
+                    Equal("分页第 1 页总数仍 5", "5", page0.TotalCount.ToString());
+                    ReadRecordQueryResult page1 = second.Query(null, 1, 2);
+                    Equal("分页第 2 页 [#2,#1]", "2,1", IdsOf(page1.Records));
+                    ReadRecordQueryResult page2 = second.Query(null, 2, 2);
+                    Equal("分页第 3 页 [#4]", "4", IdsOf(page2.Records));
+                    ReadRecordQueryResult page3 = second.Query(null, 3, 2);
+                    Equal("分页越界当页为空", "0", page3.Records.Count.ToString());
+                    Equal("分页越界总数仍 5", "5", page3.TotalCount.ToString());
+                    Equal("页号负数按第 1 页处理", "5,3", IdsOf(second.Query(null, -1, 2).Records));
+                    Equal("每页条数 0 按 50 处理", "5", second.Query(null, 0, 0).Records.Count.ToString());
+
+                    // QueryAll（不分页，导出路径）
+                    station.StationId = "4101";
+                    List<ReadRecord> all4101 = second.QueryAll(station);
+                    True("QueryAll 工位 4101 命中 2 条", all4101.Count == 2);
+                    Equal("QueryAll 工位 4101 顺序 #1,#4", "1,4", IdsOf(all4101));
+
+                    // 更新：改 #1 的终态与重发次数（原记录在库中仍为 Rec/Acked）
+                    ReadRecord edited = FindRecord(all4101, 1);
+                    True("取到 #1 用于更新", edited != null);
+                    if (edited != null)
+                    {
+                        edited.ResendCount = 2;
+                        edited.Status = ReadStatus.Rejected;
+                        edited.MesResult = MesResult.Err;
+                        edited.AckedAt = null;
+                        edited.LastError = "MES 超时";
+                        edited.MessageText = "@X0028&4101:OK";
+                        True("更新入队成功", second.EnqueueUpdate(edited));
+                        WaitDrained(second);
+
+                        ReadRecordQueryResult afterUpdate = second.Query(null, 0, 50);
+                        ReadRecord gotEdited = FindRecord(afterUpdate.Records, 1);
+                        True("更新后 #1 仍存在", gotEdited != null);
+                        if (gotEdited != null)
+                        {
+                            Equal("更新后重发次数 2", "2", gotEdited.ResendCount.ToString());
+                            Equal("更新后结果 Err", "Err", gotEdited.MesResult.ToString());
+                            Equal("更新后状态 Rejected", "Rejected", gotEdited.Status.ToString());
+                            True("更新后确认时刻被清空", !gotEdited.AckedAt.HasValue);
+                            Equal("更新后失败原因", "MES 超时", gotEdited.LastError);
+                            Equal("更新后其他字段未丢：载体号", "0028", gotEdited.CarrierId);
+                            Equal("更新后其他字段未丢：工位号", "4101", gotEdited.StationId);
+                        }
+                        Equal("更新后总数仍 5", "5", afterUpdate.TotalCount.ToString());
+                        Equal("更新后 REC 统计 2", "2", afterUpdate.RecCount.ToString());
+                        Equal("更新后 ERR 统计 2", "2", afterUpdate.ErrCount.ToString());
+                        Equal("更新后去重载体仍 4", "4", afterUpdate.CarrierCount.ToString());
+                    }
+
+                    // 更新回退插入：目标 Id 不在库里时整行补齐（新增时被保险丝丢弃的兜底）
+                    ReadRecord ghost = MakeRecord(6, "7777", "4103",
+                        new DateTime(2026, 12, 23, 11, 0, 0, 0), MesResult.Rec, ReadStatus.Acked);
+                    ghost.MessageText = "@X7777&4103:OK";
+                    True("不存在的 Id 更新入队成功", second.EnqueueUpdate(ghost));
+                    WaitDrained(second);
+
+                    ReadRecord gotGhost = FindRecord(second.QueryAll(null), 6);
+                    True("更新回退插入：#6 已落库", gotGhost != null);
+                    if (gotGhost != null)
+                    {
+                        Equal("回退插入 #6 载体号", "7777", gotGhost.CarrierId);
+                        Equal("回退插入 #6 工位号", "4103", gotGhost.StationId);
+                        Equal("回退插入 #6 报文", "@X7777&4103:OK", gotGhost.MessageText);
+                        Equal("回退插入 #6 状态 Acked", "Acked", gotGhost.Status.ToString());
+                    }
+                    Equal("回退插入后总数 6", "6", second.Query(null, 0, 50).TotalCount.ToString());
+                    Equal("回退插入后 GetMaxId=6", "6", second.GetMaxId().ToString());
+
+                    // 过期清理：cutoff=2026-12-23 00:00 只应删掉 #4（12-22 23:59:59.999）
+                    int deleted = second.CleanupBefore(new DateTime(2026, 12, 23, 0, 0, 0));
+                    Equal("清理过期记录删除 1 条", "1", deleted.ToString());
+                    ReadRecordQueryResult afterClean = second.Query(null, 0, 50);
+                    Equal("清理后总数 5", "5", afterClean.TotalCount.ToString());
+                    True("清理后 #4 已不存在", FindRecord(afterClean.Records, 4) == null);
+                    Equal("清理后顺序（不含 #4）#6 最前", "6,5,3,2,1", IdsOf(afterClean.Records));
+                    Equal("清理后 REC 统计 2", "2", afterClean.RecCount.ToString());
+                    Equal("清理后 ERR 统计 2", "2", afterClean.ErrCount.ToString());
+                    Equal("清理后 None 统计 1（#3）", "1",
+                        (afterClean.TotalCount - afterClean.RecCount - afterClean.ErrCount).ToString());
+                    Equal("再次清理无记录可删返回 0", "0",
+                        second.CleanupBefore(new DateTime(2026, 12, 23, 0, 0, 0)).ToString());
+
+                    // Close 后同一实例可重启（幂等），数据仍在
+                    second.Close();
+                    True("Close 后再次 Register 成功", second.Register());
+                    Equal("重启后数据仍为 5 条", "5", second.Query(null, 0, 50).TotalCount.ToString());
+                    second.Close();
+                }
+                finally
+                {
+                    second.Dispose();
+                }
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        /// <summary>构造一条字段齐全的测试读取记录（个别测试再覆写差异字段）。</summary>
+        private static ReadRecord MakeRecord(long id, string carrierId, string stationId, DateTime readAt,
+            MesResult mesResult, ReadStatus status)
+        {
+            ReadRecord r = new ReadRecord();
+            r.Id = id;
+            r.CarrierId = carrierId;
+            r.StationId = stationId;
+            r.StationName = "站-" + stationId;
+            r.ReaderId = "R1";
+            r.ReaderName = "设备一";
+            r.Antenna = (int)(id % 8);
+            r.ReadAt = readAt;
+            r.Direction = ReadDirection.In;
+            r.RawEpc = "000000000000000000000752";
+            r.RssiDbm = -50;
+            r.ResendCount = 0;
+            r.Status = status;
+            r.MesResult = mesResult;
+            r.AckedAt = mesResult == MesResult.Rec ? readAt.AddMilliseconds(100) : (DateTime?)null;
+            r.LastError = null;
+            r.MessageText = "@X" + carrierId + "&" + stationId + ":OK";
+            r.Sequence = 100 + id;
+            return r;
+        }
+
+        /// <summary>把记录列表拼成逗号分隔的 Id 串，便于断言排序。</summary>
+        private static string IdsOf(List<ReadRecord> list)
+        {
+            string[] ids = new string[list.Count];
+            for (int i = 0; i < list.Count; i++) ids[i] = list[i].Id.ToString();
+            return string.Join(",", ids);
+        }
+
+        private static ReadRecord FindRecord(List<ReadRecord> list, long id)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Id == id) return list[i];
+            return null;
+        }
+
+        /// <summary>等异步写队列空闲（连续 4 次 20ms 为空视为排干，最多等 5 秒）。</summary>
+        private static void WaitDrained(ReadRecordStore store)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            int idle = 0;
+            while (sw.ElapsedMilliseconds < 5000)
+            {
+                if (store.BacklogCount == 0)
+                {
+                    if (++idle >= 4) return;
+                }
+                else
+                {
+                    idle = 0;
+                }
+                Thread.Sleep(20);
+            }
         }
 
         // ==================== 断言工具 ====================

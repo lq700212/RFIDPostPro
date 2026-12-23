@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using System.Windows.Media;
 using RFIDPostPro.App.Services;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Business;
+using RFIDPostPro.Infrastructure.Storage;
 
 using RFIDPostPro.App.Services.Localization;
 namespace RFIDPostPro.App.ViewModels
@@ -14,17 +17,27 @@ namespace RFIDPostPro.App.ViewModels
     /// 数据查询页 VM（设计稿 page=records）。
     ///
     /// <para>
-    /// 【数据从哪来】本页查询的是<b>进程内的读取历史</b>（内存环形缓冲），
-    /// 不是数据库。为什么：Docs/03 §9 的部署形态里没有数据库文件，
-    /// 而"历史查询"需求（FR-05.4）只要查得到当天的就够用（旧版日志也是当天的）。
-    /// 若后续要跨天查询，把 <see cref="AppendRecord"/> 改成写 SQLite 即可，
-    /// 本页的筛选/分页逻辑不用动。
+    /// 【数据从哪来】读取记录由 <see cref="AppHost"/> 在采集时写入 SQLite 库
+    /// <c>data\read-records.db</c>（<see cref="ReadRecordStore"/>）。本页不再把全量历史放内存，
+    /// 而是<b>每次查询 / 翻页 / 导出都按条件查库</b>：可跨天按日期范围查历史，程序重启后仍在。
     /// </para>
     ///
     /// <para>
-    /// 【内存上限】保留最近 5000 条（约 2~3 个生产日，旧版单日约 1300 条）。
-    /// 超过后丢最旧——这与"日志保留 90 天"不冲突，日志是全量的，
-    /// 这里只是界面快速查询用的热数据。
+    /// 【为什么不把记录放内存】旧实现只留最近 5000 条且只在进程内，关掉软件再打开数据查询页
+    /// 什么都没有（现场反馈）。改查库后内存只保留当页 50 行；统计（命中 / REC / ERR / 载体数）
+    /// 由 SQL 聚合一次查回（<see cref="ReadRecordStore.Query"/> 同一短连接内完成）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【线程纪律】SQLite 读是同步阻塞的（独立短连接，BusyTimeout 5 秒），禁止在 UI 线程直接调。
+    /// 查询与导出都放 <c>Task.Run</c>，结果经 <see cref="ViewModelBase.UiInvoke"/> 回 UI 线程。
+    /// 每次发起查询递增 <see cref="_queryVersion"/>，迟到的旧结果直接丢弃（只认最后一次查询）。
+    /// </para>
+    ///
+    /// <para>
+    /// 【实时事件】采集产生新记录 / 收到 MES 回执时仍经事件推送：新记录命中当前查询条件且
+    /// 停在第 1 页、不在查询中时本地插到首屏顶部并更新命中数（查询结果回来以库为准）；
+    /// 状态更新刷新当前页已有行。翻页、重新查询和导出都以库里的数据为准。
     /// </para>
     ///
     /// <para>
@@ -37,12 +50,7 @@ namespace RFIDPostPro.App.ViewModels
         private readonly AppHost _host;
         private readonly MainViewModel _main;
 
-        /// <summary>全量热数据（按时间倒序，最新在前）。</summary>
-        private readonly List<ReadRecord> _all = new List<ReadRecord>();
-        private const int MaxRecords = 5000;
         private const int PageSize = 50;
-
-        private List<ReadRecord> _filtered = new List<ReadRecord>();
 
         /// <summary>当前页显示的行。</summary>
         public ObservableCollection<RecordRowViewModel> PageRows { get; private set; }
@@ -83,6 +91,21 @@ namespace RFIDPostPro.App.ViewModels
         private bool _isQuerying;
         private bool _hasResult;
 
+        /// <summary>
+        /// 最近一次发起查询时固化的筛选条件。翻页、导出、实时插入都按这份条件，
+        /// 避免用户改了筛选框但还没点「查询」就翻页/实时插入导致口径不一致。
+        /// </summary>
+        private ReadRecordQuery _activeQuery = new ReadRecordQuery();
+
+        /// <summary>
+        /// 查询版本号：每次发起查询递增。后台查询回来时若版本号已变（用户又点了查询/翻页），
+        /// 直接丢弃旧结果，避免旧查询把新查询的结果覆盖掉。
+        /// </summary>
+        private int _queryVersion;
+
+        /// <summary>导出进行中标志（后台查全量 + 写 CSV 期间防止重复触发）。</summary>
+        private bool _isExporting;
+
         public ICommand QueryCommand { get; private set; }
         public ICommand ResetCommand { get; private set; }
         public ICommand PrevPageCommand { get; private set; }
@@ -105,8 +128,8 @@ namespace RFIDPostPro.App.ViewModels
 
             QueryCommand = new RelayCommand(DoQuery);
             ResetCommand = new RelayCommand(Reset);
-            PrevPageCommand = new RelayCommand(PrevPage, () => _pageIndex > 0);
-            NextPageCommand = new RelayCommand(NextPage, () => _pageIndex < _totalPages - 1);
+            PrevPageCommand = new RelayCommand(PrevPage, () => _pageIndex > 0 && !_isQuerying);
+            NextPageCommand = new RelayCommand(NextPage, () => _pageIndex < _totalPages - 1 && !_isQuerying);
             ExportCommand = new RelayCommand(Export);
 
             host.RecordProduced += (s, r) => UiInvoke(() => AppendRecord(r));
@@ -214,25 +237,169 @@ namespace RFIDPostPro.App.ViewModels
 
         // ---------- 数据操作 ----------
 
-        /// <summary>追加一条新记录到热数据（超过上限丢最旧）。</summary>
+        /// <summary>
+        /// 把界面当前筛选框的值固化成查询条件（不读库，只组装 DTO）。
+        /// 时间、载体、工位、结果四个维度原样交给 <see cref="ReadRecordStore"/> 拼 SQL；
+        /// 哨兵值（全部工位/全部结果）转成 null 表示不过滤。
+        /// </summary>
+        private ReadRecordQuery BuildQuery()
+        {
+            ReadRecordQuery q = new ReadRecordQuery();
+            q.From = _dateFrom;
+            q.To = _dateTo;
+            q.CarrierFilter = _carrierFilter;
+
+            if (_stationFilter != null && _stationFilter.Key != AllStationsKey)
+                q.StationId = _stationFilter.Key;
+
+            if (_resultFilter != null)
+            {
+                if (_resultFilter.Key == "REC") q.Result = MesResult.Rec;
+                else if (_resultFilter.Key == "ERR") q.Result = MesResult.Err;
+            }
+
+            return q;
+        }
+
+        /// <summary>按界面筛选条件重新查询（从第 1 页开始）。</summary>
+        private void DoQuery()
+        {
+            QueryPage(0, BuildQuery());
+        }
+
+        /// <summary>
+        /// 后台查询指定页并回 UI 线程刷新（查询按钮 / 翻页 / 启动首查共用）。
+        /// </summary>
+        /// <param name="pageIndex">0 基页号</param>
+        /// <param name="query">固化后的查询条件（翻页时沿用上次查询的条件）</param>
+        private void QueryPage(int pageIndex, ReadRecordQuery query)
+        {
+            if (query == null) query = new ReadRecordQuery();
+
+            int version = Interlocked.Increment(ref _queryVersion);
+            _activeQuery = query;
+            _pageIndex = Math.Max(0, pageIndex);
+
+            ReadRecordStore store = _host.ReadRecords;
+            if (store == null || !store.IsReady)
+            {
+                // 库不可用（注册失败 / 已关闭）：按空结果收尾，不让界面卡在"查询中"
+                ApplyQueryResult(new ReadRecordQueryResult(), _pageIndex, version);
+                return;
+            }
+
+            IsQuerying = true;
+            CommandManager.InvalidateRequerySuggested();
+
+            int askedPage = _pageIndex;
+            Task.Run(() =>
+            {
+                ReadRecordQueryResult result;
+                try { result = store.Query(query, askedPage, PageSize); }
+                catch { result = new ReadRecordQueryResult(); }
+
+                UiInvoke(() => ApplyQueryResult(result, askedPage, version));
+            });
+        }
+
+        /// <summary>
+        /// UI 线程应用查询结果：丢弃过期版本；页号因记录被清理而越界时夹到末页重查。
+        /// </summary>
+        private void ApplyQueryResult(ReadRecordQueryResult result, int askedPage, int version)
+        {
+            if (version != _queryVersion) return;
+            if (result == null) result = new ReadRecordQueryResult();
+
+            long total = result.TotalCount;
+            int totalPages = Math.Max(1, (int)Math.Min(int.MaxValue, Math.Ceiling(total / (double)PageSize)));
+
+            if (askedPage > 0 && askedPage >= totalPages)
+            {
+                // 翻页期间旧记录被清理导致页号越界：夹到末页重查一次（IsQuerying 保持 true，不闪）
+                QueryPage(totalPages - 1, _activeQuery);
+                return;
+            }
+
+            HitCount = total;
+            RecCount = result.RecCount;
+            ErrCount = result.ErrCount;
+            CarrierCount = result.CarrierCount;
+            _totalPages = totalPages;
+            _hasResult = total > 0;
+
+            PageRows.Clear();
+            if (result.Records != null)
+            {
+                for (int i = 0; i < result.Records.Count; i++)
+                    PageRows.Add(new RecordRowViewModel(result.Records[i]));
+            }
+
+            IsQuerying = false;
+            RaiseAll(nameof(HasResult), nameof(IsEmpty), nameof(IsNormal),
+                     nameof(PageText), nameof(PageSummaryText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        /// <summary>
+        /// 某条记录是否满足给定查询条件（与 <see cref="ReadRecordStore"/> 的 SQL 条件保持同一口径：
+        /// 时间是否闭合到整分钟、载体去前导 X/x 后 Ordinal 子串匹配、工位精确匹配、结果精确匹配）。
+        /// </summary>
+        private static bool Matches(ReadRecordQuery q, ReadRecord r)
+        {
+            if (r == null) return false;
+            if (q == null) return true;
+
+            if (q.From.HasValue && r.ReadAt < q.From.Value) return false;
+            if (q.To.HasValue && q.To.Value <= DateTime.MaxValue.AddMinutes(-1) &&
+                r.ReadAt > q.To.Value.AddMinutes(1).AddTicks(-1))
+                return false;
+
+            string carrier = q.CarrierFilter == null ? "" : q.CarrierFilter.Trim();
+            if (carrier.StartsWith("X", StringComparison.Ordinal) || carrier.StartsWith("x", StringComparison.Ordinal))
+                carrier = carrier.Substring(1);
+            if (carrier.Length > 0 &&
+                (r.CarrierId == null || r.CarrierId.IndexOf(carrier, StringComparison.Ordinal) < 0))
+                return false;
+
+            if (!string.IsNullOrEmpty(q.StationId) &&
+                !string.Equals(r.StationId, q.StationId, StringComparison.Ordinal))
+                return false;
+
+            if (q.Result.HasValue && r.MesResult != q.Result.Value) return false;
+
+            return true;
+        }
+
+        /// <summary>
+        /// 追加一条新记录：只处理"停在第 1 页、命中当前查询条件、且不在查询中"的情况，
+        /// 直接插到首屏顶部并递增命中数；其余情况等下次查询/翻页从库里取。
+        /// </summary>
         private void AppendRecord(ReadRecord record)
         {
             if (record == null) return;
 
-            _all.Insert(0, record);
-            while (_all.Count > MaxRecords)
-                _all.RemoveAt(_all.Count - 1);
+            // 查询在途时先不插：等本次查询结果回来统一刷新，避免本地插入被迟到结果覆盖造成闪动
+            if (IsQuerying) return;
+            if (_pageIndex != 0) return;
+            if (!Matches(_activeQuery, record)) return;
 
-            // 如果当前筛选条件能容纳它，且在第一页，实时插入让用户看到新数据
-            if (_pageIndex == 0 && Matches(record))
-            {
-                _filtered.Insert(0, record);
-                HitCount = _filtered.Count;
-                RebuildPage();
-            }
+            PageRows.Insert(0, new RecordRowViewModel(record));
+            while (PageRows.Count > PageSize)
+                PageRows.RemoveAt(PageRows.Count - 1);
+
+            HitCount = _hitCount + 1;
+            if (record.MesResult == MesResult.Rec) RecCount = _recCount + 1;
+            else if (record.MesResult == MesResult.Err) ErrCount = _errCount + 1;
+
+            _totalPages = Math.Max(1, (int)Math.Min(int.MaxValue, Math.Ceiling(_hitCount / (double)PageSize)));
+            _hasResult = true;
+
+            RaiseAll(nameof(HasResult), nameof(IsEmpty), nameof(IsNormal),
+                     nameof(PageText), nameof(PageSummaryText));
+            CommandManager.InvalidateRequerySuggested();
         }
 
-        /// <summary>更新已有记录（收到 REC/ERR 后）。</summary>
+        /// <summary>更新已有记录（收到 REC/ERR 后）：当前页有这一行就刷新它。</summary>
         private void UpdateRecord(ReadRecord record)
         {
             if (record == null) return;
@@ -247,103 +414,16 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
-        private void DoQuery()
-        {
-            _isQuerying = true;
-            Raise(nameof(IsQuerying));
-
-            _filtered = new List<ReadRecord>();
-            HashSet<string> carriers = new HashSet<string>();
-            long rec = 0;
-            long err = 0;
-
-            for (int i = 0; i < _all.Count; i++)
-            {
-                ReadRecord r = _all[i];
-                if (r == null || !Matches(r)) continue;
-
-                _filtered.Add(r);
-                carriers.Add(r.CarrierId);
-
-                if (r.MesResult == MesResult.Rec) rec++;
-                else if (r.MesResult == MesResult.Err) err++;
-            }
-
-            HitCount = _filtered.Count;
-            RecCount = rec;
-            ErrCount = err;
-            CarrierCount = carriers.Count;
-
-            _pageIndex = 0;
-            _totalPages = Math.Max(1, (int)Math.Ceiling(_filtered.Count / (double)PageSize));
-            _hasResult = _filtered.Count > 0;
-
-            RebuildPage();
-
-            _isQuerying = false;
-            RaiseAll(nameof(IsQuerying), nameof(HasResult), nameof(IsEmpty), nameof(IsNormal),
-                     nameof(PageText), nameof(PageSummaryText));
-        }
-
-        /// <summary>某条记录是否满足当前筛选条件。</summary>
-        private bool Matches(ReadRecord r)
-        {
-            // 时间范围：选择器只到分钟，终点按「含该整分钟」比较
-            // （选 10:30 ~ 10:30 能查到 10:30:00~10:30:59 的记录）。
-            if (r.ReadAt < _dateFrom) return false;
-            if (r.ReadAt > _dateTo.AddMinutes(1).AddTicks(-1)) return false;
-
-            // 载体（支持部分匹配，用户可以只输后 4 位）
-            if (!string.IsNullOrWhiteSpace(_carrierFilter))
-            {
-                string f = _carrierFilter.Trim();
-                if (f.StartsWith("X") || f.StartsWith("x")) f = f.Substring(1);
-
-                if (r.CarrierId == null || r.CarrierId.IndexOf(f, StringComparison.Ordinal) < 0)
-                    return false;
-            }
-
-            // 工位
-            if (_stationFilter != null && _stationFilter.Key != AllStationsKey)
-            {
-                if (!string.Equals(r.StationId, _stationFilter.Key, StringComparison.Ordinal)) return false;
-            }
-
-            // 结果
-            if (_resultFilter != null)
-            {
-                if (_resultFilter.Key == "REC" && r.MesResult != MesResult.Rec) return false;
-                if (_resultFilter.Key == "ERR" && r.MesResult != MesResult.Err) return false;
-            }
-
-            return true;
-        }
-
-        private void RebuildPage()
-        {
-            PageRows.Clear();
-
-            int start = _pageIndex * PageSize;
-            int end = Math.Min(start + PageSize, _filtered.Count);
-
-            for (int i = start; i < end; i++)
-                PageRows.Add(new RecordRowViewModel(_filtered[i]));
-        }
-
         private void PrevPage()
         {
-            if (_pageIndex <= 0) return;
-            _pageIndex--;
-            RebuildPage();
-            Raise(nameof(PageText));
+            if (_pageIndex <= 0 || IsQuerying) return;
+            QueryPage(_pageIndex - 1, _activeQuery);
         }
 
         private void NextPage()
         {
-            if (_pageIndex >= _totalPages - 1) return;
-            _pageIndex++;
-            RebuildPage();
-            Raise(nameof(PageText));
+            if (_pageIndex >= _totalPages - 1 || IsQuerying) return;
+            QueryPage(_pageIndex + 1, _activeQuery);
         }
 
         private void Reset()
@@ -362,25 +442,62 @@ namespace RFIDPostPro.App.ViewModels
 
         private void Export()
         {
-            if (_filtered.Count == 0)
+            if (_isExporting) return;
+
+            if (HitCount <= 0)
             {
                 DialogService.ShowMessage(Loc.T("导出数据"), Loc.T("当前没有查询结果，无法导出。"));
                 return;
             }
 
-            bool? ok = DialogService.ShowExportDialog(_filtered.Count);
+            int count = (int)Math.Min(HitCount, (long)int.MaxValue);
+            bool? ok = DialogService.ShowExportDialog(count);
             if (ok != true) return;
 
-            // 导出实现：写 CSV（Excel 可直接打开，无需 EPPlus 依赖）
-            string path = Infrastructure.Storage.CsvExporter.ExportRecords(_filtered, null);
-            if (path == null)
+            ReadRecordStore store = _host.ReadRecords;
+            if (store == null || !store.IsReady)
             {
                 DialogService.ShowMessage(Loc.T("导出失败"), Loc.T("文件写入失败，请检查磁盘空间与目录权限。"));
                 return;
             }
 
-            _main.Logs.AppendNotice(Loc.F("已导出 {0} 条记录到 {1}", _filtered.Count, path));
-            DialogService.ShowMessage(Loc.T("导出完成"), Loc.F("已导出 {0} 条记录到：", _filtered.Count) + "\n" + path);
+            // 导出按最近一次查询固化的条件取全量（不受当前页/翻页影响）
+            ReadRecordQuery query = _activeQuery ?? new ReadRecordQuery();
+            _isExporting = true;
+
+            Task.Run(() =>
+            {
+                string path = null;
+                int exported = 0;
+                try
+                {
+                    List<ReadRecord> list = store.QueryAll(query);
+                    if (list != null && list.Count > 0)
+                    {
+                        // 导出保留 CSV（Excel 可直接打开，无需 EPPlus 依赖）
+                        path = CsvExporter.ExportRecords(list, null);
+                        exported = list.Count;
+                    }
+                }
+                catch { }
+
+                UiInvoke(() => FinishExport(path, exported));
+            });
+        }
+
+        /// <summary>导出结束回 UI 线程提示（成功写日志 + 弹窗，失败弹失败原因）。</summary>
+        private void FinishExport(string path, int exported)
+        {
+            _isExporting = false;
+
+            if (string.IsNullOrEmpty(path))
+            {
+                DialogService.ShowMessage(Loc.T("导出失败"), Loc.T("文件写入失败，请检查磁盘空间与目录权限。"));
+                return;
+            }
+
+            _main.Logs.AppendNotice(Loc.F("已导出 {0} 条记录到 {1}", exported, path));
+            DialogService.ShowMessage(Loc.T("导出完成"), Loc.F("已导出 {0} 条记录到：", exported) + "\n" + path);
         }
 
         /// <summary>

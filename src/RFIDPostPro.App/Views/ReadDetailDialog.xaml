@@ -181,7 +181,7 @@
             BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="0,1,0,0"
             Padding="20,12">
       <Grid>
-        <TextBlock Text="{loc:Loc '明细来自本机内存，程序重启后重新计数'}"
+        <TextBlock Text="{loc:Loc '明细为本次运行的实时快照，历史记录请到「数据查询」页按日期查询'}"
                    FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                    VerticalAlignment="Center" />
         <Button Content="{loc:Loc '关闭'}" Style="{StaticResource AppPrimaryButton}"

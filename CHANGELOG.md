@@ -6,6 +6,52 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.70] — 2026-12-23 读取记录落盘 SQLite：数据查询可跨天查历史、重启不丢
+
+### 新增
+
+- **读取记录持久化（`src/RFIDPostPro.Infrastructure/Storage/ReadRecordStore.cs`）**：复用通讯库
+  `Kaleidoscope.Stores.KxSqliteStore`（单写线程队列 + 独立短连接读），落盘到 `data\read-records.db`
+  （SQLite，表 `ReadRecords` 18 列 + 4 个索引，文件随 exe 目录部署）。
+  - 新增与状态更新事件经 `AppHost.OnRecordProduced` / `OnRecordUpdated` 非阻塞入队（`INSERT OR REPLACE` /
+    `UPDATE`，目标行不存在时回退整行插入）；先落库「新增」再入待发队列，保证同一记录的更新不会先于新增执行；
+  - 时间按 `yyyy-MM-dd HH:mm:ss.fff`（InvariantCulture，本地时间）存 TEXT，字典序=时间序；范围终点按
+    含该整分钟（`To + 1 分钟 - 1 tick`）；载体筛选忽略首尾空白与前导 `X/x`、`instr` 区分大小写；
+  - 启动时 `GetMaxId()` 预热记录号，重启后 Id 继续递增不撞主键；保留天数跟随 `Logging.RetainDays`（默认 90），
+    启动预热后与每日跨天在后台清理过期记录（`CleanupBefore` 走 Solo 独占事务，等待上限 30 秒）；
+  - 库未就绪（注册失败等）安全降级：写返回 false、读返回空，不抛异常；退出时先 `Close()` 排干写队列
+    并把 `Log` 置空，再释放日志器；热更配置不重建、不关闭库。
+
+### 变更
+
+- **数据查询页改为按条件查库（`RecordsViewModel`）**：默认查今天全天，支持日期跨天范围 + 载体 / 工位 / 结果
+  组合筛选；统计（命中 / REC / ERR / 去重载体数）与当页明细在同一短连接内完成，每页 50 条、按
+  `ReadAt DESC, Id DESC` 倒序；查询 / 翻页 / 导出全部在 `Task.Run` 后台执行（SQLite 读同步阻塞，严禁在
+  UI 线程直调），`_queryVersion` 丢弃迟到结果；实时事件只在第 1 页且命中当前筛选时本地插顶、状态更新刷新当前行；
+  导出按最近一次查询固化的条件导出**全部命中记录**（CSV 保留）；翻页期间记录被清理导致页号越界时自动夹到末页。
+- **总览「今日读取」与读取明细弹窗口径**：仍只统计本次运行产生的记录（KPI 与弹窗同源）；弹窗底栏文案改为
+  「明细为本次运行的实时快照，历史记录请到「数据查询」页按日期查询」，不再让现场误以为重启丢数据。
+- **部署三件套**：新增 `System.Data.SQLite.dll`（引用子模块 `Kaleidoscope/libs` 同一份）+
+  `x64\SQLite.Interop.dll` + `x86\SQLite.Interop.dll`；`RFIDPostPro.Infrastructure.csproj` 以
+  Content + `CopyToOutputDirectory=PreserveNewest` 随 ProjectReference 自动复制到 `00_ExeBuild` 与 tests 输出。
+  发布链 `scripts\build-release.ps1` 补充：Step 5 复制 interop 到混淆目录（缺少即失败，混淆后 golden 会跑仓储测试）、
+  Step 6 复制并校验、文件数统计改 `-Recurse -File`、Step 9 `SHA256SUMS` 递归输出相对路径；
+  interop 不签名、不进 `integrity.dat`。
+- **国际化**：新增/更新文案已进 7 个语言包，`_keys.json` 与 7 包各 1759 键，`verify_packs.py` 七包全 PASS。
+- **文档**：`AGENTS.md` / `Docs/00_项目总纲.md` / `README.md` 同步版本号 v0.0.70、存储与部署口径、线程纪律与坑位。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` Debug 0 error；
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj`：**374 通过 / 0 失败**
+  （原 257 + 新增 117 条读取记录仓储断言：未注册降级、写入关闭重开、字段 / NULL / 毫秒往返、时间范围含整分钟
+  与跨天、载体筛选、工位 / 结果 / 组合筛选、分页与越界、QueryAll、Update 与回退插入、GetMaxId、CleanupBefore、
+  重启幂等）；
+- `python tools\i18n\verify_packs.py`：7 个语言包全 PASS（各 1759 条）；
+- 隔离目录（复制 `00_ExeBuild` 到临时目录，不碰真实运行数据）启动验证：生成 `data\read-records.db`，
+  运行日志出现「读取记录库已就绪：…（历史最大记录号 0）」；
+- 发布链脚本本轮已同步，但**未重跑全链**（Release / Obfuscar / 签名 / 冒烟留待发布时验证）。
+
 ## [0.0.69] — 2026-12-23 发布前全面目检修复：顶栏胶囊残留 + 双菜单互斥 + 静态提示校正
 
 ### 修复

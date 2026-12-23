@@ -42,7 +42,7 @@ src/
 │   ├── Tcp/                     ByteLink（TCP 客户端/服务端/串口）/ ReaderClient /
 │   │                            MesClient（TCP/串口/HTTP/不上报）/ ReaderProbe /
 │   │                            MesSelfTest（MES 自测引擎，独立连接 + 回环）
-│   ├── Storage/                 DedupStore / PendingQueue / JsonConfigRepository
+│   ├── Storage/                 DedupStore / PendingQueue / JsonConfigRepository / ReadRecordStore（读取记录 SQLite）
 │   └── Logging/                 DailyFileLogger
 ├── RFIDPostPro.Business/        业务编排（只依赖 Domain + Infrastructure，禁 UI）
 │   ├── TagPipeline              过滤 → 解析 → 路线 → 上报策略 → 生成记录
@@ -53,7 +53,7 @@ src/
 │   ├── FeedbackService          声音与读写器结果命令
 │   └── Services/AppHost         宿主门面（装配/启停/热更/释放/上报闸门）
 └── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
-00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/ + KxSecurityNative.dll）
+00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/ + KxSecurityNative.dll + SQLite 驱动与 x64/x86 interop）
 Docs/                            调研与设计文档（唯一事实来源）
 scripts/                         build-release.ps1（发布加固链）/ obfuscar.xml（宿主混淆配置，随仓库入库）
 tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
@@ -202,6 +202,30 @@ Excel 原生支持、零第三方依赖。UTF-8 带 BOM 防中文乱码；数字
   读点级 `ReportEnabled` 开关保留，仅排障时可临时关闭（关闭 = 只轮询/计数、不生成记录、不占去重窗口）。
   `carrierMaxLength` 拦截仍保留：超限视为疑似非本线标签/误解析，丢弃、不生成记录、不上报，**不再输出告警日志**。
 
+### 11. 读取记录落盘 SQLite（v0.0.70 起，改数据查询 / 历史查询 / 记录生命周期前必读）
+
+- **仓储**：`Infrastructure/Storage/ReadRecordStore.cs` 复用通讯库 `Kaleidoscope.Stores.KxSqliteStore`
+  （底层 `System.Data.SQLite`）；库文件 `data\read-records.db`（相对 exe 目录），表 `ReadRecords` 18 列 + 4 索引
+  （`ReadAt`、`StationId+ReadAt`、`CarrierId`、`MesResult`）；`SchemaVersion = 1`，建表用 `IF NOT EXISTS`。
+- **写**：`AppHost.OnRecordProduced` 先 `EnqueueInsert` 再入待发队列（保证后续 `OnRecordUpdated` 不会先于新增执行）；
+  `OnRecordUpdated` 走全字段 `UPDATE`，目标行不存在时回退整行 `INSERT OR REPLACE`。`EnqueueInsert` / `EnqueueUpdate`
+  非阻塞，库未就绪或队列满返回 false（安全降级，不抛异常）。
+- **读**：`Query` 用独立短连接（BusyTimeout 5000ms）同连接返回分页明细 + 命中 / REC / ERR / 去重载体数统计；
+  `QueryAll` 给导出用。**SQLite 读是同步阻塞的，严禁在 UI 线程直调**——`RecordsViewModel` 全部在 `Task.Run`
+  里查库，`_queryVersion` 丢弃迟到结果。
+- **时间与筛选**：`ReadAt` 存 `yyyy-MM-dd HH:mm:ss.fff`（InvariantCulture，本地时间，字典序=时间序）；
+  日期范围终点包含整分钟（`To + 1min - 1tick`，`DateTime.MaxValue` 边界加保护）；载体筛选先 `Trim`、
+  去前导 `X/x`，SQL 用 `instr(CarrierId, @carrier) > 0`（区分大小写）。
+- **生命周期**：初始化 `Register()` 后 `GetMaxId()` 预热记录号（重启后 Id 继续递增不撞主键）；
+  保留天数跟随 `Logging.RetainDays`（默认 90），启动预热后与每日跨天在 `OnSweepTick` 里 `Task.Run(CleanupExpiredRecords)`
+  （`CleanupBefore` 走 Solo 独占事务，同步等待上限 30 秒）；热更配置不关库；
+  释放顺序固定：**先 `Close()` 排干写队列 → `Log = null` → 再释放日志器**（写线程回调不能打到已释放 logger）。
+- **总览口径**：总览「今日读取」与读取明细弹窗仍只统计本次运行产生的记录；历史 / 跨天记录去「数据查询」页查。
+- **部署**：`System.Data.SQLite.dll`（引用子模块 `Kaleidoscope/libs` 同一份）+ `x64\SQLite.Interop.dll` +
+  `x86\SQLite.Interop.dll`；Infrastructure csproj 两条 `<Content>` + `CopyToOutputDirectory=PreserveNewest`
+  随 ProjectReference 自动复制到 `00_ExeBuild` 与 tests 输出；Obfuscar 只处理顶层文件，发布链 `build-release.ps1`
+  在 Step 5 / Step 6 显式复制并校验 interop；interop 不签名、不进 `integrity.dat`。
+
 ## 国际化（8 种语言，改动界面文案前必读）
 
 > 支持简体中文 / 繁体中文 / 英语 / 日语 / 俄语 / 泰语 / 维吾尔文 / 藏语。
@@ -280,7 +304,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 键目录文件的文案漏进 `_keys.json` | `SettingLabels.cs` / `ProtocolCatalog.cs` 的中文是**数据键**（由 `LocCore.T(LabelKey/TipKey)` 动态查表），不是 `LocCore.T` 的直接字符串第一参数 | 键目录加入 `build_keys.py` 的 `CATALOG_FILES` 整文件收字面量；`SettingLabels` 的中文是键本身，**不需要再包一层 `LocCore.T`** |
 | 系统异常文本匹配被误翻后判断失效 | `LinkErrors.IsReadTimeout`（Socket 10060）与 `ReaderProbe` 的「拒绝 / 超时 / 无法访问」是对操作系统异常文本做技术匹配 | 这 4 处保留中文并注释说明不译；新增超时/拒绝判定一律看错误码（`SocketError`），不靠文本 |
 | 出厂配置 / 用户配置数据被扫进待翻清单 | `DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」、设备名（`设备一`…）是数据不是界面文案 | 按「不翻译的东西」保留；切语言后日志里设备名仍原样属于正常 |
-| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1741 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
+| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1759 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
 | 重跑旧补丁脚本后日文/繁体出现已修掉的旧译文、清单多出废弃键 | 原 `tools/i18n/patch_fixed_labels.py` 硬编码旧译文强制覆盖各语言包，且仍含 v0.0.61 已删的「全部级别」键；`build_keys.py` 已能收全 `LocalizedOption` / 状态词等所有活键 | 该脚本已删除；只跑 `build_keys.py` + 手工补 7 包；补翻译只缺什么补什么，不要用脚本覆盖已有译文 |
 
 ### 不翻译的东西（有意为之）
@@ -396,7 +420,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 映射页改了工位名称，总览工位表还是「1号站」 | 逐口名与站级名是两份数据 | 有意为之：客户表没有站级名称列，总览一行代表一个工位（两个读点合并统计），只能用站级名；逐口名只用于映射表、设备详情与读取记录 |
 | 工位映射表表头与行内容错位，「读点 / 上报 / 启用」比表头偏左几像素 | 表头在 `ScrollViewer` 外占满整宽，行内容在滚动区内宽度要减掉垂直滚动条占位；星号列（工位名称）吸收差值后，右边固定列整体左移。滚动条可见 12px 但 ScrollViewer 模板给的占位不止 12px，写死补偿仍留残差 | 表头 Grid 的 `Width` 绑 `ScrollViewer` 的 `ViewportWidth`（不含滚动条的真实视口宽）+ `HorizontalAlignment=Left`，与行逐像素同宽；**不要**写死滚动条宽度做 `Margin` 补偿 |
 | 表头文字与行内容文字差半格（内容稳定偏右 7 逻辑像素，输入框里的文字像往里缩了一大截） | 自定义 TextBox 模板把 `Padding` 同时写进 `PART_ContentHost` 的 `Margin`，而 WPF 的 `TextBoxView` 已按 `Padding` 缩进一次 → 文字缩进两次；表头是 `TextBlock` 只缩进一次，于是永远差一个 `Padding + 边框` | `PART_ContentHost` **不要**设 `Margin="{TemplateBinding Padding}"`，要调内距只改 `Padding`。表头左对齐列再按字号差微调：13 号表头对 15 号内容用 `Margin=17`（单元格排版基准是 14） |
-| 「今日读取」连续跑过夜后还是昨天的数字 / 重启后归零被当成丢数据 | 计数原来只在 `RecordProduced` 时 `+1`：无历史加载、无日切重置，实际是「本次运行累计」；读取记录也没按天落盘，重启后确实没有历史 | 日切在 1 秒 Tick 里比较日期，过零点清零「今日计数 + 今日明细 + 各工位计数」并把「HH:mm 起算」改为 00:00；重启归零是当前能力边界，读取明细弹窗底栏必须写明「明细来自本机内存，程序重启后重新计数」，不要假装有历史 |
+| 「今日读取」连续跑过夜后还是昨天的数字 / 重启后归零被当成丢数据 | 计数只在 `RecordProduced` 时 `+1`，实际是「本次运行累计」；日切只在 1 秒 Tick 里比较日期重置 | 日切清零「今日计数 + 今日明细 + 各工位计数」并把「HH:mm 起算」改为 00:00；总览「今日读取」仍只统计本次运行产生的记录（KPI 与读取明细弹窗同源）；读取记录已按天落盘 SQLite（`data\read-records.db`），重启后去「数据查询」页按日期范围查历史；读取明细弹窗底栏写明「明细为本次运行的实时快照，历史记录请到「数据查询」页按日期查询」 |
 | 换了 `DataGridColumnHeader` 模板后，列宽拖不动 | 默认模板里的 `PART_Left/RightHeaderGripper` 被整套替换掉，`CanUserResizeColumns` 没有命中区，鼠标放上去也不出现 `SizeWE` 光标 | 自定义列头模板必须显式补 `<Thumb x:Name="PART_RightHeaderGripper" Width="9" Cursor="SizeWE">`（透明模板即可）；列宽拖动是现场高频操作，改完必须真机拖一下 |
 | 数据查询页「结果」列一直是个「…」，点了没反应，被当成截断 bug | 那不是文本截断，而是 `RecordRowViewModel.ResultText` 给「等 MES 回包」状态返回的省略号；`ChipPresenter` 只是展示控件，本来就没有点击行为 | 待确认状态一律写明确中文（`待确认` / `重发中` / `未上报` / `失败`），摘要写进 `ResultTooltip`；**不要用省略号表达业务状态**，现场会当成 UI 故障 |
 | 载体号 24 字节（以 `000000000000000000000752` 开头、后接 Impinj TID），怀疑 EPC 偏移错位 | 标签应答 PC = `0x6400`，高 5 位 = 12 字 = 24 字节，解析器按 PC 取 24 字节是自洽的；后 12 字节 `E280...` 是 Impinj TID，属于标签/读写器输出内容，不是解析器把 PC/RSSI 拼进 EPC | 先用 `(PC >> 11) * 2` 复算长度，再核对抓包里的 PC 两字节；确属"只想要 12 字节 EPC"时改用 `CarrierLastN` 或正则提取，不要按固定 12 字节改 `TagReplyParser` |
@@ -427,6 +451,12 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 主窗在小屏 / 125% 缩放下启动顶栏与窗口按钮出屏 | 主窗 XAML 写死设计尺寸 1440×900 且 `CenterScreen`，工作区更小时仍按设计尺寸居中（实测 1920×1080@125% 工作区 1536×824 DIP，窗口 1440×882 顶部 -38；1366×768 更高过工作区） | `MainWindow.OnSourceInitialized` 调库内 `KxScreenFit.ClampToScreen(this, KxScreenFit.WorkingArea(this))`（只缩不放、夹进所在屏工作区；大屏保持设计尺寸）。主窗不要调 `FitDialog`（那是弹窗的等比缩放，会缩到 1152 宽把 1440 排版挤坏）；`MainWindow.xaml.cs` 只 using System.Windows，写 `EventArgs` 需补 `using System;`（v0.0.69） |
 | 日志里反复刷「读到疑似非本线标签」告警 | ASCII 文本标签（如 `CUX_PMES041M`）按十进制解出超长数会被 `carrierMaxLength=8` 拦截，旧版 `TagPipeline.NoticeInvalidCarrier` 会节流告警 | 已删告警与节流字段（只保留 `_invalidCarrier` 计数 + `TagSkipped` 事件，不写日志、不通知、不产生记录）；`carrierMaxLength` 拦截本身不动 |
 | 总览设备卡片断线时只显示「断线」，看不到天线口启用数；口数分母还写死 `/8` | `DeviceTileViewModel.AntennaText` 把状态和数字塞进一个字段（断线/停用返回状态词），在线才显示 `6/8`；分母硬编码 8 | 数字与状态分开：`AntennaText` 常显 `启用口数/总口数`（分母用 `ReaderConfig.EffectiveAntennaCount`，只数 `Index < 总口数` 的映射行），状态挪到 `StatusText` 放第二行 IP 右侧；数字前加自绘射频图标（`AntennaGlyph`/`AntennaDot`，16 网格 Path，**不要用三角塔**——13px 下会被看成警告标志 ⚠）；图标颜色走 `DataTrigger`（在线灰/断线红/停用灰） |
+| 软件关掉再启动，数据查询页没有任何历史记录（现场反馈） | 读取记录原先只存在内存（最多 5000 条），退出即丢，也没有按天落盘 | 新增 `ReadRecordStore` 落盘 `data\read-records.db`（SQLite 18 列 + 4 索引），新增/更新事件非阻塞入队写，查询 / 翻页 / 导出按条件查库可跨天；总览「今日读取」仍为本次运行计数，历史去数据查询页（v0.0.70） |
+| 启动 / 翻页 / 导出时界面卡死，或查询结果被旧请求盖住 | SQLite 读是同步阻塞的（独立短连接 + BusyTimeout 5 秒）；在 UI 线程直调会冻结界面，多个后台请求乱序回来会串页 | `RecordsViewModel` 查询 / 翻页 / 导出一律 `Task.Run` 后台查库，`int _queryVersion`（`Interlocked.Increment`）只在回 UI 线程时版本相等才应用结果；**严禁在 UI 线程直接调 `ReadRecordStore.Query/QueryAll/GetMaxId/CleanupBefore`** |
+| 退出程序最后几条记录没落库 / 退出时抛「日志器已释放」 | `KxSqliteStore` 写线程是前台线程，`Close()` 会排干写队列并回调 `Log` 委托；若先释放日志器或 `Close()` 后再写会出问题 | `AppHost` 释放顺序固定：`_readRecords.Close()`（排干写队列）→ `_readRecords.Log = null` → 再释放 logger；初始化展位先 `Register()`、预热 `GetMaxId()`；热更配置不关库（v0.0.70） |
+| 发布包启动报 `Unable to load DLL 'SQLite.Interop.dll'` / 混淆包启动失败 | Obfuscar 只处理顶层文件，不会复制子目录的 `x64\x86` interop；发布链打包 / 校验 / 哈希清单也只扫顶层 | `scripts\build-release.ps1` Step 5 混淆后复制 `x64/x86\SQLite.Interop.dll` 到 `$obfDir`（缺少即失败，混淆后 golden 会跑仓储测试）、Step 6 复制到 `$stageDir` 并校验存在；文件数统计 `-Recurse -File`；Step 9 `SHA256SUMS` 递归输出相对路径（如 `x64/SQLite.Interop.dll`）；interop 不签名、不进 `integrity.dat` |
+| 跨天 / 终点那分钟的记录查不到，或 `0028` 查不出来 | 时间字段是文本，终点若直接 `ReadAt <= To` 会把终点整分钟排除；载体输入带 `X` 前缀或前后空格会匹配失败 | 时间统一 `yyyy-MM-dd HH:mm:ss.fff` 文本（InvariantCulture 本地时间，字典序=时间序）；范围终点用 `To + 1min - 1tick`（`DateTime.MaxValue` 加保护）；载体先 `Trim()`、去前导 `X/x`，用 `instr(CarrierId,@carrier) > 0`（区分大小写） |
+| 多线程同时写 / 读 `read-records.db` 抛 `database is locked` | SQLite 单文件，多连接并发写会锁表 | 写全部走 `KxSqliteStore` 单写线程队列（`EnqueueInsert/EnqueueUpdate` 非阻塞）；读走只读短连接（BusyTimeout=5000ms）；`CleanupBefore` 走 Solo 独占事务；库未就绪/入队失败返回 false 安全降级，不抛异常 |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -484,9 +514,10 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **Release 自校验** | 发布包 native 是 `KX_RELEASE_GUARD` 版：`KxLicInit/Refresh/CheckFeature/IsAllowed/SelfCheck` 校验 exe 同目录 `integrity.dat`（7 个自家文件 SHA256 + ECDSA P-256 清单签名，5 分钟缓存，短暂读盘失败允许下次 Refresh 重试）+ 反调试（软失败，200–800ms 限频延迟）。失败返回 `KXLIC_ERR_INTEGRITY`（-6）；托管 `Refresh` 把状态落 `NotActivated`、`LastReason=授权校验未通过…`，采集/上报全被拒。**不要**让 guard 失效后在 Debug 下测试发布包 |
 | **开发 / 发布 native** | `ThirdParty\Kaleidoscope\Tools\build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-obf`。脚本用命名互斥量串行（dotnet 并行可能重复触发）+ 源指纹与产物哈希**双行** stamp 增量（防 Debug/Release 共用 `-OutDir` 时误跳过）；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests 构建前自动调用并把 DLL 拷到 `00_ExeBuild` |
 | **完整性清单** | `ThirdParty\Kaleidoscope\Tools\IntegritySigner`（由 `Tools\make-integrity.ps1` 调用、`harden-release.ps1` 串链）用 `tools\LicenseIssuer` 私钥签 `integrity.dat` 的 `SIG ` 行之前文本：首行 `RFIDPOSTPRO-INTEGRITY-V1`，每行 `<sha256 lowercase>  <filename>`，末行 `SIG <base64>\n`；受保护文件固定 7 个（exe + Domain/Infrastructure/Business + Kaleidoscope + Kaleidoscope.UI + KxSecurityNative）。**签名顺序**：构建 → 混淆 → guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
+| **SQLite 发布文件** | `System.Data.SQLite.dll` 与 `x64\x86\SQLite.Interop.dll` 不加入 `$ownFiles`（**不签名、不进 `integrity.dat`**）；`scripts\build-release.ps1` Step 5 显式复制 `x64/x86\SQLite.Interop.dll` 到 `$obfDir`（缺少即 Fail，混淆后 golden 跑仓储测试）、Step 6 复制到 `$stageDir` 并校验存在；文件数统计用 `-Recurse -File`，Step 9 `SHA256SUMS` 递归输出相对路径（如 `x64/SQLite.Interop.dll`） |
 | **代码签名** | `build-release.ps1` 默认用自签开发证书 `%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`（首次自动生成，密码默认 `rfidpostpro-dev`）；正式发布传 `-CertPfx/-CertPwd` 或环境变量 `RFID_SIGN_PFX`/`RFID_SIGN_PWD` 并加 `-TimestampUrl`；`-SkipSign` 可跳过。自签在客户机默认不受信任，当前仅打通流程 |
 | **Mock 开关** | 公开的 `LicenseBridges.IsMockLicensedProvider` / `IsMockLicensed` 已删除（v0.0.63）；**不要**以任何形式加回"运行时放行开关"或把判定搬回托管 |
-| **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1743 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
+| **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（当前 1759 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
 | **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭；`tests/LicenseNativeTests` 开头即设 0 按真实状态机断言）；Release 无该兜底，未激活即拦截。验证未激活锁采集用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
 | **改 native 的红线** | 导出函数用 `.def` 序号（1..15）+ `NONAME`，序号是 `KxNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、`KxNative.cs`。改动后跑 `tests/LicenseNativeTests`（35 断言）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效 |
 | **反调试/自校验的坑** | 只做保守检测（系统 API，不扫进程/模块名）；命中走软失败不崩；远程桌面/杀软/VM 不应误报。`integrity.dat` 变更后必须重跑 `build-release` 重新签清单，不能只改生成器；`integrity.dat` 本身不要进仓库（发布时生成） |
@@ -585,7 +616,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.69**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.70**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -764,6 +795,11 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 ## 待办与已知限制（诚实记录）
 
 - [ ] **未接真实读写器与真实 MES 联调**：协议实现只在 golden 用例与 MES 模拟器上验证过（最大风险）。
+- [x] **读取记录已落盘 SQLite（v0.0.70）**：`ReadRecordStore` 写 `data\read-records.db`（18 列 + 4 索引，单写线程队列 + 独立短连接读），
+      重启不丢、数据查询页可按日期范围跨天查询与导出；保留天数跟随 `logging.retainDays`（默认 90）自动清理；
+      总览「今日读取」仍只统计本次运行产生的记录，历史看数据查询页。
+- [ ] **发布链补 SQLite interop 后尚未重跑 `scripts\build-release.ps1` 全链**：发布前需验证混淆包 / 发布包中
+      `x64\x86\SQLite.Interop.dll` 随包分发、仓储测试在混淆后通过、`SHA256SUMS` 递归清单与冒烟正常。
 - [x] **授权加固离线方案已落地（v0.0.63）**：授权核下沉 `KxSecurityNative.dll`（指纹/验签/状态机/水位/激活）、
       多点 `CheckFeature(1/2/3)`、Release `integrity.dat` 自校验 + 反调试、发布链混淆/签名/清单/冒烟（`scripts\build-release.ps1`）。
 - [ ] **在线激活 / 周期租约未做**（D1=B：工厂工控机常无外网，用户 2026-12-22 确认暂不做）；客户端无联网判定。

@@ -165,6 +165,16 @@ Step '把未参与的第三方依赖补进 release-obf'
 Get-ChildItem $rawDir -File | Where-Object { -not (Test-Path (Join-Path $obfDir $_.Name)) } | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $obfDir $_.Name) -Force
 }
+# SQLite 原生 interop 在 x64/x86 子目录里，Obfuscar 只处理顶层文件、上面的补依赖也只扫顶层：
+# 必须显式复制，否则 5.3 的 Tests 与最终发布包都会缺 interop（运行期连不上库）。
+foreach ($sub in @('x64', 'x86')) {
+    $interopSrc = Join-Path $exeDir "$sub\SQLite.Interop.dll"
+    if (-not (Test-Path $interopSrc)) { Fail "00_ExeBuild 缺少 $sub\SQLite.Interop.dll" }
+    $interopDst = Join-Path $obfDir $sub
+    New-Item -ItemType Directory -Force -Path $interopDst | Out-Null
+    Copy-Item $interopSrc (Join-Path $interopDst 'SQLite.Interop.dll') -Force
+}
+Write-Host '  已复制 SQLite interop：x64\SQLite.Interop.dll、x86\SQLite.Interop.dll'
 
 # ---- 5.0 库工具构建 ReleaseGuard native 授权核（自校验 + 反调试）覆盖进 release-obf ----
 Step '构建 ReleaseGuard 版 KxSecurityNative.dll（库 Tools\build-native.ps1）'
@@ -241,8 +251,18 @@ Get-ChildItem $obfDir -File | Where-Object {
 }
 Copy-Item (Join-Path $obfDir 'integrity.dat') (Join-Path $stageDir 'integrity.dat') -Force
 Copy-Item (Join-Path $exeDir 'appsettings.json') (Join-Path $stageDir 'appsettings.json') -Force
+# 原生 SQLite interop（x64/x86 子目录随包分发，运行期由 System.Data.SQLite 按位数加载）
+foreach ($sub in @('x64', 'x86')) {
+    $stageSub = Join-Path $stageDir $sub
+    New-Item -ItemType Directory -Force -Path $stageSub | Out-Null
+    Copy-Item (Join-Path $obfDir "$sub\SQLite.Interop.dll") (Join-Path $stageSub 'SQLite.Interop.dll') -Force
+}
 if (-not (Test-Path (Join-Path $stageDir 'appsettings.json'))) { Fail '发布目录缺少 appsettings.json' }
 if (-not (Test-Path (Join-Path $stageDir 'integrity.dat'))) { Fail '发布目录缺少 integrity.dat' }
+if (-not (Test-Path (Join-Path $stageDir 'x64\SQLite.Interop.dll')) -or
+    -not (Test-Path (Join-Path $stageDir 'x86\SQLite.Interop.dll'))) {
+    Fail '发布目录缺少 SQLite interop（x64/x86）'
+}
 
 $forbidden = @(Get-ChildItem $stageDir -Recurse -File | Where-Object {
     ($_.Extension.ToLowerInvariant() -eq '.pdb') -or
@@ -254,7 +274,7 @@ $forbidden = @(Get-ChildItem $stageDir -Recurse -File | Where-Object {
 if ($forbidden.Count -gt 0) {
     Fail ('发布目录含禁止分发的文件：' + (($forbidden | ForEach-Object { $_.Name }) -join ', '))
 }
-Write-Host ("发布目录文件数：{0}" -f (Get-ChildItem $stageDir -File).Count)
+Write-Host ("发布目录文件数：{0}" -f (Get-ChildItem $stageDir -Recurse -File).Count)
 
 # ---- 7. 打 zip（根目录直接放文件） ----
 Step '打包 zip'
@@ -293,9 +313,11 @@ Step '生成 SHA256SUMS'
 $sumLines = New-Object System.Collections.Generic.List[string]
 $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $sumLines.Add("$zipHash  $(Split-Path $zipPath -Leaf)")
-Get-ChildItem $stageDir -File | Sort-Object Name | ForEach-Object {
+$stageRoot = (Resolve-Path $stageDir).Path.TrimEnd('\') + '\'
+Get-ChildItem $stageDir -Recurse -File | Sort-Object FullName | ForEach-Object {
     $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    $sumLines.Add("$h  $($_.Name)")
+    $rel = $_.FullName.Substring($stageRoot.Length).Replace('\', '/')
+    $sumLines.Add("$h  $rel")
 }
 [IO.File]::WriteAllLines($sumPath, $sumLines, (New-Object Text.UTF8Encoding($false)))
 

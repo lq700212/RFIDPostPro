@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Kaleidoscope.Security;
 using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
@@ -71,7 +72,11 @@ namespace RFIDPostPro.Business
         private FeedbackService _feedback;
         private UserAccountStore _accounts;
         private LoginHistoryStore _loginHistory;
+        private ReadRecordStore _readRecords;
         private Timer _sweepTimer;
+
+        /// <summary>上次按保留天数清理读取记录库的日期（每日最多清一次，避免重复大 DELETE）。</summary>
+        private DateTime _lastRecordCleanupDate = DateTime.MinValue;
 
         private readonly List<IReaderClient> _readerClients = new List<IReaderClient>();
         private readonly List<ReaderPoller> _pollers = new List<ReaderPoller>();
@@ -135,6 +140,16 @@ namespace RFIDPostPro.Business
         /// </para>
         /// </summary>
         public LoginHistoryStore LoginHistory { get { return _loginHistory; } }
+
+        /// <summary>
+        /// 读取记录仓储（data\read-records.db，SQLite）。
+        /// <para>
+        /// 与账号/登录历史同理：属于运行数据，Initialize 时建一次；热更配置不重建、不关闭，
+        /// 避免改配置把正在写的记录库连接断掉。界面层只拿只读引用，不自己 new。
+        /// 库没就绪（IsReady=false）时写 API 降级 no-op、读返回空。
+        /// </para>
+        /// </summary>
+        public ReadRecordStore ReadRecords { get { return _readRecords; } }
 
         /// <summary>是否已启动采集。</summary>
         public bool IsRunning { get { return _running; } }
@@ -273,6 +288,41 @@ namespace RFIDPostPro.Business
                         loginHistoryPath, _loginHistory.UserNames.Count, _loginHistory.LastUserName)
                     : LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号）",
                         loginHistoryPath, _loginHistory.UserNames.Count));
+
+                // 读取记录仓储：data\read-records.db（SQLite，单写线程队列 + 独立短连接读）。
+                // 落盘后数据查询页可按日期范围跨天查历史，程序重启不丢；保留天数跟随 Logging.RetainDays。
+                // 只在这里建一次——热更（TryApplySettings）不重建也不关闭它。
+                string readRecordsPath = System.IO.Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory, "data", ReadRecordStore.DefaultFileName);
+                if (_readRecords != null)
+                {
+                    try { _readRecords.Close(); } catch { }
+                }
+                _readRecords = new ReadRecordStore(readRecordsPath);
+                // 库自身日志（建库失败/队列积压/单条落库失败等）并入本项目日志体系
+                _readRecords.Log = message =>
+                {
+                    DailyFileLogger logger = _logger;
+                    if (logger != null) logger.Write(LocCore.F("[库] {0}", message));
+                };
+                if (_readRecords.Register())
+                {
+                    // 重启后 Id 继续递增：用库里最大 Id 预热，避免与历史记录撞主键（INSERT OR REPLACE 会覆盖旧记录）
+                    long maxId = _readRecords.GetMaxId();
+                    if (maxId > _recordId) _recordId = maxId;
+                    _logger.Write(LocCore.F("读取记录库已就绪：{0}（历史最大记录号 {1}）",
+                        readRecordsPath, maxId));
+
+                    // 清理超过保留天数的旧记录（后台执行，不阻塞启动；后续每天随扫描定时器最多清一次）
+                    _lastRecordCleanupDate = DateTime.Today;
+                    CleanupExpiredRecords();
+                }
+                else
+                {
+                    // 库不可用时不调度每天的清理（避免每轮扫描都起一次空任务）
+                    _lastRecordCleanupDate = DateTime.Today;
+                    _logger.Write(LocCore.F("读取记录库不可用：{0}（数据查询页将读不到历史记录）", readRecordsPath));
+                }
 
                 // 配置里写错的地方（命令模板非法、正则无效等）在启动时一次性报出来
                 string configError = _settings.Validate();
@@ -579,6 +629,16 @@ namespace RFIDPostPro.Business
                 _running = false;
                 DisposeComponentsNoLock();
 
+                // 关闭读取记录库：停止接收新写入并排干写队列（等写线程最多 5 秒），
+                // 必须在释放日志器之前做——写线程收尾可能经 LogHelper 写日志。
+                if (_readRecords != null)
+                {
+                    try { _readRecords.Close(); } catch { }
+                    // 排干完成后再摘掉库日志转发，避免残留写线程在日志器释放后回调
+                    try { _readRecords.Log = null; } catch { }
+                    _readRecords = null;
+                }
+
                 if (_logger != null)
                 {
                     _logger.Write(LocCore.T("========== 程序退出 =========="));
@@ -733,24 +793,31 @@ namespace RFIDPostPro.Business
             return Interlocked.Increment(ref _sequence);
         }
 
-        /// <summary>管道产出一条记录：决定入不入队（上报闸门），再通知界面。</summary>
+        /// <summary>管道产出一条记录：决定入不入队（上报闸门），落盘并通知界面。</summary>
         private void OnRecordProduced(object sender, ReadRecord record)
         {
             if (record == null) return;
 
-            if (ReportingEnabled)
+            bool reporting = ReportingEnabled;
+            if (!reporting)
+            {
+                // 闸门关着：记录照样生成、照样能在流水里看到，但不进待发队列、不发给 MES
+                record.Status = ReadStatus.Skipped;
+                record.MesResult = MesResult.None;
+            }
+
+            // 先落库（字段快照）再通知待发/上报：同一记录的「新增」必须早于 RESEND 线程产生的「更新」入队，
+            // 否则更新先执行会回退成 INSERT，随后旧快照的新增把终态覆盖回初始状态。
+            ReadRecordStore store = _readRecords;
+            if (store != null) store.EnqueueInsert(record);
+
+            if (reporting)
             {
                 PendingQueue q = _pending;
                 if (q != null) q.Enqueue(record);
 
                 ResendScheduler rs = _resend;
                 if (rs != null) rs.NotifyEnqueued();
-            }
-            else
-            {
-                // 闸门关着：记录照样生成、照样能在流水里看到，但不进待发队列、不发给 MES
-                record.Status = ReadStatus.Skipped;
-                record.MesResult = MesResult.None;
             }
 
             // 运行日志与界面实时日志：只写十进制载体号 + 工位号，不灌原始 EPC 十六进制
@@ -766,6 +833,10 @@ namespace RFIDPostPro.Business
         private void OnRecordUpdated(object sender, ReadRecord record)
         {
             if (record == null) return;
+
+            // 收到 REC/ERR、重发计数变化、失败终态等：整行覆盖更新落盘
+            ReadRecordStore store = _readRecords;
+            if (store != null) store.EnqueueUpdate(record);
 
             RaiseRecordEvent(RecordUpdated, record);
 
@@ -819,6 +890,14 @@ namespace RFIDPostPro.Business
         {
             if (_disposed) return;
 
+            // 每跨一天清理一次超过保留天数的读取记录（后台执行，不占扫描线程）
+            DateTime today = DateTime.Today;
+            if (today != _lastRecordCleanupDate)
+            {
+                _lastRecordCleanupDate = today;
+                CleanupExpiredRecords();
+            }
+
             TagPipeline pipeline = _pipeline;
             if (pipeline == null) return;
 
@@ -827,6 +906,43 @@ namespace RFIDPostPro.Business
             {
                 if (_logger != null) _logger.Write(LocCore.T("在场扫描异常"), ex);
             }
+        }
+
+        /// <summary>
+        /// 后台清理超过保留天数的读取记录（保留天数取 <c>Logging.RetainDays</c>，&lt;=0 表示不清理）。
+        /// 不阻塞调用线程；库未就绪/正在退出时安全跳过。
+        /// </summary>
+        private void CleanupExpiredRecords()
+        {
+            ReadRecordStore store = _readRecords;
+            AppSettings settings = _settings;
+            if (store == null || !store.IsReady || settings == null || settings.Logging == null) return;
+
+            int retainDays = settings.Logging.RetainDays;
+            if (retainDays <= 0) return;
+
+            DateTime cutoff = DateTime.Now.AddDays(-retainDays);
+            Task.Run(() =>
+            {
+                try
+                {
+                    int deleted = store.CleanupBefore(cutoff);
+                    if (deleted > 0 && !_disposed)
+                    {
+                        DailyFileLogger logger = _logger;
+                        if (logger != null)
+                            logger.Write(LocCore.F("已清理 {0} 条超过 {1} 天的读取记录", deleted, retainDays));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!_disposed)
+                    {
+                        DailyFileLogger logger = _logger;
+                        if (logger != null) logger.Write(LocCore.T("清理过期读取记录失败"), ex);
+                    }
+                }
+            });
         }
 
         private void OnLogEntryWritten(object sender, LogEntry entry)

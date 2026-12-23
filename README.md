@@ -4,12 +4,12 @@
 
 # RFID 产线数据采集上位机
 
-**读取 RFID 标签 → 按天线映射到产线工位 → 记录上报 MES，失败自动重发，按天落盘可查可导。**
+**读取 RFID 标签 → 按天线映射到产线工位 → 记录落盘 SQLite 并上报 MES，失败自动重发，重启不丢、跨天可查可导。**
 
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.69-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.70-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -51,7 +51,7 @@
 | 运行总览 | `Ctrl+1` | 仪表条、24 个工位实时状态、6 台读写器方块、首屏实时日志 |
 | 设备与通讯 | `Ctrl+2` | 连接清单、断线提示、增删改设备、通讯参数一览；名称 / 位置 / IP / 端口行内直接编辑，↑↓ 调整顺序，点「保存修改」生效 |
 | 工位映射 | `Ctrl+3` | 天线口 → 读点工位号对照（仅 dev；进站 `4101` / 出站 `4101_1`），工位号 / 工位名称（逐口，如 `1_1号站`）/ 读点名（如 `进站（缓存）` / `出站（人工）` / `出站（螺丝机）`）/ 是否上报 / 是否启用行内编辑，点「保存修改」生效，支持一站多点与校验；「批量建线」按设备数与每台口数一次生成全部映射（第 2 个读点起自动加 `_1`、`_2`…） |
-| 数据查询 | `Ctrl+4` | 载体 / 工位 / 日期 / 结果组合筛选，KPI 汇总、分页、导出 CSV；列宽可拖动，长载体悬停看全文，状态用明确文案（待确认 / 重发中 / 未上报 / 失败） |
+| 数据查询 | `Ctrl+4` | 历史记录落盘 SQLite（`data\read-records.db`），程序重启后仍可查；载体 / 工位 / 日期范围（支持跨天）/ 结果组合筛选，KPI 汇总、分页、导出 CSV；列宽可拖动，长载体悬停看全文，状态用明确文案（待确认 / 重发中 / 未上报 / 失败） |
 | 调试助手 | `Ctrl+5` | `dev` / `admin` 可见：一键 6 步通信体检（配置 / 网段 / Ping / TCP / 固件 / 天线），逐步给结论与整改动作，报告可直接发厂家；下方保留实时报文流，可导出 `.log`（全量缓冲，UTF-8 带 BOM）；MES 上报分段可「手动上报」——填载体号 + 工位号直接看 MES 回复，不必叫人去工位放盘子 |
 | 通用配置 | 齿轮菜单 | 仅 `dev` 可见：读写器协议、帧格式、命令模板、采集方式、标签解析、载体号、上报策略、工位编号、MES 接口、现场反馈，共 11 个配置组 80 余项；含载体号 / 报文应答 / 命令帧 / 应答帧四个试算工具 |
 | 设置菜单 | 顶栏 ⚙ | MES 服务器、MES 自测、日志与数据、软件授权、关于软件；仅 `dev` 额外有「项目档案」导出/导入 `.rfidproj`（整套配置搬家） |
@@ -101,7 +101,8 @@ cd 00_ExeBuild
 - 已经克隆但没拉子模块：`git submodule update --init --recursive`。
 
 **部署**：把整个 `00_ExeBuild\` 目录拷到工控机即可（须包含 `KxSecurityNative.dll`，与 exe 同级），
-`appsettings.json` 与 `data/` 跟 exe 放在一起。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
+`appsettings.json` 与 `data/` 跟 exe 放在一起；运行还需要 `System.Data.SQLite.dll` 与
+`x64\SQLite.Interop.dll` / `x86\SQLite.Interop.dll`（构建会自动复制到运行目录）。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
 
 **发布加固工具链**：原生授权核、混淆/签名/清单脚本统一收在子模块 `ThirdParty/Kaleidoscope/Tools`（宿主不再保留副本）；
 本仓库只维护 `scripts/obfuscar.xml`（模块清单与 Skip 规则），发布链调用库内 `obfuscate-host.ps1` + `harden-release.ps1`，
@@ -156,7 +157,7 @@ graph LR
 依赖单向向下：`App → Business → Infrastructure → Domain`，上层可以调下层，下层不反向依赖。
 
 - `Domain`：帧格式与命令模板、六种校验、流式分帧、标签应答解析、载体号解析、MES 报文编解码、配置模型，零第三方依赖。
-- `Infrastructure`：TCP 客户端 / 服务端 / 串口三种字节链路、读写器客户端（读线程 + 帧队列 + 心跳 + 初始化命令）、MES 五种传输、去重存储、待发队列、按天日志（不分等级，统一写 `RunLog.txt`），以及通信体检（优先复用生产客户端事务，`ReaderProbe` 仅作回退探针）。
+- `Infrastructure`：TCP 客户端 / 服务端 / 串口三种字节链路、读写器客户端（读线程 + 帧队列 + 心跳 + 初始化命令）、MES 五种传输、去重存储、待发队列、读取记录仓储（SQLite，`ReadRecordStore`）、按天日志（不分等级，统一写 `RunLog.txt`），以及通信体检（优先复用生产客户端事务，`ReaderProbe` 仅作回退探针）。
 - `Business`：标签管道（过滤 → 解析 → 路线 → 上报策略）、在场状态机、三种采集方式、退避重连、单消费者上报与重发、现场反馈。
 - `App`：只做展示，开窗统一走 `DialogService`，ViewModel 不直接创建 Window。
 
@@ -166,7 +167,7 @@ graph LR
 RFIDPostPro/
 ├── src/
 │   ├── RFIDPostPro.Domain/           # 纯模型与协议（零依赖，可单测）
-│   ├── RFIDPostPro.Infrastructure/   # TCP / 存储 / 日志
+│   ├── RFIDPostPro.Infrastructure/   # TCP / 存储（含读取记录 SQLite 仓储）/ 日志
 │   ├── RFIDPostPro.Business/         # 业务编排（零 UI 依赖）
 │   └── RFIDPostPro.App/              # WPF 宿主（Views / ViewModels / Themes）
 ├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；含原生授权核 + 全部加固脚本，UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
@@ -175,7 +176,7 @@ RFIDPostPro/
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
 ├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验）
 ├── tools/                            # 图标生成、README 截图、MES 模拟器
-├── 00_ExeBuild/                      # 编译输出兼运行目录（含 KxSecurityNative.dll）
+├── 00_ExeBuild/                      # 编译输出兼运行目录（含 KxSecurityNative.dll、SQLite 驱动与 x64/x86 interop）
 ├── RFIDPostPro.sln                   # 唯一解决方案入口
 └── CHANGELOG.md
 ```
@@ -189,6 +190,7 @@ RFIDPostPro/
 | 校验默认累加取反加一（含帧头） | 手册 V4.2.0 第 44 页 + 示例帧 `A0 03 01 72 EA` 复算确认；早期"算法未知、默认不校验"的结论已被推翻 |
 | 上报闸门默认关闭 | 映射与报文没核对就往生产 MES 灌数据，是这类项目最难挽回的事故 |
 | 导出 CSV 而非 xlsx | Excel 原生支持、零第三方依赖；UTF-8 带 BOM 防乱码，数字编码用 `="0244"` 保前导零 |
+| 读取记录用 SQLite 落盘 | 关掉软件再开历史不能丢，还要跨天按日期范围查询；复用通讯库 `KxSqliteStore`（单写线程队列 + 独立短连接读），后台查询 / 翻页不卡 UI，保留天数跟随日志保留天数（默认 90 天）并自动清理 |
 | 载体号取 EPC 前 12 字节大端转十进制 | 2026-12-16 现场计算器核对 `HEX 751 = DEC 1873`（盘子 `X1873`）；24 字节 EPC 后 12 字节是芯片 TID。2026-12-17 确认盘子号 4 位、不足左补零（`0028`）：默认 `HexToDecimal` + `CarrierDecimalBytes=12` + `CarrierPadWidth=4`，换线只改配置 |
 | 全断线只加顶部横幅 | 现场未接设备是常态，遮屏会让配置入口一起消失 |
 | 只实例化当前页 | 避免无障碍树重复节点，也让不可见页面的订阅与动画不空转 |
@@ -211,13 +213,14 @@ RFIDPostPro/
 - 上报闸门默认关闭，现场须按 `Docs/00_项目总纲.md` §七 的流程核对配置、打开闸门后才会上报。
 - 默认设备 IP（`192.168.0.171`~`176`）与 MES 地址（`10.254.0.12:6001`）是代码出厂默认值（旧线实测口径），实际以 `00_ExeBuild\appsettings.json` 为准，换线必须改。
 - 载体号默认取 24 字节 EPC 前 12 字节大端转十进制、不足 4 位左补零（后 12 字节为 TID）；换线标签编码不同时，在「通用配置 → 载体号与过滤」调整解码、`CarrierDecimalBytes` 与补零宽度，不改代码。
-- 报表 / 统计功能暂未提供，当前为查询 + 导出。
+- 报表 / 统计功能暂未提供，当前为查询 + 导出；读取记录保存在本机 `data\read-records.db`，按 `logging.retainDays`（默认 90 天）自动清理。
 - 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、记录归档回放、手动补过账。
 - 授权加固为**离线方案**：未做在线激活/周期回连（现场工控机常无外网，D1=B）；正式发布前应把自签开发证书换为 OV/EV 代码签名证书（`scripts\build-release.ps1 -CertPfx ... -CertPwd ... -TimestampUrl ...`）。
 
 ## 依赖
 
-- [Kaleidoscope](https://github.com/lq700212/kaleidoscope)：通讯队列、设备服务基类、WPF 弹窗基类与部分控件（git submodule）。
+- [Kaleidoscope](https://github.com/lq700212/kaleidoscope)：通讯队列、设备服务基类、SQLite 存储（`KxSqliteStore`）、WPF 弹窗基类与部分控件（git submodule）。
 - .NET Framework 4.7.2（系统自带）。
 - 原生授权核 DLL `KxSecurityNative.dll`（源码与构建脚本在子模块 `ThirdParty/Kaleidoscope/native/KxSecurityNative` 与 `ThirdParty/Kaleidoscope/Tools/build-native.ps1`，需 VS C++ 工具链；随 exe 同级部署）。
-- 运行时零额外依赖（native 使用 `/MT` 静态 CRT）。
+- SQLite：`System.Data.SQLite.dll` + `x64\SQLite.Interop.dll` / `x86\SQLite.Interop.dll`（随 `00_ExeBuild` 一起部署，无需安装）。
+- 除此之外运行时无需额外安装依赖（native 授权核使用 `/MT` 静态 CRT）。
