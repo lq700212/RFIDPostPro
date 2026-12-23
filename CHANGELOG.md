@@ -6,6 +6,125 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.69] — 2026-12-23 发布前全面目检修复：顶栏胶囊残留 + 双菜单互斥 + 静态提示校正
+
+### 修复
+
+- **顶栏导航胶囊残留（库 `KxLiquidGlassBar` V2.11.2）**：从有顶栏 tab 的页面切到「工位映射 / 通用配置 / 调试助手」
+  等不在顶栏导航里的页面时，三个 tab 的选中文字已清除，但选中胶囊仍停在上一个 tab。根因是库
+  `OnIsActiveChanged` 只在 `IsActive` 变 `true` 时发通知，全部变 `false` 时不发信号，导航条不会重新扫描；
+  改为 true/false 都通知，所有子项都不活跃时 `UpdateActiveTarget` 目标宽 0，胶囊立即收起，切回 tab 重新吸附。
+- **顶栏账号菜单与设置菜单可同时展开重叠**：`MainWindow.OnAccountClick` / `OnSettingsClick` 打开前先收起另一个
+  （含未登录点账号弹登录框时）。
+- **调试助手「生产实际发送的字节」悬停提示旧口径**：「末尾 0D 0A 即 CRLF」与当前默认行结束符为空
+  （报文末尾无 0D 0A）矛盾，删除该静态 ToolTip（上方已有「换行显示成字面 \r\n」提示），
+  并从 7 个语言包清掉该废弃键。
+- **主窗口在缩放屏 / 小屏上启动即越界**：`MainWindow.xaml` 写死设计尺寸 1440×900 + `CenterScreen`，
+  在 1920×1080@125%（工作区 1536×824 DIP）与 1366×768（工作区 1366×728）上窗口高过工作区，
+  顶栏与右上角窗口按钮被顶出屏幕。`MainWindow.OnSourceInitialized` 调库内
+  `KxScreenFit.ClampToScreen(this, KxScreenFit.WorkingArea(this))`：只缩不放，把窗口夹进所在屏工作区
+  （大屏仍保持 1440×900 设计尺寸，不调等比缩放的 `FitDialog`）。
+
+### 文档与截图
+
+- `tools/UiShot` 新增 `05b_diagnostics_mes.png`（调试助手 › MES 上报分段：实跑一次手动上报，
+  本机假 MES 回 `REC@X0028&4101:OK`），README 补图与说明；主流程补装 `DispatcherSynchronizationContext`，
+  保证 `async void` 命令续体回到 UI 线程。
+- `README.md` / `AGENTS.md` 版本号同步为 v0.0.69；库 `CHANGELOG.md` / `agent-index` 同步 V2.11.2 行为说明。
+
+### 验证
+
+- `dotnet build` Debug 0 error；`tests\RFIDPostPro.Tests` golden 257/257；`tests\LicenseNativeTests` 35/35；
+  `python tools\i18n\verify_packs.py` 7 个语言包全 PASS（1755 条）。
+- `scripts\build-release.ps1` 全链重跑 EXIT=0，混淆后 golden 257/257；最终产物
+  `artifacts\RFIDPostPro-0.0.69-win-x64.zip`（4,241,396 字节，
+  SHA256 `4d7887e139a795d142621093c084a3e98c2a38c27bb38f5e61a3f1438caa55a8`）与 `artifacts\SHA256SUMS-0.0.69.txt` 一致。
+- 混淆包实机复测（1920×1080@125%）：
+  - 最终包：主窗启动 bounds 1440×824 DIP 完全落入工作区（1536×824 DIP），顶栏 / 窗口按钮 / 页脚完整；
+    未激活时日志「授权校验未通过（未激活），已拒绝启动采集」，顶栏「未激活」、采集保持停止；
+    登录 dev 后在「调试助手 › MES 上报」填 `0028` / `4106_1` 点「手动上报一次」，模拟器回 `REC@X0028&4106_1:OK`，
+    `data\pending.queue.json`、`data\dedup.snapshot.json` 仍为空、`appsettings.json` 哈希未变、数据查询页无新增记录；
+  - 最终包多语言：ru-RU / th-TH / ug-CN（RTL 镜像）/ bo-CN 重启登录进调试助手 MES 分段目检，无空白块与文字越界；
+  - 同版本加入主窗夹紧修复前打包的混淆包：工位映射页顶栏胶囊收起、切回「运行总览」胶囊归位、设置与账号菜单互斥（真实鼠标）、
+    深色主题、旧「末尾 0D 0A 即 CRLF」ToolTip 全目录清除均通过。
+- 未在本轮复跑真实 1366×768@100% 分辨率切换（窗口夹紧同一 `KxScreenFit.ClampToScreen` 宽/高 `Math.Min` 分支，
+  1536×824 DIP 工作区已实测生效）。
+
+## [0.0.68] — 2026-12-23 调试助手新增「手动 MES 上报」+ 调试助手开放给 admin
+
+### 新增
+
+- **调试助手 → MES 上报 → 「手动上报」按钮**：手动填载体号 + 工位号，按**生产同一套上行模板**
+  （`MesMessageCodec.BuildUpText`，模板/编码/行结束符/成败关键字全取当前 MES 配置）组帧，
+  独立 TCP 连接发给 MES，把**回复原文 + 本次发出的字节（文本与 HEX）**原样显示在界面上。
+  现场验证 MES 通讯不必再叫人去某个工位放盘子。
+  - 不写采集记录、不进待上报队列、不改配置，测试帧不污染数据查询与生产队列；
+  - 发送前自动暂停生产 MES 连接（服务端常限制单连接，否则第二条连接会被 RST 误判成"连不上"），
+    跑完自动恢复（与「报文对照诊断」同一套 `PauseMesForDiagnostics` / `ResumeMesAfterDiagnostics`）；
+  - 结论语气只看机器可读 `MesSelfTestResult.Tag`（`reply-ok` / `reply-err` / `closed-no-reply` …），
+    不看中文文案；收发帧同时进报文流（筛选里按「MES 自测」通道可单独看）。
+- **组帧纯函数 `MesSelfTest.TryBuildManualReportBody`**：把「输入校验 + 生产模板渲染」抽成可单测的
+  纯逻辑（空载体号 / 空工位号直接拒绝，前导零与出站 `_1` 后缀原样保留），界面只负责取值与展示。
+
+### 权限
+
+- **调试助手开放给 admin**：现场负责人（admin）也需要自己排查「MES 通不通 / 读写器连不连上」，
+  不必每次等厂商到场。权限口径收敛到 `UserRolePolicy`（`Domain/Entities/UserAccount.cs`）单点定义：
+  - `CanUseDiagnostics`：dev + admin；
+  - `CanUseDeveloperTools`：仅 dev（工位映射 / 通用配置 / 项目档案导入导出属"建线改配置"）。
+  `MainViewModel` 新增 `CanUseDiagnostics` 属性并接入三处门禁（页面切换、账号变化回落、设置菜单显隐）；
+  设置菜单把「调试助手」从「配置（仅 dev）」区移到新的「排障」分组，角色胶囊由「开发者」改为「排障」。
+
+### 国际化
+
+- 新增 15 条文案（手动上报按钮/结论/回复/发送预览等）已进 7 个语言包（共 1756 条），
+  `verify_packs.py` 全部 PASS。
+- **踩坑记录**：`bo-CN.json` / `ug-CN.json` 的现有译文是逐条人工维护的完整表，而 `bo_part1~5` /
+  `ug_part1~5` 只覆盖其中约 47%；重跑 `build_bo.py` / `build_ug.py` 会把未覆盖的键回填成中文原文
+  （等于砸掉上千条译文）。**新增文案只能直接追加进这两个 JSON**，不要为了一条新键重建整包。
+
+### 验证
+
+- `tests\RFIDPostPro.Tests`：**257 通过 / 0 失败**（原 244 + 新增 13 条：组帧口径/前导零/`_1` 后缀/
+  自定义模板与 `{seq}`/空值拦截/端到端假 MES 判 REC/角色权限矩阵）。
+- `tests\LicenseNativeTests`：35 通过 / 0 失败。
+- 混淆后 golden：257 通过 / 0 失败（与未混淆版同数）。
+- 发布包解压实跑 + 篡改 `integrity.dat` / 删除清单反测：`SelfCheck=-6`、采集被拒。
+
+## [0.0.67] — 2026-12-23 加固脚本全部沉淀进库（混淆入口通用化 + 改名不可读 + native 增量修复）
+
+### 变更与修复
+
+- **加固工具链迁入子模块（宿主不再保留副本）**：删除 `native/KxSecurityNative/`、`scripts/build-native.ps1`、
+  `tools/IntegritySigner/`，改用库侧 `ThirdParty/Kaleidoscope/native/KxSecurityNative`、`Tools/build-native.ps1`、
+  `Tools/IntegritySigner/`。五个 csproj 的 `BuildNativeSecurity` 目标改调库脚本并显式 `-OutDir 00_ExeBuild`；
+  换项目接入不再重写脚本（签名/清单/混淆/native 构建全在库里）。
+- **混淆配置入库**：`artifacts/obfuscar.xml`（被 `.gitignore` 忽略、换机即丢）迁为 `scripts/obfuscar.xml`，
+  路径全部占位符化（`%IN_PATH%` / `%OUT_PATH%` / `%LOG_FILE%` / `%FRAMEWORK_PATH%`），由库新增
+  `Tools/obfuscate-host.ps1` 替换后执行并断言（敏感明文消失 / 契约名保留 / `KX_DEV_LICENSE` 不存在）。
+- **混淆强度提升**：两套配置（宿主 + 库内模板）加 `UseUnicodeNames=true`，类型/成员名改为不可读 Unicode
+  （反编译只能看到 `?` / `??` 一类字形）；实测 `SuppressIldasm` 在 Obfuscar 2.2.50 不产出模块属性，未写入配置
+  （不留「写了但没生效」的假防线）。
+- **修复 `build-native.ps1` 增量误跳过**：stamp 原只记源指纹，Debug/Release 共用 `-OutDir`（`00_ExeBuild`）时
+  后一档会覆盖同名 DLL，再构建另一档会误判「已是最新」而留下错档产物。改为两行 stamp（源指纹 + 产物 SHA256），
+  任一不符即重编；实测连跑两次第二次正确跳过。
+- **修复 `harden-release.ps1` 对全量改名宿主的误报**：新增 `-AllowRenamedPublicApi`——宿主把 `Kaleidoscope.dll`
+  与自家程序集放进同一批 Obfuscar 全量改名时，`LicenseGate`/`IsProductionAllowed` 必然被二次改名，原正向断言会
+  直接判发布链失败；新增 `-SkipNative`——发布链要求「native → signtool → 签清单」顺序时，避免 harden 内部重编
+  guard native 改掉已签名文件的哈希。
+
+### 验证
+
+- `scripts\build-release.ps1` 全链通过：Release 构建 → 库工具混淆 → guard native → signtool → `integrity.dat`
+  → 混淆后 golden → zip → 解压冒烟（主窗口在位）。
+- `tests\RFIDPostPro.Tests`：未混淆 244/244、混淆后 244/244（含 MES 假服务器 / 回环 / ERR 节流等 mock 链路）。
+- `tests\LicenseNativeTests`：35/35（指纹 / 挑战 / 设备码 / 五态状态机 / 回拨 / 激活全链路）。
+- 反向验证：篡改 `integrity.dat` 签名 1 字节、删除 `integrity.dat`，两种情形启动后均 `SelfCheck=-6`、采集被拒
+  （日志 `[License] 自校验未通过，返回码=-6`）。
+- 发布包解压实跑 10 秒：主窗口正常；`appsettings.json`（6 设备 / 24 工位）、`data/users.json`、
+  `data/login-history.json` 正常读写；未激活时门禁正确拒绝启动采集。
+- 产物：`artifacts\RFIDPostPro-0.0.67-win-x64.zip`（SHA256 见 `artifacts\SHA256SUMS-0.0.67.txt`）。
+
 ## [0.0.66] — 2026-12-23 总览工位状态取消「停滞」档（≥30 秒统一「空闲」）
 
 ### 变更与修复

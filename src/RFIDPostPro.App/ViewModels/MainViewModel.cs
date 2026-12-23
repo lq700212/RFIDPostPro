@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.66";
+        private string _footVersionText = "v0.0.69";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -219,11 +219,18 @@ namespace RFIDPostPro.App.ViewModels
             {
                 if (_selectedPage == value) return;
 
-                // 调试助手与工位映射都是开发者工具：
-                // 菜单项对非 dev 已隐藏，这里再堵住 Ctrl+数字 等任何直接跳转，
+                // 页面权限：调试助手开放给 dev 与 admin（现场负责人也要排障）；
+                // 工位映射 / 通用配置属于"建线改配置"，仍只给 dev。
+                // 菜单项已按权限隐藏，这里再堵住 Ctrl+数字 等任何直接跳转，
                 // 避免"藏了入口但还能进"的假权限。
-                if ((value == AppPage.Diagnostics || value == AppPage.Stations
-                     || value == AppPage.Protocol) && !IsDeveloper) return;
+                if (value == AppPage.Diagnostics)
+                {
+                    if (!CanUseDiagnostics) return;
+                }
+                else if ((value == AppPage.Stations || value == AppPage.Protocol) && !IsDeveloper)
+                {
+                    return;
+                }
 
                 _selectedPage = value;
 
@@ -343,6 +350,19 @@ namespace RFIDPostPro.App.ViewModels
             get { return _currentUser != null && _currentUser.Role == UserRole.Developer; }
         }
 
+        /// <summary>
+        /// 是否可用调试助手（通信体检 / 报文抓包 / MES 手动上报）。
+        /// <para>
+        /// 口径由 <see cref="UserRolePolicy.CanUseDiagnostics"/> 单点定义：dev 与 admin 都可用——
+        /// 现场负责人也要能自己排查「MES 通不通」和「读写器连不连上」，
+        /// 每次都等厂商到场不现实。工位映射 / 通用配置 / 项目档案仍只给 dev（建线改配置）。
+        /// </para>
+        /// </summary>
+        public bool CanUseDiagnostics
+        {
+            get { return UserRolePolicy.CanUseDiagnostics(_currentUser == null ? UserRole.User : _currentUser.Role); }
+        }
+
         /// <summary>顶栏显示的账号名（未登录空串，控件自行折叠）。</summary>
         public string AccountNameText
         {
@@ -450,13 +470,16 @@ namespace RFIDPostPro.App.ViewModels
         {
             _currentUser = user;
 
-            // 退出登录时如果正停在开发者页面，退回总览：
+            // 退出登录 / 切到低权限账号时，若正停在无权限页面，退回总览：
             // 否则页面还开着、权限却没了，等于绕过入口控制。
-            if (!IsDeveloper && (_selectedPage == AppPage.Diagnostics || _selectedPage == AppPage.Stations
-                                 || _selectedPage == AppPage.Protocol))
+            // 调试助手按 CanUseDiagnostics 判（dev + admin），工位映射/通用配置仍只认 dev。
+            if (_selectedPage == AppPage.Diagnostics && !CanUseDiagnostics)
+                SelectedPage = AppPage.Main;
+            else if ((_selectedPage == AppPage.Stations || _selectedPage == AppPage.Protocol) && !IsDeveloper)
                 SelectedPage = AppPage.Main;
 
             RaiseAll(nameof(CurrentUser), nameof(IsLoggedIn), nameof(IsDeveloper),
+                     nameof(CanUseDiagnostics),
                      nameof(AccountNameText), nameof(AccountRoleText), nameof(AccountRoleTone),
                      nameof(AccountToolTip));
         }
@@ -494,7 +517,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.66";
+                    return "v0.0.69";
                 }
             }
         }
@@ -829,7 +852,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.66";
+                FootVersionText = "v0.0.69";
             }
         }
 

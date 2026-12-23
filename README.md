@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.66-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.69-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -29,7 +29,8 @@
 | --- | --- |
 | ![](Docs/images/desktop/01_overview.png)<br><sub>运行总览（含首屏实时日志）</sub> | ![](Docs/images/desktop/02_devices.png)<br><sub>设备与通讯</sub> |
 | ![](Docs/images/desktop/03_stations.png)<br><sub>工位映射</sub> | ![](Docs/images/desktop/04_records.png)<br><sub>数据查询</sub> |
-| ![](Docs/images/desktop/05_diagnostics.png)<br><sub>调试助手（通信体检 + 报文抓包，仅 dev）</sub> | ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> |
+| ![](Docs/images/desktop/05_diagnostics.png)<br><sub>调试助手（通信体检 + 报文抓包，dev / admin）</sub> | ![](Docs/images/desktop/05b_diagnostics_mes.png)<br><sub>调试助手 › MES 上报分段：手动上报并显示 MES 回复原文</sub> |
+| ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> | 深 / 浅双主题即时切换，弹窗与卡片同步换肤，无需重启 |
 
 通用配置页（仅 dev）：协议、解析、上报策略、MES 接口都在这里改，不需要改代码。
 
@@ -51,7 +52,7 @@
 | 设备与通讯 | `Ctrl+2` | 连接清单、断线提示、增删改设备、通讯参数一览；名称 / 位置 / IP / 端口行内直接编辑，↑↓ 调整顺序，点「保存修改」生效 |
 | 工位映射 | `Ctrl+3` | 天线口 → 读点工位号对照（仅 dev；进站 `4101` / 出站 `4101_1`），工位号 / 工位名称（逐口，如 `1_1号站`）/ 读点名（如 `进站（缓存）` / `出站（人工）` / `出站（螺丝机）`）/ 是否上报 / 是否启用行内编辑，点「保存修改」生效，支持一站多点与校验；「批量建线」按设备数与每台口数一次生成全部映射（第 2 个读点起自动加 `_1`、`_2`…） |
 | 数据查询 | `Ctrl+4` | 载体 / 工位 / 日期 / 结果组合筛选，KPI 汇总、分页、导出 CSV；列宽可拖动，长载体悬停看全文，状态用明确文案（待确认 / 重发中 / 未上报 / 失败） |
-| 调试助手 | `Ctrl+5` | 仅 `dev` 可见：一键 6 步通信体检（配置 / 网段 / Ping / TCP / 固件 / 天线），逐步给结论与整改动作，报告可直接发厂家；下方保留实时报文流，可导出 `.log`（全量缓冲，UTF-8 带 BOM） |
+| 调试助手 | `Ctrl+5` | `dev` / `admin` 可见：一键 6 步通信体检（配置 / 网段 / Ping / TCP / 固件 / 天线），逐步给结论与整改动作，报告可直接发厂家；下方保留实时报文流，可导出 `.log`（全量缓冲，UTF-8 带 BOM）；MES 上报分段可「手动上报」——填载体号 + 工位号直接看 MES 回复，不必叫人去工位放盘子 |
 | 通用配置 | 齿轮菜单 | 仅 `dev` 可见：读写器协议、帧格式、命令模板、采集方式、标签解析、载体号、上报策略、工位编号、MES 接口、现场反馈，共 11 个配置组 80 余项；含载体号 / 报文应答 / 命令帧 / 应答帧四个试算工具 |
 | 设置菜单 | 顶栏 ⚙ | MES 服务器、MES 自测、日志与数据、软件授权、关于软件；仅 `dev` 额外有「项目档案」导出/导入 `.rfidproj`（整套配置搬家） |
 
@@ -63,7 +64,7 @@ MES 状态——已连接（绿）/ 未连接（红）/ 不上报（灰，传输
 修改密码 / 用户管理（仅 dev）/ 切换账号 / 退出登录；修改密码需先验原密码。
 账号落盘 `data/users.json`，密码只存 SHA-256。
 
-**调试助手（仅 `dev`）**：现场通讯排障用。齿轮菜单 › 调试助手进入，一键跑完
+**调试助手（`dev` / `admin`）**：现场通讯排障用。齿轮菜单 › 调试助手进入，一键跑完
 6 步体检——配置核对 → 本机网段 → Ping → TCP 4001 → 读固件版本 → 读工作天线——
 每步都给出结论、具体整改动作和原始报文，一键复制报告可直接发厂家。
 体检优先复用生产采集连接（同一条 TCP、同一把 IO 锁、同一套分帧校验），
@@ -95,12 +96,16 @@ cd 00_ExeBuild
 
 - 运行时：**.NET Framework 4.7.2**（Win10/11 自带，无需安装）。
 - 构建需要 .NET SDK；用 Visual Studio 2019+ 打开根目录 `RFIDPostPro.sln` 亦可，`RFIDPostPro.App` 已排在项目列表首位，直接 F5。
-- 构建还会编译 `native/KxSecurityNative`（授权核 C++ x64 DLL），需要 Visual Studio 安装**「使用 C++ 的桌面开发」**工作负载；
-  `dotnet build` 会自动调用 `scripts/build-native.ps1`，未装 C++ 工具链会构建失败（不是可选组件）。
+- 构建还会编译原生授权核 `KxSecurityNative.dll`（源码在子模块 `ThirdParty/Kaleidoscope/native/KxSecurityNative`），需要 Visual Studio 安装**「使用 C++ 的桌面开发」**工作负载；
+  `dotnet build` 会自动调用库内 `ThirdParty/Kaleidoscope/Tools/build-native.ps1`（输出到 `00_ExeBuild`），未装 C++ 工具链会构建失败（不是可选组件）。
 - 已经克隆但没拉子模块：`git submodule update --init --recursive`。
 
 **部署**：把整个 `00_ExeBuild\` 目录拷到工控机即可（须包含 `KxSecurityNative.dll`，与 exe 同级），
 `appsettings.json` 与 `data/` 跟 exe 放在一起。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
+
+**发布加固工具链**：原生授权核、混淆/签名/清单脚本统一收在子模块 `ThirdParty/Kaleidoscope/Tools`（宿主不再保留副本）；
+本仓库只维护 `scripts/obfuscar.xml`（模块清单与 Skip 规则），发布链调用库内 `obfuscate-host.ps1` + `harden-release.ps1`，
+换项目接入时脚本无需重写。
 
 ## 首次配置
 
@@ -164,13 +169,12 @@ RFIDPostPro/
 │   ├── RFIDPostPro.Infrastructure/   # TCP / 存储 / 日志
 │   ├── RFIDPostPro.Business/         # 业务编排（零 UI 依赖）
 │   └── RFIDPostPro.App/              # WPF 宿主（Views / ViewModels / Themes）
-├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
-├── native/KxSecurityNative/          # 授权核（纯 C++ x64 DLL：指纹/验签/状态机/水位/多点校验/自校验/反调试）
+├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；含原生授权核 + 全部加固脚本，UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
 ├── Docs/                             # 调研与设计文档（业务口径的事实来源）
-├── scripts/                          # build-release.ps1（发布加固链）/ build-native.ps1（native 构建）
+├── scripts/                          # build-release.ps1（发布加固链）/ obfuscar.xml（宿主混淆配置，随仓库入库）
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
 ├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验）
-├── tools/                            # 图标生成、README 截图、MES 模拟器、IntegritySigner（构建期清单签名）
+├── tools/                            # 图标生成、README 截图、MES 模拟器
 ├── 00_ExeBuild/                      # 编译输出兼运行目录（含 KxSecurityNative.dll）
 ├── RFIDPostPro.sln                   # 唯一解决方案入口
 └── CHANGELOG.md
@@ -215,5 +219,5 @@ RFIDPostPro/
 
 - [Kaleidoscope](https://github.com/lq700212/kaleidoscope)：通讯队列、设备服务基类、WPF 弹窗基类与部分控件（git submodule）。
 - .NET Framework 4.7.2（系统自带）。
-- 授权核原生 DLL `KxSecurityNative.dll`（源码 `native/KxSecurityNative`，需 VS C++ 工具链构建；随 exe 同级部署）。
+- 原生授权核 DLL `KxSecurityNative.dll`（源码与构建脚本在子模块 `ThirdParty/Kaleidoscope/native/KxSecurityNative` 与 `ThirdParty/Kaleidoscope/Tools/build-native.ps1`，需 VS C++ 工具链；随 exe 同级部署）。
 - 运行时零额外依赖（native 使用 `/MT` 静态 CRT）。

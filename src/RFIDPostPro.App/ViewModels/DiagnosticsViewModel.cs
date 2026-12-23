@@ -224,10 +224,10 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
-        /// <summary>诊断期间不允许改目标，避免"测到一半换了 IP"。</summary>
+        /// <summary>诊断/手动上报期间不允许改目标，避免"测到一半换了 IP"。</summary>
         public bool CanEditMesTarget
         {
-            get { return !_isMesProbing; }
+            get { return !_isMesProbing && !_isManualReporting; }
         }
 
         public string MesProbeButtonText
@@ -299,6 +299,96 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
+        // ==================== MES 手动上报（现场不用去工位放盘子） ====================
+        //
+        // 【为什么不复用生产 MesClient 发】手动测试帧不能进待上报队列，也不该改写任何记录状态；
+        // 这里用 MesSelfTest.Run 开独立 TCP 连接、发与生产完全相同的字节（同一模板/编码/行结束符），
+        // 只把 MES 的回复原样摆到界面上。测试期间暂停生产连接（服务端常限制单连接，否则会被 RST）。
+
+        private bool _isManualReporting;
+        private bool _hasManualReportResult;
+        private long _manualSequence;
+        private string _manualReportSummaryText = Loc.T("还没有手动上报");
+        private string _manualReportTone = "Plain";
+        private string _manualReportReplyText = "";
+        private string _manualReportSentText = "";
+
+        /// <summary>是否已有一次手动上报结果（决定结果卡片显隐；首次进来不占高度）。</summary>
+        public bool HasManualReportResult
+        {
+            get { return _hasManualReportResult; }
+            private set { Set(ref _hasManualReportResult, value); }
+        }
+
+        public RelayCommand RunManualReportCommand { get; private set; }
+
+        /// <summary>是否正在手动上报（按钮文案 + 锁定输入）。</summary>
+        public bool IsManualReporting
+        {
+            get { return _isManualReporting; }
+            private set
+            {
+                if (!Set(ref _isManualReporting, value)) return;
+                RaiseAll(nameof(ManualReportButtonText), nameof(CanEditMesTarget));
+            }
+        }
+
+        public string ManualReportButtonText
+        {
+            get { return _isManualReporting ? Loc.T("上报中…") : Loc.T("手动上报"); }
+        }
+
+        /// <summary>手动上报的一句话结论。</summary>
+        public string ManualReportSummaryText
+        {
+            get { return _manualReportSummaryText; }
+            private set
+            {
+                if (!Set(ref _manualReportSummaryText, value)) return;
+                // 结论一变就说明这一轮跑完了（含参数校验失败）：结果卡片该出现了
+                if (value != null) HasManualReportResult = true;
+            }
+        }
+
+        /// <summary>结论语气（Ok / Warn / Ng / Info / Plain）。</summary>
+        public string ManualReportTone
+        {
+            get { return _manualReportTone; }
+            private set { Set(ref _manualReportTone, value); }
+        }
+
+        /// <summary>MES 回复原文（换行显示成字面 \r\n；没收到时显示提示语）。</summary>
+        public string ManualReportReplyText
+        {
+            get { return _manualReportReplyText; }
+            private set
+            {
+                if (!Set(ref _manualReportReplyText, value)) return;
+                Raise(nameof(HasManualReportReply));
+            }
+        }
+
+        public bool HasManualReportReply
+        {
+            get { return !string.IsNullOrEmpty(_manualReportReplyText); }
+        }
+
+        /// <summary>本次实际发出的文本与 HEX（让人确认发出去的就是生产报文）。</summary>
+        public string ManualReportSentText
+        {
+            get { return _manualReportSentText; }
+            private set
+            {
+                if (!Set(ref _manualReportSentText, value)) return;
+                Raise(nameof(HasManualReportSent));
+            }
+        }
+
+        public bool HasManualReportSent
+        {
+            get { return !string.IsNullOrEmpty(_manualReportSentText); }
+        }
+
 
         /// <summary>新行追加（View 判断贴底滚动）。</summary>
         public event EventHandler RowsAppended;
@@ -328,8 +418,9 @@ namespace RFIDPostPro.App.ViewModels
             ToggleProbePanelCommand = new RelayCommand(ToggleProbePanel);
             CopyProbeReportCommand = new RelayCommand(CopyProbeReport);
 
-            RunMesProbeCommand = new RelayCommand(RunMesProbe, () => !IsMesProbing);
-            RunMesLoopbackCommand = new RelayCommand(RunMesLoopback, () => !IsMesProbing);
+            RunMesProbeCommand = new RelayCommand(RunMesProbe, () => !IsMesProbing && !IsManualReporting);
+            RunMesLoopbackCommand = new RelayCommand(RunMesLoopback, () => !IsMesProbing && !IsManualReporting);
+            RunManualReportCommand = new RelayCommand(RunManualReport, () => !IsMesProbing && !IsManualReporting);
             CopyMesProbeReportCommand = new RelayCommand(CopyMesProbeReport);
             ToggleMesAdvancedCommand = new RelayCommand(() => IsMesAdvancedExpanded = !IsMesAdvancedExpanded);
 
@@ -1323,6 +1414,158 @@ namespace RFIDPostPro.App.ViewModels
                     PublishMesFrame(true, result.SentBytes, Loc.T("回环自测发送"));
                 if (result.ReceivedBytes != null && result.ReceivedBytes.Length > 0)
                     PublishMesFrame(false, result.ReceivedBytes, Loc.T("回环自测接收"));
+            }
+        }
+
+        /// <summary>
+        /// 手动上报一次：按<b>生产上行模板</b>用界面填的载体号 / 工位号组帧，
+        /// 独立 TCP 连接发给 MES，把回复原样显示在界面上。
+        ///
+        /// <para>
+        /// 【为什么现场需要它】验证 MES 通讯不必每次叫人去工位放盘子：
+        /// 只要 MES 认可这帧，就会返回同样的 REC/ERR，能立刻看出通不通、格式对不对。
+        /// </para>
+        /// <para>
+        /// 【不污染生产】本动作不进待上报队列、不写采集记录、不生成数据查询条目；
+        /// 组帧口径与 <see cref="MesSelfTest"/> 一致（模板 / 编码 / 行结束符全取当前 MES 配置）。
+        /// </para>
+        /// <para>
+        /// 【为什么先暂停生产连接】服务端常限制单连接：生产连接还连着时第二条连接会被 RST，
+        /// 表现成"手动上报连不上"，与报文无关。跑完自动恢复（同报文对照诊断的处理）。
+        /// </para>
+        /// </summary>
+        private async void RunManualReport()
+        {
+            if (_isMesProbing || _isManualReporting) return;
+
+            int port;
+            if (!int.TryParse((_mesPortText ?? "").Trim(), out port) || port < 1 || port > 65535)
+            {
+                ManualReportSummaryText = Loc.T("端口不对：请填 1~65535 之间的数字。");
+                ManualReportTone = "Ng";
+                return;
+            }
+
+            string host = (_mesHostText ?? "").Trim();
+            if (host.Length == 0)
+            {
+                ManualReportSummaryText = Loc.T("目标 IP 为空：请先填 MES 服务器地址。");
+                ManualReportTone = "Ng";
+                return;
+            }
+
+            MesSettings mes = _host == null || _host.Settings == null ? null : _host.Settings.Mes;
+            MesSettings effective = mes ?? new MesSettings();
+
+            // 流水号只用于 {seq} 占位符；从 1 递增，六位补零（与生产同格式）
+            long sequence = Interlocked.Increment(ref _manualSequence);
+            string body, buildError;
+            if (!MesSelfTest.TryBuildManualReportBody(_mesCarrierText, _mesStationText, effective,
+                    sequence, out body, out buildError))
+            {
+                ManualReportSummaryText = Loc.F("参数有误，未发送：{0}", buildError);
+                ManualReportTone = "Ng";
+                ManualReportSentText = "";
+                ManualReportReplyText = "";
+                return;
+            }
+
+            MesSelfTestOptions options = new MesSelfTestOptions
+            {
+                Host = host,
+                Port = port,
+                MessageText = body,
+                // 行结束符 / 编码 / 成败关键字全部取当前配置：手动测的字节就是生产发的字节
+                LineEndingText = MesMessageCodec.ResolveLineEnding(effective),
+                EncodingName = string.IsNullOrWhiteSpace(effective.Encoding)
+                    ? TextEncodingName.ASCII.ToString()
+                    : effective.Encoding,
+                ConnectTimeoutMs = Math.Min(60000, Math.Max(300, effective.ConnectTimeoutMs)),
+                ReplyTimeoutMs = Math.Min(60000, Math.Max(300, effective.SendTimeoutMs)),
+                SuccessKeywords = effective.SuccessKeywords ?? "",
+                FailureKeywords = effective.FailureKeywords ?? ""
+            };
+
+            byte[] payload = MesSelfTest.BuildPayloadBytes(options);
+            ManualReportSentText = TextTemplate.LineEndingToDisplay(MesSelfTest.BuildPayloadText(options))
+                + "\n" + MesSelfTest.FormatHex(payload);
+            ManualReportReplyText = "";
+            ManualReportSummaryText = Loc.T("正在手动上报，请稍候…");
+            ManualReportTone = "Info";
+
+            IsManualReporting = true;
+
+            MesSelfTestResult result = null;
+            bool mesPaused = false;
+            try
+            {
+                if (_host != null)
+                {
+                    _host.PauseMesForDiagnostics();
+                    mesPaused = true;
+                }
+
+                result = await Task.Run(() => MesSelfTest.Run(options, null));
+            }
+            catch (Exception ex)
+            {
+                ManualReportSummaryText = Loc.F("手动上报出错：{0}", ex.Message);
+                ManualReportTone = "Ng";
+                return;
+            }
+            finally
+            {
+                if (mesPaused) _host.ResumeMesAfterDiagnostics();
+                IsManualReporting = false;
+            }
+
+            if (result == null)
+            {
+                ManualReportSummaryText = Loc.T("手动上报出错：没有结果");
+                ManualReportTone = "Ng";
+                return;
+            }
+
+            // 收发帧都进报文流（筛选里可按「MES 自测」通道单独看）
+            if (result.SentBytes != null && result.SentBytes.Length > 0)
+                PublishMesFrame(true, result.SentBytes, Loc.T("手动上报发送"));
+            if (result.ReceivedBytes != null && result.ReceivedBytes.Length > 0)
+                PublishMesFrame(false, result.ReceivedBytes, Loc.T("手动上报回包"));
+
+            ManualReportSummaryText = result.Summary ?? "";
+            ManualReportTone = ManualToneOf(result);
+            ManualReportReplyText = result.ReceivedBytes != null && result.ReceivedBytes.Length > 0
+                ? TextTemplate.LineEndingToDisplay(result.ReceivedText ?? "")
+                : Loc.T("未收到回复");
+
+            try
+            {
+                if (_host != null && _host.Logger != null)
+                {
+                    _host.Logger.Write("MES 手动上报 " + host + ":" + port + " " + body
+                        + " → " + (ManualReportSummaryText ?? ""));
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>手动上报结论的语气（只看机器可读 Tag，不看中文文案）。</summary>
+        private static string ManualToneOf(MesSelfTestResult result)
+        {
+            if (result == null) return "Ng";
+
+            switch (result.Tag)
+            {
+                case MesSelfTest.TagReplyOk: return "Ok";
+                case MesSelfTest.TagReplyUnknown: return "Warn";
+                case MesSelfTest.TagReplyErr:
+                case MesSelfTest.TagInvalidInput:
+                case MesSelfTest.TagConnectFailed:
+                case MesSelfTest.TagSendFailed:
+                case MesSelfTest.TagClosedNoReply:
+                case MesSelfTest.TagTimeoutNoReply: return "Ng";
+                default:
+                    return result.Level == MesSelfTestLevel.Pass ? "Ok" : "Ng";
             }
         }
 

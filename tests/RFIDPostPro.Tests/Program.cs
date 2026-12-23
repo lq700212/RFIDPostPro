@@ -37,6 +37,7 @@ namespace RFIDPostPro.Tests
             Section("MES 报文与应答判定", MesTests);
             Section("MES 自测（回环 / 假服务器）", MesSelfTestTests);
             Section("MES 报文对照诊断探针", MesProbeTests);
+            Section("调试助手手动上报与角色权限", ManualReportTests);
             Section("MES 客户端保活 / 分帧 / ERR 节流", MesClientBehaviorTests);
             Section("运行日志（十进制）", OperationLogTests);
             Section("配置 JSON 往返", ConfigTests);
@@ -643,6 +644,90 @@ namespace RFIDPostPro.Tests
             True("对照组 RST 结论不再断言端口不接受本机连接",
                 tone == "Ng" && !conclusion.Contains("不接受本机连接")
                 && (conclusion.Contains("单连接") || nextAction.Contains("单连接")));
+        }
+
+        // ==================== 调试助手：手动上报 + 角色权限 ====================
+
+        /// <summary>
+        /// 手动上报（现场输入载体号 + 工位号直接发给 MES）与角色权限口径。
+        ///
+        /// <para>
+        /// 【为什么这些要进 golden】手动上报是现场排障的主力入口：
+        /// 组帧一旦走偏（模板取错、工位号被裁掉 _1、空值没拦住），
+        /// 现场就会拿着"假失败"去找 MES 工程师；必须有不依赖真机的断言锁住。
+        /// </para>
+        /// </summary>
+        private static void ManualReportTests()
+        {
+            // ---- 1. 组帧走生产同一套模板 ----
+            MesSettings mes = new MesSettings();
+            string body, error;
+
+            True("手动上报默认模板组帧",
+                MesSelfTest.TryBuildManualReportBody("0028", "4101", mes, 1, out body, out error)
+                && body == "@X0028&4101:OK");
+
+            // 出站工位号必须原样保留 _1（不是重发后缀，不能裁）
+            True("手动上报保留出站 _1 后缀",
+                MesSelfTest.TryBuildManualReportBody("0028", "4106_1", mes, 1, out body, out error)
+                && body == "@X0028&4106_1:OK");
+
+            // 前导零载体号不能丢（0028 不能变成 28）
+            True("手动上报保留载体号前导零",
+                MesSelfTest.TryBuildManualReportBody("0028", "4101", mes, 1, out body, out error)
+                && body.Contains("X0028") && !body.Contains("X28&"));
+
+            // ---- 2. 自定义模板 + 占位符（证明没有另写一套模板） ----
+            MesSettings custom = new MesSettings();
+            custom.MessageTemplate = "{carrier}|{station}|{seq}";
+            True("手动上报尊重自定义模板与 {seq} 占位符",
+                MesSelfTest.TryBuildManualReportBody("1871", "4101", custom, 7, out body, out error)
+                && body == "1871|4101|000007");
+
+            // ---- 3. 空值必须拦住（否则会发出一条没有盘子的脏帧） ----
+            True("空载体号被拦下",
+                !MesSelfTest.TryBuildManualReportBody("  ", "4101", mes, 1, out body, out error)
+                && error != null);
+            True("空工位号被拦下",
+                !MesSelfTest.TryBuildManualReportBody("0028", "", mes, 1, out body, out error)
+                && error != null);
+
+            // ---- 4. 端到端：手动组的帧发给假 MES，能收到并判定 REC ----
+            MesSelfTest.TryBuildManualReportBody("0028", "4101", mes, 1, out body, out error);
+            Thread serverThread;
+            int port = StartFakeMes("REC@X0028&4101:OK\r\n", true, out serverThread);
+
+            MesSelfTestOptions options = new MesSelfTestOptions();
+            options.Host = "127.0.0.1";
+            options.Port = port;
+            options.MessageText = body;
+            options.LineEndingText = MesMessageCodec.ResolveLineEnding(mes);
+            options.ConnectTimeoutMs = 2000;
+            options.ReplyTimeoutMs = 1500;
+
+            MesSelfTestResult result = MesSelfTest.Run(options);
+            serverThread.Join(3000);
+
+            True("手动上报端到端：MES 回 REC 判通过",
+                result != null && result.Success && result.Tag == MesSelfTest.TagReplyOk);
+            True("手动上报端到端：回包原文可读",
+                result != null && result.ReceivedText != null && result.ReceivedText.Contains("REC@X0028&4101:OK"));
+            True("手动上报端到端：发出的就是生产报文",
+                result != null && result.SentBytes != null
+                && Encoding.ASCII.GetString(result.SentBytes) == "@X0028&4101:OK");
+
+            // ---- 5. 角色权限：调试助手 dev + admin，建线工具仅 dev ----
+            True("调试助手：开发者可用",
+                UserRolePolicy.CanUseDiagnostics(UserRole.Developer));
+            True("调试助手：管理员可用（现场排障）",
+                UserRolePolicy.CanUseDiagnostics(UserRole.Admin));
+            True("调试助手：普通账号不可用",
+                !UserRolePolicy.CanUseDiagnostics(UserRole.User));
+
+            True("工位映射/通用配置：仅开发者",
+                UserRolePolicy.CanUseDeveloperTools(UserRole.Developer)
+                && !UserRolePolicy.CanUseDeveloperTools(UserRole.Admin)
+                && !UserRolePolicy.CanUseDeveloperTools(UserRole.User));
         }
 
         private static string LastTwoBytesHex(byte[] bytes)

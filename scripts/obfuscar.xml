@@ -1,0 +1,130 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+  RFIDPostPro Release 混淆配置（Obfuscar 2.2.50）
+  ============================================================
+  本文件随仓库入库（不放 artifacts/），路径全部用占位符，由库工具
+  ThirdParty\Kaleidoscope\Tools\obfuscate-host.ps1 在发布时替换：
+    %IN_PATH%        未混淆输入目录（脚本传 artifacts\release-raw）
+    %OUT_PATH%       混淆输出目录（脚本传 artifacts\release-obf）
+    %LOG_FILE%       Obfuscar 日志
+    %FRAMEWORK_PATH% .NET Framework 4.7.2 引用程序集目录（自动定位）
+
+  策略：混淆业务/协议/通讯层（Domain.Protocols、Infrastructure、Business），
+  保护 JSON 契约、XAML 绑定与本地化资源。
+
+  必须保留原名（否则功能坏）：
+    1. Domain.Configuration / Domain.Entities —— System.Text.Json 按属性名读写
+       appsettings.json / 队列快照 / 项目档案；Entities 还被 XAML 直接绑定
+       （MainOverviewView 的 Station 模板、数据查询页的 ReadRecord 列）。
+    2. Domain.Localization —— 语言包键就是中文原文，避免任何意外。
+    3. Infrastructure 的 JSON DTO：PendingQueue.PendingItemDto（待上报队列）、
+       ProjectArchive（.rfidproj 导入导出）、LoginHistoryStore.HistoryFile
+       （登录历史）—— 属性名就是文件里的键，改名会让旧文件读不出来。
+    4. 所有枚举（SkipEnums）—— 枚举名会进 JSON（JsonStringEnumConverter）、
+       日志与界面 ToString()，改名没有收益只有风险。
+    5. App（RFIDPostPro.exe）的 Views / ViewModels / Converters / Controls 与本地化服务
+       不混淆——XAML/BAML 的 x:Class / DataTemplate / {loc:Loc} 类型与绑定属性名是字符串
+       契约，改名即运行时炸；App.Services（除 Localization）是非 XAML 表面的服务代码，
+       纳入混淆。Tests 整体参与改名（仅作混淆后回归，不随包）。
+    6. Kaleidoscope.dll 只混淆 Security 命名空间（Kaleidoscope.Security）：验签/状态机已下沉
+       native，这里剩薄封装；其余通讯/相机/模型/配置命名空间有 DataContract/XAML/设备序列化
+       契约，一律 SkipNamespace 保持原名。Kaleidoscope.UI 不参与混淆（控件模板/依赖属性名契约）。
+       注意：库 Release 构建已先做一轮 Security 内部混淆（KeepPublicApi=true）；本批
+       KeepPublicApi=false 是第二轮回合，把 Security 的 public 名字也隐藏（宿主全量改名），
+       因此发布链调用 harden-release.ps1 时必须带 -AllowRenamedPublicApi。
+
+  混淆范围：Domain.Protocols / Domain.Abstractions / Infrastructure / Business 的
+  public 与 private 类型名、方法名、属性名、事件名、字段名 + 字符串加密；
+  Kaleidoscope.Security 薄封装；App.Services（非 Localization）。
+-->
+<Obfuscator>
+  <Var name="InPath" value="%IN_PATH%" />
+  <Var name="OutPath" value="%OUT_PATH%" />
+  <Var name="LogFile" value="%LOG_FILE%" />
+
+  <!-- 重命名强度：public + private 全改（跨程序集引用由同一批次重写） -->
+  <Var name="KeepPublicApi" value="false" />
+  <Var name="HidePrivateApi" value="true" />
+  <Var name="RenameProperties" value="true" />
+  <Var name="RenameEvents" value="true" />
+  <Var name="RenameFields" value="true" />
+
+  <!-- 字符串常量加密（LDSTR 改为查表，启动时 XOR 解码） -->
+  <Var name="HideStrings" value="true" />
+
+  <!-- 枚举名保留：会进 JSON / 日志 / 界面文案 -->
+  <Var name="SkipEnums" value="true" />
+
+  <!-- 改名用不可读 Unicode 字符：反编译工具里类型/成员名不可肉眼辨认（仍是合法标识符）。
+       实测有效：产物元数据里类型名全是非 ASCII 假名（反编译只能看到 ? / ?? 一类字形）。
+       注：SuppressIldasm 在本版 Obfuscar（2.2.50）不产出任何模块属性（实测 moduleAttrs 为空），
+       写了也不生效，故不写进来——不留假防线。 -->
+  <Var name="UseUnicodeNames" value="true" />
+
+  <!-- 编译器生成物（GeneratedInternalTypeHelper）在 App 模块显式 SkipType；
+       全局 SkipGenerated 不能开：自动属性的 getter 带 [CompilerGenerated]，
+       接口同名 getter 不带，开开关会让虚拟方法一边改名一边跳过（Obfuscar 直接中止） -->
+
+  <!-- 全局唯一名，避免不同作用域同名引发的序列化/反射歧义 -->
+  <Var name="ReuseNames" value="false" />
+
+  <!-- net472 引用程序集（WPF 的 PresentationFramework 等不在输出目录里） -->
+  <AssemblySearchPath path="%FRAMEWORK_PATH%" />
+
+  <!-- ============ Domain ============ -->
+  <Module file="%IN_PATH%\RFIDPostPro.Domain.dll">
+    <!-- JSON 契约：appsettings.json 全量字段 -->
+    <SkipNamespace name="RFIDPostPro.Domain.Configuration" />
+    <!-- JSON 契约 + XAML 直接绑定（Station / ReadRecord / ReaderConfig / UserAccount） -->
+    <SkipNamespace name="RFIDPostPro.Domain.Entities" />
+    <!-- 语言包中文键查表 -->
+    <SkipNamespace name="RFIDPostPro.Domain.Localization" />
+  </Module>
+
+  <!-- ============ Infrastructure ============ -->
+  <Module file="%IN_PATH%\RFIDPostPro.Infrastructure.dll">
+    <!-- 注意：SkipType 只跳过类型名，不跳过成员名！System.Text.Json 按属性名读写，
+         不写 skipProperties 属性会被改名成 A/a，序列化写出 {}、旧文件也读不出来。
+         skipProperties 会连带跳过 get_/set_ 访问器。 -->
+    <!-- 待上报队列快照：属性名即 data/pending 的 JSON 键 -->
+    <SkipType name="^RFIDPostPro\.Infrastructure\.Storage\.PendingQueue.*" skipProperties="true" />
+    <!-- .rfidproj 项目档案：属性名即导入导出契约 -->
+    <SkipType name="^RFIDPostPro\.Infrastructure\.Storage\.ProjectArchive.*" skipProperties="true" />
+    <!-- data/login-history.json：属性名即文件键 -->
+    <SkipType name="^RFIDPostPro\.Infrastructure\.Security\.LoginHistoryStore.*" skipProperties="true" />
+  </Module>
+
+  <!-- ============ Business ============ -->
+  <Module file="%IN_PATH%\RFIDPostPro.Business.dll" />
+
+  <!-- ============ App（保留 XAML 绑定表面；只混淆 Services 非本地化部分） ============ -->
+  <Module file="%IN_PATH%\RFIDPostPro.exe">
+    <SkipNamespace name="RFIDPostPro.App.Views" />
+    <SkipNamespace name="RFIDPostPro.App.ViewModels" />
+    <SkipNamespace name="RFIDPostPro.App.Converters" />
+    <SkipNamespace name="RFIDPostPro.App.Controls" />
+    <SkipNamespace name="RFIDPostPro.App.Services.Localization" />
+    <SkipType name="RFIDPostPro.App.App" />
+    <SkipType name="XamlGeneratedNamespace.GeneratedInternalTypeHelper" />
+  </Module>
+
+  <!-- ============ Kaleidoscope（只混淆 Security 薄封装；其余命名空间原名保留） ============ -->
+  <Module file="%IN_PATH%\Kaleidoscope.dll">
+    <SkipNamespace name="Kaleidoscope.Cameras" />
+    <SkipNamespace name="Kaleidoscope.Configuration" />
+    <SkipNamespace name="Kaleidoscope.Flowing" />
+    <SkipNamespace name="Kaleidoscope.Infer" />
+    <SkipNamespace name="Kaleidoscope.Models" />
+    <SkipNamespace name="Kaleidoscope.Reporting" />
+    <SkipNamespace name="Kaleidoscope.Services" />
+    <SkipNamespace name="Kaleidoscope.Stores" />
+    <SkipNamespace name="Kaleidoscope.Threading" />
+    <SkipNamespace name="Kaleidoscope.Utils" />
+  </Module>
+
+  <!-- ============ Tests（仅用于混淆后回归，不随发布包分发） ============
+       注意：Tests.exe 必须与待混淆程序集同在 InPath（release-raw），否则 Obfuscar
+       不会重写 Tests 对已混淆库的 TypeRef（实测报「无法加载类型 TagPipeline」）。
+       Tests 只是回归工具，整体参与改名没有副作用。 -->
+  <Module file="%IN_PATH%\RFIDPostPro.Tests.exe" />
+</Obfuscator>

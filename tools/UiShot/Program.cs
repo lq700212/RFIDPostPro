@@ -184,6 +184,57 @@ namespace UiShot
                     DoEvents(shotWin);
                     Shot(shotWin, shotDir, "mes_probe_light_after.png");
 
+                    // ---- 手动上报（v0.0.68）：真跑一次 VM 命令 + 假 MES 回 REC ----
+                    // 验证的是「界面填两个号 → 组生产报文 → 拿回包 → 显示在结果卡」整条链，
+                    // 光看对照诊断覆盖不到这条（它是独立连接 + 一次性发送）。
+                    System.Net.Sockets.TcpListener manualMes =
+                        new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    manualMes.Start();
+                    int manualPort = ((System.Net.IPEndPoint)manualMes.LocalEndpoint).Port;
+                    System.Threading.Thread manualThread = new System.Threading.Thread(() =>
+                    {
+                        try
+                        {
+                            using (System.Net.Sockets.TcpClient client = manualMes.AcceptTcpClient())
+                            {
+                                System.Net.Sockets.NetworkStream s = client.GetStream();
+                                byte[] buf = new byte[256];
+                                try { s.ReadTimeout = 2000; s.Read(buf, 0, buf.Length); } catch { }
+                                byte[] reply = System.Text.Encoding.ASCII.GetBytes("REC@X0028&4101:OK");
+                                s.Write(reply, 0, reply.Length);
+                                s.Flush();
+                                System.Threading.Thread.Sleep(80);
+                            }
+                        }
+                        catch { }
+                        finally { try { manualMes.Stop(); } catch { } }
+                    });
+                    manualThread.IsBackground = true;
+                    manualThread.Start();
+
+                    shotVm.Diagnostics.MesHostText = "127.0.0.1";
+                    shotVm.Diagnostics.MesPortText = manualPort.ToString();
+                    shotVm.Diagnostics.MesCarrierText = "0028";
+                    shotVm.Diagnostics.MesStationText = "4101";
+                    shotVm.Diagnostics.RunManualReportCommand.Execute(null);
+
+                    DateTime manualDeadline = DateTime.UtcNow.AddSeconds(20);
+                    while (shotVm.Diagnostics.IsManualReporting && DateTime.UtcNow < manualDeadline)
+                    {
+                        DoEvents(shotWin);
+                        System.Threading.Thread.Sleep(30);
+                    }
+                    DoEvents(shotWin);
+                    DoEvents(shotWin);
+
+                    string manualReply = shotVm.Diagnostics.ManualReportReplyText ?? "";
+                    Console.WriteLine("手动上报回包：" + manualReply.Replace("\r", "\\r").Replace("\n", "\\n"));
+                    if (manualReply.IndexOf("REC@X0028&4101:OK", StringComparison.Ordinal) < 0)
+                    {
+                        Console.WriteLine("FAIL: 手动上报未拿到 REC 回包");
+                    }
+                    Shot(shotWin, shotDir, "mes_manual_light.png");
+
                     ThemeService.Apply(true);
                     DoEvents(shotWin);
                     Shot(shotWin, shotDir, "mes_probe_dark_after.png");
@@ -224,6 +275,12 @@ namespace UiShot
 
                 win.Show();
                 Pump(win);
+
+                // 手动上报命令是 async void：手动 PushFrame 的截图循环默认没有
+                // DispatcherSynchronizationContext，await 续体会落到线程池线程改绑定属性；
+                // 按真实主程序补上，续体才能像现场一样回到 UI 线程。
+                System.Threading.SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherSynchronizationContext(win.Dispatcher));
 
                 DemoSeeder.Seed(host, vm);
                 Pump(win);
@@ -269,6 +326,11 @@ namespace UiShot
                 vm.IsDiagnosticsPageSelected = true;
                 Pump(win);
                 Shot(win, outDir, "05_diagnostics.png");
+
+                // 5b：调试助手 › MES 上报分段（v0.0.68 手动上报）：实跑一次本机回环上报再拍，
+                // 图里能看到「填载体号 + 工位号 → 生产模板组帧 → MES 回复」的完成后状态。
+                RunManualReportShot(vm, win);
+                Shot(win, outDir, "05b_diagnostics_mes.png");
 
                 // 通用配置页（dev 专属；同样靠上面真实登录 dev 才进得去）
                 vm.IsProtocolPageSelected = true;
@@ -361,6 +423,63 @@ namespace UiShot
                 win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
                 win.UpdateLayout();
             }
+        }
+
+        /// <summary>
+        /// 为 README 的 MES 上报截图实跑一次手动上报：
+        /// 本机临时 TCP 假 MES 收到一帧后回 `REC@X0028&4101:OK`（与现场同格式），
+        /// 走生产同一个 RunManualReportCommand（不写记录/不进队列）。
+        /// </summary>
+        private static void RunManualReportShot(MainViewModel vm, Window win)
+        {
+            System.Net.Sockets.TcpListener listener =
+                new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+
+            System.Threading.Thread server = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    using (System.Net.Sockets.TcpClient client = listener.AcceptTcpClient())
+                    {
+                        System.Net.Sockets.NetworkStream s = client.GetStream();
+                        byte[] buf = new byte[256];
+                        try { s.ReadTimeout = 2000; s.Read(buf, 0, buf.Length); } catch { }
+                        byte[] reply = System.Text.Encoding.ASCII.GetBytes("REC@X0028&4101:OK");
+                        s.Write(reply, 0, reply.Length);
+                        s.Flush();
+                        System.Threading.Thread.Sleep(80);
+                    }
+                }
+                catch { }
+                finally { try { listener.Stop(); } catch { } }
+            });
+            server.IsBackground = true;
+            server.Start();
+
+            vm.Diagnostics.IsMesMode = true;
+            DoEvents(win);
+            vm.Diagnostics.MesHostText = "127.0.0.1";
+            vm.Diagnostics.MesPortText = port.ToString();
+            vm.Diagnostics.MesCarrierText = "0028";
+            vm.Diagnostics.MesStationText = "4101";
+            vm.Diagnostics.RunManualReportCommand.Execute(null);
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
+            while (vm.Diagnostics.IsManualReporting && DateTime.UtcNow < deadline)
+            {
+                DoEvents(win);
+                System.Threading.Thread.Sleep(30);
+            }
+            DoEvents(win);
+            DoEvents(win);
+
+            string replyText = vm.Diagnostics.ManualReportReplyText ?? "";
+            Console.WriteLine("手动上报回包（05b）："
+                + replyText.Replace("\r", "\\r").Replace("\n", "\\n"));
+            if (replyText.IndexOf("REC@X0028&4101:OK", StringComparison.Ordinal) < 0)
+                Console.WriteLine("FAIL: 05b 手动上报未拿到 REC 回包");
         }
 
         /// <summary>点一下"通讯参数"折叠头（真实点击，走 View 的 Click handler）。</summary>

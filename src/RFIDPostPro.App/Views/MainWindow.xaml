@@ -66,7 +66,7 @@
                      TextTrimming="CharacterEllipsis" MaxWidth="300" />
 
           <!--
-            主导航：三页常驻（工位映射 / 调试助手（仅 dev） / 帮助收进齿轮菜单）。
+            主导航：三页常驻（工位映射 / 调试助手（dev / admin） / 帮助收进齿轮菜单）。
 
             【tab 切换动效 = 液态玻璃，按钮样式不动】TopNavItem 的外观一个字不改：文字 tab、
             悬停淡底、选中紫字 + Bold。唯一变化是选中底色改由库 KxLiquidGlassBar 的胶囊绘制：
@@ -502,38 +502,6 @@
                   </Button>
 
                   <Button Style="{StaticResource SetMenuItem}"
-                          AutomationProperties.Name="{loc:Loc '调试助手'}"
-                          Command="{Binding GoDiagnosticsCommand}" Click="OnSetMenuActionClick"
-                          Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
-                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
-                        <TextBlock Text="◈" Style="{StaticResource SetMenuIconText}" />
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{loc:Loc '调试助手'}" FontSize="14.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource FgBrush}" />
-                        <TextBlock Text="{loc:Loc '通信体检 · 报文抓包'}" FontSize="11.5"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
-                      </StackPanel>
-                      <ctrl:ChipPresenter Grid.Column="2"
-                                          Text="{loc:Loc '开发者'}"
-                                          Tone="Warn"
-                                          ShowDot="False"
-                                          ShowBorder="True"
-                                          ShowBackground="False"
-                                          ChipHeight="19"
-                                          ChipPadding="7,0"
-                                          ChipFontSize="11"
-                                          ChipFontWeight="Normal" />
-                    </Grid>
-                  </Button>
-
-                  <Button Style="{StaticResource SetMenuItem}"
                           AutomationProperties.Name="{loc:Loc '通用配置'}"
                           Command="{Binding GoProtocolCommand}" Click="OnSetMenuActionClick"
                           Visibility="{Binding IsDeveloper, Converter={StaticResource BoolToVis}}">
@@ -558,6 +526,46 @@
                       <ctrl:ChipPresenter Grid.Column="2"
                                           Text="{loc:Loc '开发者'}"
                                           Tone="Warn"
+                                          ShowDot="False"
+                                          ShowBorder="True"
+                                          ShowBackground="False"
+                                          ChipHeight="19"
+                                          ChipPadding="7,0"
+                                          ChipFontSize="11"
+                                          ChipFontWeight="Normal" />
+                    </Grid>
+                  </Button>
+
+                  <Border Height="1" Background="{DynamicResource SeplineBrush}" Margin="0,4,0,0" />
+
+                  <!-- 排障（dev + admin 都可见）：调试助手是现场排查通讯问题的主力工具，
+                       只给 dev 会让每次「MES 通不通 / 读写器连不连上」都要等厂商到场。
+                       工位映射 / 通用配置属于建线改配置，仍只在上面「配置」区（仅 dev）。 -->
+                  <TextBlock Text="{loc:Loc '排障'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="13,7,0,3"
+                             Visibility="{Binding CanUseDiagnostics, Converter={StaticResource BoolToVis}}" />
+                  <Button Style="{StaticResource SetMenuItem}"
+                          AutomationProperties.Name="{loc:Loc '调试助手'}"
+                          Command="{Binding GoDiagnosticsCommand}" Click="OnSetMenuActionClick"
+                          Visibility="{Binding CanUseDiagnostics, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Style="{StaticResource SetMenuIconBox}">
+                        <TextBlock Text="◈" Style="{StaticResource SetMenuIconText}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Loc '调试助手'}" FontSize="14.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FgBrush}" />
+                        <TextBlock Text="{loc:Loc '通信体检 · 报文抓包'}" FontSize="11.5"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                      </StackPanel>
+                      <ctrl:ChipPresenter Grid.Column="2"
+                                          Text="{loc:Loc '排障'}"
+                                          Tone="Info"
                                           ShowDot="False"
                                           ShowBorder="True"
                                           ShowBackground="False"

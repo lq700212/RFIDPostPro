@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 
 namespace RFIDPostPro.App.Views
@@ -17,6 +18,29 @@ namespace RFIDPostPro.App.Views
         {
             InitializeComponent();
             Loaded += OnLoaded;
+        }
+
+        /// <summary>
+        /// 启动尺寸/位置适配（L1）。XAML 设计尺寸 1440×900 是"大屏 100% 缩放"口径：
+        /// 在 1366×768（工作区 1366×728）或 1920×1080@125%（工作区 1536×824 DIP）上，
+        /// 窗口比工作区高，CenterScreen 会把顶栏/窗口按钮顶到屏幕外（2026-12-23 实机目检）。
+        /// 句柄已建、ShowWindow 之前按所在屏工作区一次性夹紧：只缩不放、超出才缩到工作区大小，
+        /// 再把左上角夹回工作区内；大屏维持设计尺寸 1:1。
+        /// 复用库内 <see cref="Kaleidoscope.UI.Views.KxScreenFit.ClampToScreen"/>，不自己写几何；
+        /// 不调 FitDialog——那是给弹窗的等比缩放，会把主窗按 0.8 缩到 1152 宽，1440 宽排版会挤。
+        /// </summary>
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            try
+            {
+                Kaleidoscope.UI.Views.KxScreenFit.ClampToScreen(
+                    this, Kaleidoscope.UI.Views.KxScreenFit.WorkingArea(this));
+            }
+            catch
+            {
+                // 夹屏失败不阻断启动，退回系统默认位置（与库内弹窗适配同一兜底口径）。
+            }
         }
 
         /// <summary>
@@ -83,6 +107,9 @@ namespace RFIDPostPro.App.Views
             ViewModels.MainViewModel vm = DataContext as ViewModels.MainViewModel;
             if (vm == null) return;
 
+            // 两个顶栏下拉互斥：开着设置菜单时点账号，先把设置菜单收掉，避免两卡片重叠。
+            SettingsPopup.IsOpen = false;
+
             if (!vm.IsLoggedIn)
             {
                 if (vm.LoginCommand.CanExecute(null)) vm.LoginCommand.Execute(null);
@@ -103,6 +130,8 @@ namespace RFIDPostPro.App.Views
         /// <summary>齿轮：切换设置菜单的展开状态。</summary>
         private void OnSettingsClick(object sender, RoutedEventArgs e)
         {
+            // 两个顶栏下拉互斥：开着账号菜单时点齿轮，先收掉账号菜单。
+            AccountPopup.IsOpen = false;
             SettingsPopup.IsOpen = !SettingsPopup.IsOpen;
         }
 

@@ -385,6 +385,7 @@
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="86" />
                   <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -429,7 +430,7 @@
                          Text="{Binding MesStationText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          IsEnabled="{Binding CanEditMesTarget}"
                          AutomationProperties.Name="{loc:Loc '测试用工位号'}"
-                         ToolTip="{loc:Loc '测试用工位号（不含 _1 后缀；后缀由诊断自己加，用来对照差异）'}" />
+                         ToolTip="{loc:Loc '测试用工位号（可带 _1 出口读点后缀；手动上报按原样发送，对照诊断会自己加后缀）'}" />
 
                 <Button Grid.Column="8" Content="{Binding MesProbeButtonText}"
                         Style="{StaticResource AppPrimaryButton}"
@@ -437,7 +438,68 @@
                         Margin="16,0,0,0"
                         AutomationProperties.Name="{loc:Loc '开始报文对照诊断'}"
                         Command="{Binding RunMesProbeCommand}" />
+
+                <!-- 手动上报：现场不用再叫人去工位放盘子。
+                     发的是「生产同一套模板 / 编码 / 行结束符」的字节，但不进待上报队列、
+                     不生成采集记录，只把 MES 的回复原样显示出来。 -->
+                <Button Grid.Column="9" Content="{Binding ManualReportButtonText}"
+                        Style="{StaticResource AppSmallButton}"
+                        Height="32" Padding="14,0" FontSize="13.5"
+                        Margin="8,0,0,0"
+                        AutomationProperties.Name="{loc:Loc '手动上报一次'}"
+                        ToolTip="{loc:Loc '按当前上行模板把盘子号 + 工位号发给 MES，只测试通讯、不写采集记录'}"
+                        Command="{Binding RunManualReportCommand}" />
               </Grid>
+
+              <!-- 手动上报结果：结论 + MES 回复原文 + 本次发出的字节（首次进入不占高度） -->
+              <Border Margin="0,9,0,0" Padding="11,8"
+                      Background="{DynamicResource Panel2Brush}"
+                      BorderBrush="{DynamicResource SeplineBrush}" BorderThickness="1"
+                      CornerRadius="8"
+                      Visibility="{Binding HasManualReportResult, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <ctrl:ChipPresenter Text="{loc:Loc '手动上报'}"
+                                        Tone="{Binding ManualReportTone}"
+                                        ChipHeight="22" ChipPadding="9,0" ChipFontSize="11.5"
+                                        DotSize="7" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding ManualReportSummaryText}" FontSize="12.5"
+                               FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,0"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+
+                  <Grid Margin="0,7,0,0"
+                        Visibility="{Binding HasManualReportSent, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:Loc '本次发送'}" FontSize="11.5"
+                               Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Top" Margin="0,1,9,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding ManualReportSentText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="11"
+                               Foreground="{DynamicResource MutedBrush}"
+                               TextWrapping="Wrap" />
+                  </Grid>
+
+                  <Grid Margin="0,5,0,0"
+                        Visibility="{Binding HasManualReportReply, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:Loc 'MES 回复'}" FontSize="11.5"
+                               Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Top" Margin="0,1,9,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding ManualReportReplyText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12"
+                               Foreground="{DynamicResource FgBrush}"
+                               TextWrapping="Wrap" />
+                  </Grid>
+                </StackPanel>
+              </Border>
 
               <!-- 发送字节预览（与生产同一套组帧口径） -->
               <Border Margin="0,9,0,0" Padding="11,7"
@@ -457,8 +519,7 @@
                   <TextBlock Text="{Binding MesPayloadPreviewHex}"
                              FontFamily="{DynamicResource Fn.MonoFont}" FontSize="11"
                              Foreground="{DynamicResource MutedBrush}"
-                             TextWrapping="Wrap" Margin="0,3,0,0"
-                             ToolTip="{loc:Loc '末尾 0D 0A 即 CRLF'}" />
+                             TextWrapping="Wrap" Margin="0,3,0,0" />
                 </StackPanel>
               </Border>
 

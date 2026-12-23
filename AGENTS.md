@@ -53,16 +53,16 @@ src/
 │   ├── FeedbackService          声音与读写器结果命令
 │   └── Services/AppHost         宿主门面（装配/启停/热更/释放/上报闸门）
 └── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
-native/KxSecurityNative/         授权核（纯 C++ x64 DLL：指纹/验签/状态机/水位/多点校验/自校验/反调试）
 00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/ + KxSecurityNative.dll）
 Docs/                            调研与设计文档（唯一事实来源）
-scripts/                         build-release.ps1（发布加固链）/ build-native.ps1（native 构建）
+scripts/                         build-release.ps1（发布加固链）/ obfuscar.xml（宿主混淆配置，随仓库入库）
 tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
 tests/LicenseNativeTests/        授权核 native 对照/回归（35 断言）
 tools/MesSimulator/              MES 模拟器（无 MES 时联调）
 tools/UiShot/                    离屏截图（README 用）
-tools/IntegritySigner/           构建期完整性清单签名工具（不随包）
 tools/make_icon.py               图标生成脚本
+（原生授权核源码 / native 构建 / 完整性签名 / 全部加固脚本都在子模块 ThirdParty/Kaleidoscope，
+  路径口径见下方「授权门禁与原生授权核」与「Release 加固发布」小节）
 ```
 
 **分层红线**：
@@ -414,6 +414,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 日期卡片「上午/下午」标签、底部预览文字比同行按钮/大字高几像素（不居中） | 这两个是**显式设了 `Height` 的 `TextBlock`**：文字从内容区顶部排，`VerticalAlignment=Center` 只决定元素在父容器里怎么摆，管不到文字在自身高度内居中 | 套一层同尺寸 `Grid`（`Background=Transparent` 才有整格命中热区），`TextBlock` 不设 `Height`、靠 `VerticalAlignment=Center` 真正居中（库内 `KxDateTimePicker.PlaceCenteredText`）；WinForms 用 `Label`+`MiddleCenter` 无此坑 |
 | Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给 |
 | 弹窗离按钮太远（设置菜单从贴钮变成下方一大截） | `KxShadowCard` 把阴影留白算进 Popup 外框，`Popup` 的 `HorizontalOffset`/`VerticalOffset` 原点变成外框（含留白）左上角；沿用无留白时代的 -343 / 6 会让可见卡片向右、向下各偏 36px。**留白必须补偿**：以 0.0.33 无留白卡片位置 `-343 / 6` 为准，各减去 `ShadowMargin=36` → `-379 / -30`（见 `MainWindow.xaml` 的 `SettingsPopup`），不可直接抄原偏移 |
+| 切到「工位映射 / 通用配置 / 调试助手」等不在顶栏的页面后，三个导航 tab 文字已恢复灰色，但选中胶囊仍停在上一 tab | 库 `KxLiquidGlassBar.OnIsActiveChanged` 原先只在 `IsActive` 变 `true` 时发 `ActiveElementChanged`；无导航页会把三个 tab 的 `IsActive` 依次置 `false`，导航条收不到通知不会重新扫描（`OnAnyActiveElementChanged` 从未被触发），胶囊停在旧项 | 库 V2.11.2 起 true/false 都发信号，`UpdateActiveTarget` 扫到无激活项时把目标宽置 0 立即收起胶囊；宿主不需要再加占位 `IsActive` 绑定。新增任何 `KxLiquidGlassBar` 场景若出现"无选中态"，先查库是否更新到含此修复的版本 |
 | 设备编辑弹窗把口数从 8 改到 16，新增的 8~15 口显示灰色「未启用」且点不动 | 勾选暂存表被 `AntennaMask` 填满了 32 位（新建设备掩码只有低 8 位是 1，高 24 位是 0），"新增口默认启用"的分支永远走不到 | 只把**当前口数范围内**的掩码位读进暂存表，其余口不在字典里，重建时才会走 `on = true`。改口数逻辑集中在 `DeviceEditorViewModel.RebuildAntennas`，不要在别处另存一份 |
 | 弹窗（设备编辑 / 通用确认）内容多了被裁、底部按钮区浮在内容上或出滚动条 | 窗口写死 `Height`，内容随数据/权限/口数变化就超 | 内容高度会变的弹窗一律 `Width` 固定 + `MinHeight/MaxHeight` + `SizeToContent="Height"`；内容里已有 `ScrollViewer` 时超 `MaxHeight` 自动滚动，不要靠写死高度猜 |
 | 激活弹窗点「复制设备码」报 `OpenClipboard 失败（0x800401D0 / CLIPBRD_E_CANT_OPEN）` | Windows 剪贴板是独占资源，远程桌面同步/聊天软件等短暂占用时 WPF `Clipboard.SetText` 直接抛异常；旧代码 catch 里紧跟着立刻再试一次，占用没释放必然再失败 | 统一走 `Services/ClipboardService.TrySetText/TryGetText`（外层 10 轮 × 60ms）；仍失败时 VM 发 `SelectDeviceCodeRequested`，弹窗把设备码输入框聚焦并 `SelectAll()`，用户按 Ctrl+C 即可手动复制，不再把原始 COM 异常糊满屏幕（v0.0.43） |
@@ -423,6 +424,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 点「打开目录」打开的是"文档"文件夹，不是日志目录 `data\logs` | 配置写 `data/logs`（正斜杠），`Path.Combine` 原样保留成 `...\data/logs` 混斜杠；`Process.Start("explorer.exe", "\"" + dir + "\"")` 走命令行，explorer 解析不了混斜杠路径 → 退回默认"文档"。目录带尾反斜杠时 `"...\"` 的引号还会被转义吃掉参数 | 打开目录一律走 `App/Services/ShellFolders.Open(dir)`（ShellExecute 直接开目录，不拼 explorer 参数）；目录路径按 `Path.GetFullPath` 规范化（`DailyFileLogger` 构造里已做）再交给界面/日志。**禁止再写 `Process.Start("explorer.exe", ...)` 拼参数**（v0.0.57） |
 
 | 界面/日志再次出现「日志级别」「[INFO]」「ErrorLog.txt」 | v0.0.61 已按用户要求彻底移除等级机制（原 `DailyFileLogger` 按 `MinLevel` 分 RunLog/ErrorLog，界面按级别筛选、着色） | 日志不分等级：`DailyFileLogger` 只有 `Write(string)` / `Write(string, Exception)`，统一追加到 `{日期}RunLog.txt`（行首只有 `yyyy-MM-dd HH:mm:ss.fff`，无 `[INFO]` 标记）；`LogEntry` 只有 `Time`/`Message`，界面只按关键词筛选；`Logging.MinLevel` / 设置页最低级别 / 级别列等均已删除，`CleanupOldFiles` 仍清理历史遗留的 RunLog/ErrorLog。新日志一律 `_logger.Write` / `LocCore` 文案 |
+| 主窗在小屏 / 125% 缩放下启动顶栏与窗口按钮出屏 | 主窗 XAML 写死设计尺寸 1440×900 且 `CenterScreen`，工作区更小时仍按设计尺寸居中（实测 1920×1080@125% 工作区 1536×824 DIP，窗口 1440×882 顶部 -38；1366×768 更高过工作区） | `MainWindow.OnSourceInitialized` 调库内 `KxScreenFit.ClampToScreen(this, KxScreenFit.WorkingArea(this))`（只缩不放、夹进所在屏工作区；大屏保持设计尺寸）。主窗不要调 `FitDialog`（那是弹窗的等比缩放，会缩到 1152 宽把 1440 排版挤坏）；`MainWindow.xaml.cs` 只 using System.Windows，写 `EventArgs` 需补 `using System;`（v0.0.69） |
 | 日志里反复刷「读到疑似非本线标签」告警 | ASCII 文本标签（如 `CUX_PMES041M`）按十进制解出超长数会被 `carrierMaxLength=8` 拦截，旧版 `TagPipeline.NoticeInvalidCarrier` 会节流告警 | 已删告警与节流字段（只保留 `_invalidCarrier` 计数 + `TagSkipped` 事件，不写日志、不通知、不产生记录）；`carrierMaxLength` 拦截本身不动 |
 | 总览设备卡片断线时只显示「断线」，看不到天线口启用数；口数分母还写死 `/8` | `DeviceTileViewModel.AntennaText` 把状态和数字塞进一个字段（断线/停用返回状态词），在线才显示 `6/8`；分母硬编码 8 | 数字与状态分开：`AntennaText` 常显 `启用口数/总口数`（分母用 `ReaderConfig.EffectiveAntennaCount`，只数 `Index < 总口数` 的映射行），状态挪到 `StatusText` 放第二行 IP 右侧；数字前加自绘射频图标（`AntennaGlyph`/`AntennaDot`，16 网格 Path，**不要用三角塔**——13px 下会被看成警告标志 ⚠）；图标颜色走 `DataTrigger`（在线灰/断线红/停用灰） |
 
@@ -457,8 +459,12 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 授权门禁与原生授权核（v0.0.63 起，改采集起停 / 授权 / 发布加固前必读）
 
-> 授权核：`native/KxSecurityNative/`（纯 C++ x64 DLL `KxSecurityNative.dll`，`kx_security.cpp` +
-> `include/kx_license_api.h` + `.def` 序号 NONAME 导出）。托管侧只剩薄封装：
+> 授权核与全部加固脚本都在子模块 `ThirdParty/Kaleidoscope`（宿主不再保留任何副本）：
+> `native/KxSecurityNative/`（纯 C++ x64 DLL `KxSecurityNative.dll`，`kx_security.cpp` +
+> `include/kx_license_api.h` + `.def` 序号 NONAME 导出）、`Tools/build-native.ps1`（三档构建）、
+> `Tools/obfuscate-host.ps1` + `Tools/obfuscate.xml`（通用宿主混淆入口与库内模板）、
+> `Tools/make-integrity.ps1` + `Tools/IntegritySigner/`（清单生成与签名）、`Tools/harden-release.ps1`（加固统一入口）。
+> 托管侧只剩薄封装：
 > `ThirdParty/Kaleidoscope/Kaleidoscope/Security/{KxNative,LicenseGate,LicenseCodec}.cs`（`LoadLibraryEx` 绝对路径 +
 > 序号 `GetProcAddress` + 手动封送）；`LicenseCodec.Full.cs` / `LicenseIssuerCore.cs` 只供签发工具与
 > IntegritySigner 源码链接，**绝不编进主库/发布包**；`LicenseStateIni.cs` 已删（文件读写也在 native）。
@@ -476,14 +482,34 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **激活成功入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`；仅 `_licenseBlocked && CheckFeature(1)` 才 `_host.Start()`；用户主动暂停（`ToggleCollecting` 清 `_licenseBlocked`）激活后不擅自拉起 |
 | **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 开激活窗，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
 | **Release 自校验** | 发布包 native 是 `KX_RELEASE_GUARD` 版：`KxLicInit/Refresh/CheckFeature/IsAllowed/SelfCheck` 校验 exe 同目录 `integrity.dat`（7 个自家文件 SHA256 + ECDSA P-256 清单签名，5 分钟缓存，短暂读盘失败允许下次 Refresh 重试）+ 反调试（软失败，200–800ms 限频延迟）。失败返回 `KXLIC_ERR_INTEGRITY`（-6）；托管 `Refresh` 把状态落 `NotActivated`、`LastReason=授权校验未通过…`，采集/上报全被拒。**不要**让 guard 失效后在 Debug 下测试发布包 |
-| **开发 / 发布 native** | `scripts/build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-obf`。脚本用命名互斥量串行（dotnet 并行可能重复触发）+ 源指纹 stamp 增量；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests 构建前自动调用并把 DLL 拷到输出目录 |
-| **完整性清单** | `tools/IntegritySigner` 用 `tools\LicenseIssuer` 私钥签 `integrity.dat` 的 `SIG ` 行之前文本：首行 `RFIDPOSTPRO-INTEGRITY-V1`，每行 `<sha256 lowercase>  <filename>`，末行 `SIG <base64>\n`；受保护文件固定 7 个（exe + Domain/Infrastructure/Business + Kaleidoscope + Kaleidoscope.UI + KxSecurityNative）。**签名顺序**：构建 → 混淆 → guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
+| **开发 / 发布 native** | `ThirdParty\Kaleidoscope\Tools\build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-obf`。脚本用命名互斥量串行（dotnet 并行可能重复触发）+ 源指纹与产物哈希**双行** stamp 增量（防 Debug/Release 共用 `-OutDir` 时误跳过）；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests 构建前自动调用并把 DLL 拷到 `00_ExeBuild` |
+| **完整性清单** | `ThirdParty\Kaleidoscope\Tools\IntegritySigner`（由 `Tools\make-integrity.ps1` 调用、`harden-release.ps1` 串链）用 `tools\LicenseIssuer` 私钥签 `integrity.dat` 的 `SIG ` 行之前文本：首行 `RFIDPOSTPRO-INTEGRITY-V1`，每行 `<sha256 lowercase>  <filename>`，末行 `SIG <base64>\n`；受保护文件固定 7 个（exe + Domain/Infrastructure/Business + Kaleidoscope + Kaleidoscope.UI + KxSecurityNative）。**签名顺序**：构建 → 混淆 → guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
 | **代码签名** | `build-release.ps1` 默认用自签开发证书 `%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`（首次自动生成，密码默认 `rfidpostpro-dev`）；正式发布传 `-CertPfx/-CertPwd` 或环境变量 `RFID_SIGN_PFX`/`RFID_SIGN_PWD` 并加 `-TimestampUrl`；`-SkipSign` 可跳过。自签在客户机默认不受信任，当前仅打通流程 |
 | **Mock 开关** | 公开的 `LicenseBridges.IsMockLicensedProvider` / `IsMockLicensed` 已删除（v0.0.63）；**不要**以任何形式加回"运行时放行开关"或把判定搬回托管 |
 | **文案国际化** | 授权门禁新增日志/通知/提示已收进 `_keys.json`（1743 条）且 7 个语言包补齐；动态文案（胶囊 Text/ToolTip）存字段 `_licenseNotice*`，切语言由 `OnLanguageChanged()` → `RefreshTopBar()` 重算，不要只调一次 `Loc.T` 存死 |
 | **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭；`tests/LicenseNativeTests` 开头即设 0 按真实状态机断言）；Release 无该兜底，未激活即拦截。验证未激活锁采集用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
 | **改 native 的红线** | 导出函数用 `.def` 序号（1..15）+ `NONAME`，序号是 `KxNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、`KxNative.cs`。改动后跑 `tests/LicenseNativeTests`（35 断言）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效 |
 | **反调试/自校验的坑** | 只做保守检测（系统 API，不扫进程/模块名）；命中走软失败不崩；远程桌面/杀软/VM 不应误报。`integrity.dat` 变更后必须重跑 `build-release` 重新签清单，不能只改生成器；`integrity.dat` 本身不要进仓库（发布时生成） |
+| **宿主混淆入口（库工具）** | 宿主不再自带混淆脚本：`scripts\obfuscar.xml`（本仓库唯一维护的混淆配置，占位符 `%IN_PATH%/%OUT_PATH%/%LOG_FILE%/%FRAMEWORK_PATH%`）+ 库 `ThirdParty\Kaleidoscope\Tools\obfuscate-host.ps1`（替换占位符 → 跑 Obfuscar → 断言「敏感明文消失 / 契约名保留 / 禁止名不存在」）。换项目接入只写自己的 obfuscar.xml，脚本零改动。本项目把 `Kaleidoscope.dll` 一起全量改名，因此 `harden-release.ps1` 必须带 `-AllowRenamedPublicApi`；native 必须先在 release-obf 里产出并完成 signtool 签名，再带 `-SkipNative` 调 harden 生成清单（否则签完又被重编，哈希对不上） |
+
+## 角色权限与调试助手（v0.0.68 起，改权限/页面入口前必读）
+
+> 权限口径**单点定义**在 `Domain/Entities/UserAccount.cs` 的 `UserRolePolicy`，页面门禁与回归用例共用它，
+> 不要在各处另写 `Role == Developer` 判断。
+
+| 能力 | 允许角色 | 口径 |
+| --- | --- | --- |
+| 调试助手（通信体检 / 报文抓包 / **手动 MES 上报**） | dev + admin | 现场负责人要能自己排查「MES 通不通 / 读写器连不连上」，不必每次等厂商到场（`UserRolePolicy.CanUseDiagnostics`） |
+| 工位映射 / 通用配置 / 项目档案导入导出 / 用户管理 | 仅 dev | 属「建线改配置」：改错映射整线读点错位、导入档案整份覆盖配置（`UserRolePolicy.CanUseDeveloperTools`） |
+
+- `MainViewModel.CanUseDiagnostics` 是唯一绑定口：页面切换（`SelectedPage`）、账号变化回落（`SetCurrentUser`）、
+  设置菜单显隐三处都接它；`CanUseDiagnostics` 必须在 `SetCurrentUser` 的 `RaiseAll` 里通知，否则登录后菜单不刷新。
+- 设置菜单把「调试助手」放在「排障」分组（角色胶囊「排障」/ `Tone=Info`），不再放「配置（仅 dev）」区。
+- **手动 MES 上报**（调试助手 → MES 上报 → 「手动上报」）：手输载体号 + 工位号，按**生产同一套上行模板**组帧
+  （`MesSelfTest.TryBuildManualReportBody` → `MesMessageCodec.BuildUpText`；模板 / 编码 / 行结束符 / 成败关键字全取当前配置），
+  独立 TCP 连接发一帧并显示 MES 回复原文 + 本次发送字节。**不写采集记录、不进待上报队列、不改配置**；
+  发送前 `PauseMesForDiagnostics()`、跑完 `ResumeMesAfterDiagnostics()`（服务端常限制单连接，否则第二条连接会被 RST 误判成连不上）。
+  结论语气只看 `MesSelfTestResult.Tag`，不看中文文案。
 
 ## 复用通讯库的控件（V2.6.1 起）
 
@@ -559,7 +585,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.66**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.69**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -704,8 +730,8 @@ dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj
 dotnet build tests\LicenseNativeTests\LicenseNativeTests.csproj
 tests\LicenseNativeTests\bin\Debug\net472\LicenseNativeTests.exe
 
-# 单独构建 native 授权核（默认输出 00_ExeBuild\KxSecurityNative.dll；ReleaseGuard 只给发布链）
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-native.ps1 -Configuration Debug
+# 单独构建 native 授权核（库内脚本，默认输出到子模块 bin 目录；ReleaseGuard 只给发布链）
+powershell -NoProfile -ExecutionPolicy Bypass -File ThirdParty\Kaleidoscope\Tools\build-native.ps1 -Configuration Debug -OutDir 00_ExeBuild
 
 # MES 模拟器（无 MES 时联调上报与重发）
 dotnet build tools\MesSimulator\MesSimulator.csproj

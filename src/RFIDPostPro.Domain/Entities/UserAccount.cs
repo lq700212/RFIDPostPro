@@ -55,4 +55,31 @@ namespace RFIDPostPro.Domain.Entities
         /// </summary>
         public bool BuiltIn { get; set; }
     }
+
+    /// <summary>
+    /// 角色 → 功能页权限（纯判定，无 UI 依赖：MainViewModel 与回归用例共用同一口径）。
+    ///
+    /// <para>
+    /// 【为什么调试助手放开给 admin】现场负责人（admin）也要用「通信体检 / 报文抓包 /
+    /// MES 手动上报」排查通讯问题；只给 dev 会让每次排查都要等厂商到场。
+    /// </para>
+    /// <para>
+    /// 【工位映射 / 通用配置 / 项目档案仍只给 dev】这些是「建线改配置」：
+    /// 改错映射会让整线读点错位、导入档案会整份覆盖配置，不属于现场临时排障动作。
+    /// </para>
+    /// </summary>
+    public static class UserRolePolicy
+    {
+        /// <summary>调试助手（通信体检 / 报文抓包 / MES 手动上报）：dev 与 admin 可用。</summary>
+        public static bool CanUseDiagnostics(UserRole role)
+        {
+            return role == UserRole.Developer || role == UserRole.Admin;
+        }
+
+        /// <summary>开发者工具（工位映射 / 通用配置 / 项目档案导入导出）：仅 dev。</summary>
+        public static bool CanUseDeveloperTools(UserRole role)
+        {
+            return role == UserRole.Developer;
+        }
+    }
 }

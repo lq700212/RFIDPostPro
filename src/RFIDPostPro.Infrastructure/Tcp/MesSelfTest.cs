@@ -216,6 +216,63 @@ namespace RFIDPostPro.Infrastructure.Tcp
         }
 
         // =====================================================================
+        // ⓪ 手动上报组帧（调试助手「手动上报」用，纯函数可单测）
+        // =====================================================================
+
+        /// <summary>
+        /// 把界面手输的载体号 / 工位号按<b>生产同一套上行模板</b>组帧。
+        ///
+        /// <para>
+        /// 【为什么复用 <see cref="MesMessageCodec.BuildUpText"/> 而不另写模板】
+        /// 现场要验证的就是生产报文本身：另起一套模板会出现「手动测试通过、生产仍失败」的假绿。
+        /// 这里只额外填载体号/工位号与读取时刻，天线/读写器/EPC/RSSI 留空——
+        /// 模板若引用这些占位符会渲染成空串，与生产缺数据时的行为一致。
+        /// </para>
+        ///
+        /// <para>
+        /// 【不写采集记录、不进上报队列】本方法只产出一段文本；真正发送走
+        /// <see cref="Run"/>（独立 TCP 连接），所以测试帧不会污染数据查询与生产队列。
+        /// </para>
+        /// </summary>
+        /// <param name="carrier">载体号（不含 X 前缀，保留前导零）</param>
+        /// <param name="station">工位号（可带 _1 出站后缀）</param>
+        /// <param name="mes">MES 配置（模板/编码/关键字都取自它；null = 出厂默认）</param>
+        /// <param name="sequence">{seq} 占位符用的流水号</param>
+        /// <param name="body">组好的报文正文（不含行结束符）</param>
+        /// <param name="error">校验失败原因（成功时为 null）</param>
+        public static bool TryBuildManualReportBody(string carrier, string station, MesSettings mes,
+            long sequence, out string body, out string error)
+        {
+            body = string.Empty;
+            error = null;
+
+            string c = (carrier ?? "").Trim();
+            if (c.Length == 0) { error = LocCore.T("载体号不能为空"); return false; }
+
+            string s = (station ?? "").Trim();
+            if (s.Length == 0) { error = LocCore.T("工位号不能为空"); return false; }
+
+            ReadRecord record = new ReadRecord
+            {
+                CarrierId = c,
+                StationId = s,
+                StationName = string.Empty,
+                ReaderId = string.Empty,
+                ReaderName = string.Empty,
+                Antenna = 0,
+                ReadAt = DateTime.Now,
+                Direction = ReadDirection.In,
+                RawEpc = string.Empty,
+                RssiDbm = null,
+                Sequence = sequence
+            };
+
+            body = MesMessageCodec.BuildUpText(record, mes ?? new MesSettings(), sequence);
+            if (string.IsNullOrWhiteSpace(body)) { error = LocCore.T("模板为空"); return false; }
+            return true;
+        }
+
+        // =====================================================================
         // ① 对真 MES 自测（独立 TCP 连接）
         // =====================================================================
 
