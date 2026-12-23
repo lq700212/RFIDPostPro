@@ -253,7 +253,7 @@ namespace RFIDPostPro.Business
             {
                 Interlocked.Increment(ref _suppressed);
                 RaiseSkipped(reader, tag, TagSkipStage.Suppressed,
-                    LocCore.F("{0} 读点「{1}」仅采集、不上报", carrierId, PointLabel(mapping)));
+                    LocCore.F("{0} 读点「{1}」仅采集、不上报", carrierId, PointLabel(mapping)), carrierId);
                 return null;
             }
 
@@ -266,7 +266,7 @@ namespace RFIDPostPro.Business
                     if (_routeBlock)
                     {
                         Interlocked.Increment(ref _routeBlocked);
-                        RaiseSkipped(reader, tag, TagSkipStage.RouteBlocked, violation);
+                        RaiseSkipped(reader, tag, TagSkipStage.RouteBlocked, violation, carrierId);
                         return null;
                     }
 
@@ -283,14 +283,14 @@ namespace RFIDPostPro.Business
                 if (_dedup != null && !_dedup.TryAccept(carrierId, stationId, _window))
                 {
                     Interlocked.Increment(ref _dedupRejected);
-                    RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在时间窗内已上报", carrierId));
+                    RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在时间窗内已上报", carrierId), carrierId);
                     return null;
                 }
             }
             else if (!_presence.ShouldReport(carrierId, stationId, tag, reader, now, out state))
             {
                 Interlocked.Increment(ref _dedupRejected);
-                RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在场期间不重复上报", carrierId));
+                RaiseSkipped(reader, tag, TagSkipStage.Duplicate, LocCore.F("{0} 在场期间不重复上报", carrierId), carrierId);
                 return null;
             }
 
@@ -408,7 +408,8 @@ namespace RFIDPostPro.Business
             catch { }
         }
 
-        private void RaiseSkipped(ReaderConfig reader, TagReply tag, TagSkipStage stage, string reason)
+        private void RaiseSkipped(ReaderConfig reader, TagReply tag, TagSkipStage stage, string reason,
+            string carrierId = null)
         {
             EventHandler<TagSkippedEventArgs> handler = TagSkipped;
             if (handler == null) return;
@@ -417,6 +418,7 @@ namespace RFIDPostPro.Business
             e.ReaderId = reader == null ? null : reader.Id;
             e.Antenna = tag == null ? -1 : tag.Antenna;
             e.RawEpc = tag == null ? null : tag.Epc;
+            e.CarrierId = carrierId;
             e.Stage = stage;
             e.Reason = reason;
 

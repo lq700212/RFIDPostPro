@@ -457,6 +457,10 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 发布包启动报 `Unable to load DLL 'SQLite.Interop.dll'` / 混淆包启动失败 | Obfuscar 只处理顶层文件，不会复制子目录的 `x64\x86` interop；发布链打包 / 校验 / 哈希清单也只扫顶层 | `scripts\build-release.ps1` Step 5 混淆后复制 `x64/x86\SQLite.Interop.dll` 到 `$obfDir`（缺少即失败，混淆后 golden 会跑仓储测试）、Step 6 复制到 `$stageDir` 并校验存在；文件数统计 `-Recurse -File`；Step 9 `SHA256SUMS` 递归输出相对路径（如 `x64/SQLite.Interop.dll`）；interop 不签名、不进 `integrity.dat` |
 | 跨天 / 终点那分钟的记录查不到，或 `0028` 查不出来 | 时间字段是文本，终点若直接 `ReadAt <= To` 会把终点整分钟排除；载体输入带 `X` 前缀或前后空格会匹配失败 | 时间统一 `yyyy-MM-dd HH:mm:ss.fff` 文本（InvariantCulture 本地时间，字典序=时间序）；范围终点用 `To + 1min - 1tick`（`DateTime.MaxValue` 加保护）；载体先 `Trim()`、去前导 `X/x`，用 `instr(CarrierId,@carrier) > 0`（区分大小写） |
 | 多线程同时写 / 读 `read-records.db` 抛 `database is locked` | SQLite 单文件，多连接并发写会锁表 | 写全部走 `KxSqliteStore` 单写线程队列（`EnqueueInsert/EnqueueUpdate` 非阻塞）；读走只读短连接（BusyTimeout=5000ms）；`CleanupBefore` 走 Solo 独占事务；库未就绪/入队失败返回 false 安全降级，不抛异常 |
+| 现场说读写器没指示灯、读码读不到时分不清天线有没有感应 | 业务日志只在"去重后生成记录"时写一行，读到了但被映射/过滤/去重丢弃时现场什么都看不到；抓包要手动开开关且 240 帧/秒噪声大 | 齿轮菜单「排障 → 天线感应」的灯墙页：订阅轮询层语义事件 `AppHost.TagObserved`（在进入 `TagPipeline` **之前**发出，被丢弃的标签也亮）/ `AppHost.AntennaPolled`（成功与失败都报，失败带 `Ok/Error`），**不订阅抓包事件**。状态用英文枚举 `State`（Lit/Polled/Fault/Idle/Offline/Disabled）驱动 `DynamicResource` 配色，状态文案由 VM 属性按 `Loc.T` 现算；事件只入 `ConcurrentQueue`、UI 200ms 批量刷新，离页退订停表（v0.0.71） |
+| 灯墙设备筛选成单台后顶部统计仍显示全部设备、最近感应混着别的设备 | 汇总/明细最初一直遍历 `_allGroups` 与全局列表 | 统计遍历筛选后的 `Groups`；最近感应保留 `_allRecentHits` 全量历史，`ApplyFilter` 按当前设备重建可见 `RecentHits`（最多各 100/200 条），累计感应按可见灯格 `HitCount` 累加（v0.0.71） |
+| 灯墙「等待轮询」在被动接收模式永远不变成「待感应」 | 被动接收没有轮询命令，永远没有 `AntennaPolled` 成功事件 | 配置重建时把 `InventoryModeValue == Passive` 带给灯格，采集运行中且无轮询记录时显示 `Polled`（待感应）；详见 `SenseLampViewModel.Refresh`（v0.0.71） |
+| `tools/UiShot` 一启动就抛「未找到字段 RecordsViewModel._all」 | v0.0.70 记录改为 SQLite 后 `DemoSeeder.SeedRecords` 仍在写已删除的内存 `_all` | `SeedRecords` 改走 `host.ReadRecords.EnqueueInsert` 写 harness 自己的 `data\read-records.db`（启动前删除旧库、写后等 `Query().TotalCount >= 280`）再调真实 `DoQuery`；不要再去反射旧字段（v0.0.71） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -468,7 +472,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 重连失败日志只有「设备三」，不知道是哪台/是不是 IP 配错 | `ConnectionMonitor` 只用了 `Config.Name` | 重连成功/失败日志一律带 `Config.AddressText`（TCP 显示 `IP : 端口`，串口显示 `COM3 @ 115200`） |
 | 报文流显示"设天线 1 却读到天线 2/3 的标签"、盘存结束帧恒 `07` | 设备一固件在设天线后仍轮转全部天线（或工作在自动模式）；设备二严格回显所设天线号 | 软件按**应答里的天线号**归属工位，映射结果正确，不要改成"按当前轮询天线归属"；要求严格单口轮询时先核对设备工作模式/固件，或改用快速轮询 |
 | MES 默认配置下发出去没有换行、按行读收不到；下行 `ReplyReceived` 永不触发、上报一直超时 | 默认 `mes.lineEnding = "\r\n"` 是真实控制字符，`TextTemplate.ResolveLineEnding` 先 `Trim()` 把 CR/LF 截成空串；`MesClient.SendLine` 发送时也没补行结束符 | 先判原始字符串含真实 `\r`/`\n` 就直接返回再 `Trim`；上行发送走 `MesMessageCodec.WithLineEnding`（TCP/串口按配置补，已带不重复、留空不补；HTTP 只发正文）。记录 `MessageText` 与界面显示仍是不带结束符的正文（v0.0.41） |
-| 现场日志看不到每次读了什么/上报了什么（旧版有 `上传数据 @X...`），或日志里全是十六进制 | 通用化后记录只在数据查询页，逐条成功记录没写进日志；旧版基线是十进制日志 | 用 `OperationLog` 写三条 INFO：`读到标签：X0028 @ 4106_1（设备一/天线3）`（闸门关加「未上报」）、`上传数据/重发数据 @X...`、`服务器回复数据  REC@...`；日志不输出原始 EPC 十六进制（留在 `RawEpc` / 导出 / 调试助手），只在去重后生成记录时写，避免刷屏（v0.0.42） |
+| 现场日志看不到每次读了什么/上报了什么（旧版有 `上传数据 @X...`），或日志里全是十六进制 | 通用化后记录只在数据查询页，逐条成功记录没写进日志；旧版基线是十进制日志 | 运行日志用 `OperationLog` 带前缀整句输出：`【读到标签】：X0028 @ 4106_1（设备一/天线3）`（闸门关加「未上报：上报闸门关闭」）、`【上传MES成功】：@X...` / `【重发MES成功】：@X...`、`【MES回复成功】：REC@...` / `【MES回复失败】：ERR@...`、`【上传MES心跳成功】：ALIVE`；日志不输出原始 EPC 十六进制（留在 `RawEpc` / 导出 / 调试助手），只在去重后生成记录时写，避免刷屏（v0.0.71 前缀口径） |
 | MES 断开日志只有固定文案，现场看不出是谁先断的、活了多久 | `RaiseMesState` 只打「连接已断开，后台将持续自动重连」，不像设备断开带原因；只能靠抓包，而抓包只能看到发送方向 | 断开日志带 `_mesClient.LastError`（对端关闭连接 / 接收失败 / 发送失败 / 连接失败）+ 存活时长（`_mesConnectedAt`，区分互踢与空闲超时）；主动 `Disconnect`/`Dispose` 清空 `_lastError`，无原因写「未记录，多为主动断开」（v0.0.44） |
 | MES 自测弹窗在 1366×768 / 1024×768 工控机上顶出屏幕、底部「开始自测」点不到 | 弹窗 `MaxHeight="780"` 写死：1920×1080 上没事，768 高工控机工作区只有约 728，窗口居中后上下被任务栏/屏幕边缘裁掉 | 内容高度会变的弹窗用 `Width` 固定 + `SizeToContent="Height"` + `ScrollViewer`，构造里再把 `MaxHeight` 夹到 `SystemParameters.WorkArea.Height - 24`；不要写死 `Height` 或只靠滚动条（`MesSelfTestDialog.xaml.cs`，v0.0.45） |
 | MES 自测跑完后某一步偶尔又变回「自测中」/被旧进度覆盖 | `UiInvoke` 是 `DispatcherPriority.Background`，后台步进回调可能晚于 `await` 续体（Normal 优先级）到达，`Finish` 写完最终态后迟到的 `Running` 又盖回去 | 进度回调闭包带运行序号 + 校验 `IsRunning`，`Finish` 放在 `finally` 置 `IsRunning = false` 之前（同一 UI 线程同步连续，迟到回调必被拦）；`OnStep` 不碰结论条（`MesSelfTestViewModel`，v0.0.45） |
@@ -531,6 +535,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 能力 | 允许角色 | 口径 |
 | --- | --- | --- |
 | 调试助手（通信体检 / 报文抓包 / **手动 MES 上报**） | dev + admin | 现场负责人要能自己排查「MES 通不通 / 读写器连不连上」，不必每次等厂商到场（`UserRolePolicy.CanUseDiagnostics`） |
+| 天线感应灯墙（只读观测 / 现场测试） | 所有角色（含未登录） | 不写配置、不另开连接、不影响采集，只把生产轮询的 `TagObserved` / `AntennaPolled` 画成设备 × 天线口灯墙；现场任何人员都要能确认天线有没有感应（`MainViewModel.IsSensePageSelected` 不设权限拦截；设置菜单所有角色可见） |
 | 工位映射 / 通用配置 / 项目档案导入导出 / 用户管理 | 仅 dev | 属「建线改配置」：改错映射整线读点错位、导入档案整份覆盖配置（`UserRolePolicy.CanUseDeveloperTools`） |
 
 - `MainViewModel.CanUseDiagnostics` 是唯一绑定口：页面切换（`SelectedPage`）、账号变化回落（`SetCurrentUser`）、
@@ -616,7 +621,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.70**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.71**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

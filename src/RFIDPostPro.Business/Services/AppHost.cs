@@ -235,6 +235,12 @@ namespace RFIDPostPro.Business
         /// <summary>标签被管道丢弃（未映射 / 被过滤 / 解析失败 / 重复）。诊断页用。</summary>
         public event EventHandler<TagSkippedEventArgs> TagSkipped;
 
+        /// <summary>轮询观察到一张标签（天线感应灯墙用；不依赖抓包开关）。</summary>
+        public event EventHandler<TagObservedEventArgs> TagObserved;
+
+        /// <summary>某天线口完成一次轮询（天线感应灯墙用；不依赖抓包开关）。</summary>
+        public event EventHandler<AntennaPolledEventArgs> AntennaPolled;
+
         /// <summary>日志条目（界面日志页）。</summary>
         public event EventHandler<LogEntry> LogWritten;
 
@@ -383,6 +389,11 @@ namespace RFIDPostPro.Business
             // 这里不要再直接订阅：两处都转 RaiseMesState 会让每次状态变化执行两遍，
             // 日志里同一毫秒出现两行"MES 服务器 已连接"（v0.0.25 现场日志实测）。
             _mesClient.ReplyReceived += OnMesReply;
+            _mesClient.AliveSent += (s, aliveText) =>
+            {
+                DailyFileLogger logger = _logger;
+                if (logger != null) logger.Write(OperationLog.FormatAlive(aliveText));
+            };
 
             // —— 读写器客户端 + 轮询器 ——
             for (int i = 0; i < _settings.Reader.Devices.Count; i++)
@@ -413,6 +424,8 @@ namespace RFIDPostPro.Business
                     if (e == null) return;
                     RaiseTrace(e.IsSend, e.ReaderId, e.Raw, e.Note, e.IsAbnormal, e.IsChecksumFailure);
                 };
+                poller.TagObserved += (s, e) => RaiseTagObserved(e);
+                poller.AntennaPolled += (s, e) => RaiseAntennaPolled(e);
                 poller.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
                 client.Notice += OnReaderNotice;
 
@@ -853,13 +866,14 @@ namespace RFIDPostPro.Business
             // 回包也进诊断（无论抓包开关，回包量不大）
             if (e == null) return;
 
-            // 运行日志留一行回复原文（十进制报文，如 REC@X0028&4106_1:OK / ERR@...）
-            if (_logger != null && !string.IsNullOrWhiteSpace(e.RawLine))
-                _logger.Write(OperationLog.FormatMesReply(e.RawLine));
-
             MesReply reply = e.Reply;
             if (reply == null)
                 reply = MesMessageCodec.ClassifyReply(e.RawLine, _settings.Mes, null);
+
+            // 运行日志留一行回复原文：按 REC / ERR 区分成功/失败前缀（认不出的按失败）
+            if (_logger != null && !string.IsNullOrWhiteSpace(e.RawLine))
+                _logger.Write(OperationLog.FormatMesReply(e.RawLine,
+                    reply != null && reply.Result == MesResult.Rec));
 
             RaiseTrace(false, "MES", Encode(e.RawLine),
                 reply == null ? LocCore.T("未识别回包") : LocCore.F("服务器回复 {0}", reply.Result),
@@ -1085,6 +1099,22 @@ namespace RFIDPostPro.Business
         {
             EventHandler<TagSkippedEventArgs> handler = TagSkipped;
             if (handler == null) return;
+            try { handler(this, e); }
+            catch { }
+        }
+
+        private void RaiseTagObserved(TagObservedEventArgs e)
+        {
+            EventHandler<TagObservedEventArgs> handler = TagObserved;
+            if (handler == null || e == null) return;
+            try { handler(this, e); }
+            catch { }
+        }
+
+        private void RaiseAntennaPolled(AntennaPolledEventArgs e)
+        {
+            EventHandler<AntennaPolledEventArgs> handler = AntennaPolled;
+            if (handler == null || e == null) return;
             try { handler(this, e); }
             catch { }
         }

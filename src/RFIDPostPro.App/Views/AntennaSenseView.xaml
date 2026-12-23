@@ -1,0 +1,540 @@
+<UserControl x:Class="RFIDPostPro.App.Views.AntennaSenseView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RFIDPostPro.App.Services.Localization"
+        xmlns:ui="clr-namespace:Kaleidoscope.UI.Views;assembly=Kaleidoscope.UI"
+        xmlns:vm="clr-namespace:RFIDPostPro.App.ViewModels"
+        xmlns:ctrl="clr-namespace:RFIDPostPro.App.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:AntennaSenseViewModel}"
+        d:DesignWidth="1440" d:DesignHeight="798">
+
+  <!--
+    ==================== 天线感应灯墙（现场测试页） ====================
+
+    【它解决什么】现场读写器没有指示灯，读码读不到时分不清是"天线根本没感应到标签"
+    还是"感应到了但没过业务（映射/过滤/去重/上报）"。这一页把生产轮询的真实结果
+    画成一台设备一组、一个天线口一格：
+      · 绿色 = 刚读到标签（保持几秒，可调）
+      · 灰色 = 轮询正常但空读（待感应）
+      · 红色 = 轮询异常（设天线被拒/无应答、盘存无应答）
+      · 暗色 = 该口未参与轮询（未映射/未启用/未通电）
+      · 离线 = 设备未连接或已停用
+
+    【数据源】订阅 AppHost.TagObserved / AntennaPolled（轮询层语义事件），
+    不依赖抓包开关、不解析原始报文；TagObserved 在进入业务管道之前发出，
+    所以"灯亮"只代表物理层读到了标签（做现场测试正需要这个）。
+
+    【视觉纪律】颜色全部走 DynamicResource（深浅主题自动跟随）；
+    模板内没有任何 {loc:Loc}（改成 VM 属性绑定或原生 DynamicResource），
+    避免模板延迟赋值时拿到 ResourceReferenceExpression 运行期抛异常。
+  -->
+
+  <UserControl.Resources>
+    <Style x:Key="SenseBandHeader" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeplineBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="16,7" />
+    </Style>
+
+    <!-- 灯格卡片：状态色只改背景/边框，文字仍按语义键走 -->
+    <Style x:Key="LampCard" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="5,4" />
+      <Setter Property="Margin" Value="2" />
+      <Setter Property="MinHeight" Value="92" />
+      <Setter Property="SnapsToDevicePixels" Value="True" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Background" Value="{DynamicResource OkDimBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Fault">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Offline">
+          <Setter Property="BorderBrush" Value="{DynamicResource NgBorderBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Disabled">
+          <Setter Property="Opacity" Value="0.55" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 工位号大字 -->
+    <Style x:Key="LampStation" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,1,0,0" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Offline">
+          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Disabled">
+          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 顶部小圆点 -->
+    <Style x:Key="LampDot" TargetType="Ellipse">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Fill" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Polled">
+          <Setter Property="Fill" Value="{DynamicResource InfoBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Fault">
+          <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Offline">
+          <Setter Property="Fill" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Disabled">
+          <Setter Property="Fill" Value="Transparent" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 状态徽标底 -->
+    <Style x:Key="LampBadge" TargetType="Border">
+      <Setter Property="Height" Value="19" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Background" Value="{DynamicResource RowAltBrush}" />
+      <Setter Property="SnapsToDevicePixels" Value="True" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Background" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Fault">
+          <Setter Property="Background" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Offline">
+          <Setter Property="Background" Value="{DynamicResource NgDimBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 状态徽标文字 -->
+    <Style x:Key="LampBadgeText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Foreground" Value="{DynamicResource OnColorBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Fault">
+          <Setter Property="Foreground" Value="{DynamicResource OnColorBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Offline">
+          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Polled">
+          <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 灯格底部一行（载体号 / 失败原因） -->
+    <Style x:Key="LampDetail" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,1,0,0" />
+      <Setter Property="MinHeight" Value="13" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Lit">
+          <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Fault">
+          <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid Background="{DynamicResource BgBrush}">
+    <Grid Margin="20,14,20,12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- ==================== 标题 + 控制条 ==================== -->
+      <Border Grid.Row="0" Style="{StaticResource AppCardPad0}" Margin="0,0,0,8">
+        <StackPanel>
+          <Border Style="{StaticResource SenseBandHeader}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="0" Style="{StaticResource CardIconBox}">
+                <TextBlock Text="&#x25D0;" Style="{StaticResource CardIconText}" />
+              </Border>
+              <TextBlock Grid.Column="1" Text="{loc:Loc '天线感应灯墙'}"
+                         Style="{StaticResource CardTitle}" Margin="9,0,0,0" />
+              <TextBlock Grid.Column="2" Text="{loc:Loc '拿标签靠近天线，对应口会亮灯；只反映天线是否读到标签，不依赖抓包'}"
+                         Style="{StaticResource CardSubtitle}" Margin="12,0,0,0" />
+            </Grid>
+          </Border>
+
+          <Border Padding="14,9">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="196" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="88" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <TextBlock Grid.Column="0" Text="{loc:Loc '设备筛选'}" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="0,0,8,0" />
+
+              <ui:KxSelectBox Grid.Column="1" Style="{StaticResource AppComboBox}"
+                              Height="30" FontSize="13"
+                              ItemsSource="{Binding DeviceOptions}"
+                              SelectedItem="{Binding SelectedDeviceFilter, Mode=TwoWay}"
+                              AutomationProperties.Name="{loc:Loc '筛选要查看的设备'}">
+                <ui:KxSelectBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                  </DataTemplate>
+                </ui:KxSelectBox.ItemTemplate>
+              </ui:KxSelectBox>
+
+              <TextBlock Grid.Column="2" Text="{loc:Loc '保持时长'}" FontSize="12.5"
+                         Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="14,0,8,0" />
+
+              <ui:KxSelectBox Grid.Column="3" Style="{StaticResource AppComboBox}"
+                              Height="30" FontSize="13"
+                              ItemsSource="{Binding HoldOptions}"
+                              SelectedItem="{Binding SelectedHoldOption, Mode=TwoWay}"
+                              AutomationProperties.Name="{loc:Loc '亮灯保持时长'}">
+                <ui:KxSelectBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                  </DataTemplate>
+                </ui:KxSelectBox.ItemTemplate>
+              </ui:KxSelectBox>
+
+              <Button Grid.Column="4" Content="{loc:Loc '清空记录'}"
+                      Style="{StaticResource AppSmallButton}"
+                      Height="30" Padding="12,0" Margin="14,0,0,0"
+                      AutomationProperties.Name="{loc:Loc '清空感应记录'}"
+                      Command="{Binding ClearCommand}" />
+
+              <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding LitSummaryText}" FontSize="12.5"
+                           Foreground="{DynamicResource OkBrush}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="·" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                           Margin="8,0" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding OnlineSummaryText}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="·" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                           Margin="8,0" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding HitSummaryText}" FontSize="12.5"
+                           Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- ==================== 采集停止提示（不遮挡灯墙） ==================== -->
+      <Border Grid.Row="1" Margin="0,0,0,10" Padding="12,8"
+              Background="{DynamicResource WarnDimBrush}"
+              BorderBrush="{DynamicResource WarnBrush}"
+              BorderThickness="1" CornerRadius="9"
+              Visibility="{Binding ShowCollectingWarning, Converter={StaticResource BoolToVis}}">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <ctrl:ChipPresenter Grid.Column="0" Text="{loc:Loc '采集已停止'}"
+                              Tone="Warn" ChipHeight="22" ChipPadding="8,0"
+                              ChipFontSize="11.5" DotSize="6" />
+          <TextBlock Grid.Column="1"
+                     Text="{loc:Loc '灯墙只在采集运行时才有数据。请先启动采集，再拿标签靠近天线测试。'}"
+                     FontSize="12.5" Foreground="{DynamicResource FgBrush}"
+                     VerticalAlignment="Center" TextWrapping="Wrap" Margin="10,0,10,0" />
+          <Button Grid.Column="2" Content="{loc:Loc '启动采集'}"
+                  Style="{StaticResource AppPrimaryButton}"
+                  Height="30" Padding="14,0" FontSize="13"
+                  AutomationProperties.Name="{loc:Loc '启动采集'}"
+                  Command="{Binding StartCollectingCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- ==================== 灯墙（按设备分组） ==================== -->
+      <Grid Grid.Row="2">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False"
+                      Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}">
+          <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="{Binding GroupColumns}" VerticalAlignment="Top" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:ReaderSenseGroupViewModel}">
+                <Border Style="{StaticResource AppCardPad0}" Margin="0,0,10,10">
+                  <StackPanel>
+                    <!-- 设备头 -->
+                    <Border Background="{DynamicResource Panel2Brush}"
+                            BorderBrush="{DynamicResource SeplineBrush}"
+                            BorderThickness="0,0,0,1" Padding="12,7"
+                            ToolTip="{Binding HeaderToolTip}">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="22" Height="22" CornerRadius="7"
+                                Background="{DynamicResource PrimaryDimBrush}">
+                          <TextBlock Text="&#x25D0;" FontSize="11.5"
+                                     Foreground="{DynamicResource PrimaryBrush}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                    Margin="8,0,6,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource FgBrush}"
+                                     TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                          <TextBlock Text="{Binding AddressText}" FontSize="11"
+                                     FontFamily="{DynamicResource Fn.MonoFont}"
+                                     Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="8,0,0,0"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="{Binding EnabledSummaryText}"
+                                   FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ctrl:ChipPresenter Grid.Column="3" Text="{Binding StatusText}"
+                                            Tone="{Binding StatusTone}"
+                                            ChipHeight="21" ChipPadding="8,0"
+                                            ChipFontSize="11.5" DotSize="6" />
+                      </Grid>
+                    </Border>
+
+                    <!-- 天线口灯格：每行最多 8 列（4 口设备 4 列，16 口设备自动两行） -->
+                    <ItemsControl ItemsSource="{Binding Lamps}" Margin="6,5,6,2" Focusable="False">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <UniformGrid Columns="{Binding LampColumns}" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:SenseLampViewModel}">
+                          <Border Style="{StaticResource LampCard}"
+                                  ToolTip="{Binding TooltipText}"
+                                  ToolTipService.InitialShowDelay="250"
+                                  ToolTipService.ShowDuration="20000">
+                            <Grid>
+                              <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                              </Grid.RowDefinitions>
+
+                              <TextBlock Grid.Row="0" Text="{Binding AntennaLabel}"
+                                         FontSize="10.5" Foreground="{DynamicResource MutedBrush}" />
+                              <Ellipse Grid.Row="0" HorizontalAlignment="Right"
+                                       Style="{StaticResource LampDot}" />
+
+                              <TextBlock Grid.Row="1" Text="{Binding StationIdText}"
+                                         Style="{StaticResource LampStation}" />
+
+                              <TextBlock Grid.Row="2" Text="{Binding PointText}"
+                                         FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
+                                         TextTrimming="CharacterEllipsis" />
+
+                              <Border Grid.Row="4" Style="{StaticResource LampBadge}">
+                                <TextBlock Text="{Binding StateText}"
+                                           Style="{StaticResource LampBadgeText}" />
+                              </Border>
+
+                              <TextBlock Grid.Row="5" Text="{Binding DetailText}"
+                                         Style="{StaticResource LampDetail}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="{Binding HasNoGroups, Converter={StaticResource BoolToVis}}">
+          <TextBlock Text="&#x25D0;" FontSize="34" Opacity="0.35"
+                     Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
+          <TextBlock Text="{loc:Loc '配置里还没有读写器设备'}"
+                     FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
+                     HorizontalAlignment="Center" Margin="0,9,0,0" />
+          <TextBlock Text="{loc:Loc '请先到「设备与通讯」页添加设备并保存，再回来测试。'}"
+                     FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                     HorizontalAlignment="Center" Margin="0,5,0,0" />
+        </StackPanel>
+      </Grid>
+
+      <!-- ==================== 最近感应列表 ==================== -->
+      <Border Grid.Row="3" Style="{StaticResource AppCardPad0}" Height="136" Margin="0,8,0,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <Border Grid.Row="0" Style="{StaticResource SenseBandHeader}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="0" Width="22" Height="22" CornerRadius="7"
+                      Background="{DynamicResource PrimaryDimBrush}">
+                <TextBlock Text="&#x2301;" FontSize="12"
+                           Foreground="{DynamicResource PrimaryBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Grid.Column="1" Text="{loc:Loc '最近感应'}"
+                         FontSize="14" FontWeight="Bold" Foreground="{DynamicResource FgBrush}"
+                         VerticalAlignment="Center" Margin="8,0,0,0" />
+              <TextBlock Grid.Column="2"
+                         Text="{loc:Loc '同一标签连续感应会合并为一条，并显示累计次数'}"
+                         FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="12,0,0,0"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="3" Text="{Binding HitSummaryText}"
+                         FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                         VerticalAlignment="Center" Margin="10,0,0,0" />
+            </Grid>
+          </Border>
+
+          <Grid Grid.Row="1">
+            <ListBox ItemsSource="{Binding RecentHits}"
+                     Background="Transparent" BorderThickness="0" Padding="0,3,0,0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     VirtualizingStackPanel.IsVirtualizing="True"
+                     VirtualizingStackPanel.VirtualizationMode="Recycling"
+                     Focusable="False">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="Focusable" Value="False" />
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter />
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:SenseHitRowViewModel}">
+                  <Grid Margin="12,0" Height="23" ToolTip="{Binding ToolTipText}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="64" />
+                      <ColumnDefinition Width="86" />
+                      <ColumnDefinition Width="62" />
+                      <ColumnDefinition Width="66" />
+                      <ColumnDefinition Width="96" />
+                      <ColumnDefinition Width="64" />
+                      <ColumnDefinition Width="34" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding TimeText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12"
+                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding ReaderName}" FontSize="12.5"
+                               Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding AntennaText}" FontSize="12.5"
+                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding StationText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
+                               FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding CarrierText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
+                               FontWeight="SemiBold" Foreground="{DynamicResource CodeFgBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="5" Text="{Binding RssiText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12"
+                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="6" Text="{Binding CountText}" FontSize="12"
+                               FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="7" Text="{Binding EpcText}"
+                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="11.5"
+                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="{Binding IsRecentEmpty, Converter={StaticResource BoolToVis}}">
+              <TextBlock Text="{loc:Loc '还没有感应到标签'}"
+                         FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="{loc:Loc '拿标签靠近天线；灯亮表示该天线口读到了标签'}"
+                         FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                         HorizontalAlignment="Center" Margin="0,3,0,0" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

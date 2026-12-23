@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.70";
+        private string _footVersionText = "v0.0.71";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -81,6 +81,7 @@ namespace RFIDPostPro.App.ViewModels
         public RecordsViewModel Records { get; private set; }
         public LogsViewModel Logs { get; private set; }
         public DiagnosticsViewModel Diagnostics { get; private set; }
+        public AntennaSenseViewModel Sense { get; private set; }
         public ProtocolViewModel Protocol { get; private set; }
         public SettingsViewModel Settings { get; private set; }
 
@@ -92,6 +93,7 @@ namespace RFIDPostPro.App.ViewModels
         public ICommand GoStationsCommand { get; private set; }
         public ICommand GoRecordsCommand { get; private set; }
         public ICommand GoDiagnosticsCommand { get; private set; }
+        public ICommand GoSenseCommand { get; private set; }
         public ICommand GoProtocolCommand { get; private set; }
         public ICommand OpenActivateCommand { get; private set; }
         public ICommand OpenMesCommand { get; private set; }
@@ -117,6 +119,7 @@ namespace RFIDPostPro.App.ViewModels
             Records = new RecordsViewModel(host, this);
             Logs = new LogsViewModel(host, this);
             Diagnostics = new DiagnosticsViewModel(host, this);
+            Sense = new AntennaSenseViewModel(host, this);
             Protocol = new ProtocolViewModel(host, this);
             Settings = new SettingsViewModel(host, this);
 
@@ -127,6 +130,7 @@ namespace RFIDPostPro.App.ViewModels
             GoStationsCommand = new RelayCommand(() => SelectedPage = AppPage.Stations);
             GoRecordsCommand = new RelayCommand(() => SelectedPage = AppPage.Records);
             GoDiagnosticsCommand = new RelayCommand(() => SelectedPage = AppPage.Diagnostics);
+            GoSenseCommand = new RelayCommand(() => SelectedPage = AppPage.Sense);
             GoProtocolCommand = new RelayCommand(() => SelectedPage = AppPage.Protocol);
             OpenActivateCommand = new RelayCommand(() =>
             {
@@ -206,7 +210,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>页面枚举（内部用，界面通过 IsXxxSelected 绑定）。</summary>
         private enum AppPage
         {
-            Main, Devices, Stations, Records, Diagnostics, Protocol
+            Main, Devices, Stations, Records, Diagnostics, Sense, Protocol
         }
 
         private AppPage _selectedPage = AppPage.Main;
@@ -232,18 +236,23 @@ namespace RFIDPostPro.App.ViewModels
                     return;
                 }
 
+                // 离开页面先退订/停表（天线感应灯墙的后台订阅只在本页打开时存在）
+                if (_selectedPage == AppPage.Sense) Sense.OnNavigatedFrom();
+
                 _selectedPage = value;
 
                 // 进调试助手时刷新设备清单：
                 // 现场流程常常是"先改 IP，再来检测"，不刷新会拿着旧地址测。
                 if (value == AppPage.Diagnostics) Diagnostics.Refresh();
+                if (value == AppPage.Sense) Sense.OnNavigatedTo();
 
-                // 五个属性一起通知：RadioButton 的 IsChecked 是双向绑定，
+                // 属性一起通知：RadioButton 的 IsChecked 是双向绑定，
                 // 不通知的话点另一个按钮时上一个按钮不会自动取消选中
                 RaiseAll(
                     nameof(IsMainPageSelected), nameof(IsDevicesPageSelected),
                     nameof(IsStationsPageSelected), nameof(IsRecordsPageSelected),
-                    nameof(IsDiagnosticsPageSelected), nameof(IsProtocolPageSelected),
+                    nameof(IsDiagnosticsPageSelected), nameof(IsSensePageSelected),
+                    nameof(IsProtocolPageSelected),
                     nameof(IsNoNavPageSelected), nameof(CurrentPageContent));
             }
         }
@@ -268,6 +277,7 @@ namespace RFIDPostPro.App.ViewModels
                     case AppPage.Stations: return Stations;
                     case AppPage.Records: return Records;
                     case AppPage.Diagnostics: return Diagnostics;
+                    case AppPage.Sense: return Sense;
                     case AppPage.Protocol: return Protocol;
                     default: return Overview;
                 }
@@ -304,6 +314,16 @@ namespace RFIDPostPro.App.ViewModels
             set { if (value) SelectedPage = AppPage.Diagnostics; }
         }
 
+        /// <summary>
+        /// 天线感应灯墙页面（只读观测页，所有角色含未登录都可用；从齿轮菜单进入）。
+        /// 现场测试用：不改配置、不另开连接，只把生产轮询的感应/轮询结果画成灯墙。
+        /// </summary>
+        public bool IsSensePageSelected
+        {
+            get { return _selectedPage == AppPage.Sense; }
+            set { if (value) SelectedPage = AppPage.Sense; }
+        }
+
         /// <summary>通用配置页（仅 dev；从齿轮菜单进入，不在顶栏导航里占位）。</summary>
         public bool IsProtocolPageSelected
         {
@@ -324,7 +344,8 @@ namespace RFIDPostPro.App.ViewModels
             {
                 return _selectedPage == AppPage.Stations
                     || _selectedPage == AppPage.Protocol
-                    || _selectedPage == AppPage.Diagnostics;
+                    || _selectedPage == AppPage.Diagnostics
+                    || _selectedPage == AppPage.Sense;
             }
             set { }
         }
@@ -517,7 +538,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.70";
+                    return "v0.0.71";
                 }
             }
         }
@@ -852,7 +873,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.70";
+                FootVersionText = "v0.0.71";
             }
         }
 
@@ -1262,6 +1283,7 @@ namespace RFIDPostPro.App.ViewModels
             // Display 是计算属性，必须逐个发通知才会换语言
             try { Logs.RefreshLanguage(); } catch { }
             try { Diagnostics.RefreshLanguage(); } catch { }
+            try { Sense.RefreshLanguage(); } catch { }
             try { Records.RefreshLanguage(); } catch { }
         }
 

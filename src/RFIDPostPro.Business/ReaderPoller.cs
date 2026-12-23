@@ -100,6 +100,12 @@ namespace RFIDPostPro.Business
         /// <summary>诊断：读取结果通知（原始帧 + 说明），抓包页用。</summary>
         public event EventHandler<ReadAttemptEventArgs> ReadAttempt;
 
+        /// <summary>轮询实际观察到一张标签（天线感应灯墙用；不依赖抓包开关）。</summary>
+        public event EventHandler<TagObservedEventArgs> TagObserved;
+
+        /// <summary>某天线口完成一次轮询（成功或失败，天线感应灯墙用）。</summary>
+        public event EventHandler<AntennaPolledEventArgs> AntennaPolled;
+
         /// <summary>警告（命令模板无效等），由 AppHost 转发到日志。</summary>
         public event EventHandler<string> Warning;
 
@@ -297,7 +303,9 @@ namespace RFIDPostPro.Business
                 byte[] selectFrame = ReaderCommandSet.BuildFrame(_commands.SetAntenna, vars, _format, _checksum, out error);
                 if (selectFrame == null)
                 {
-                    Fail(LocCore.F("设天线命令模板无效：{0}", error));
+                    string reason = LocCore.F("设天线命令模板无效：{0}", error);
+                    RaiseAntennaPolled(antenna, false, reason);
+                    Fail(reason);
                     return;
                 }
 
@@ -306,7 +314,9 @@ namespace RFIDPostPro.Business
                 ReaderFrame selectReply = _client.Transact(selectFrame, (byte)_setAntennaCommand, _readTimeoutMs);
                 if (selectReply == null)
                 {
-                    Fail(LocCore.F("设天线无应答：{0}", SafeLastError()));
+                    string reason = LocCore.F("设天线无应答：{0}", SafeLastError());
+                    RaiseAntennaPolled(antenna, false, reason);
+                    Fail(reason);
                     return;
                 }
 
@@ -317,7 +327,9 @@ namespace RFIDPostPro.Business
 
                 if (!ok)
                 {
-                    Fail(LocCore.F("设天线被拒绝：{0}", ReaderErrorCode.Describe(selectReply.StatusCode)));
+                    string reason = LocCore.F("设天线被拒绝：{0}", ReaderErrorCode.Describe(selectReply.StatusCode));
+                    RaiseAntennaPolled(antenna, false, reason);
+                    Fail(reason);
                     return;
                 }
             }
@@ -332,11 +344,16 @@ namespace RFIDPostPro.Business
 
             if (frames.Count == 0)
             {
-                Fail(LocCore.F("盘存无应答：{0}", SafeLastError()));
+                string reason = LocCore.F("盘存无应答：{0}", SafeLastError());
+                RaiseAntennaPolled(antenna, false, reason);
+                Fail(reason);
                 return;
             }
 
             _consecutiveFails = 0;
+
+            // 设备这轮对这个口有应答（空读也算）→ 灯墙刷新该口"最近轮询时刻"
+            RaiseAntennaPolled(antenna, true, null);
 
             List<TagReply> tags = new List<TagReply>();
             for (int i = 0; i < frames.Count; i++)
@@ -391,11 +408,16 @@ namespace RFIDPostPro.Business
 
             if (frames.Count == 0)
             {
-                Fail(LocCore.F("快速轮询无应答：{0}", SafeLastError()));
+                string reason = LocCore.F("快速轮询无应答：{0}", SafeLastError());
+                RaiseAntennaPolledAll(false, reason);
+                Fail(reason);
                 return;
             }
 
             _consecutiveFails = 0;
+
+            // 快速轮询一条命令轮转全部启用天线：有应答即视为本轮所有启用口都已轮询过
+            RaiseAntennaPolledAll(true, null);
 
             List<TagReply> tags = new List<TagReply>();
             for (int i = 0; i < frames.Count; i++)
@@ -451,6 +473,9 @@ namespace RFIDPostPro.Business
 
                 RaiseAttempt(false, e.Frame.Raw, DescribeTag(tag), false);
 
+                // 被动接收没有轮询命令：收到标签帧即视为该应答天线刚"轮询"过
+                RaiseAntennaPolled(tag.Antenna, true, null);
+
                 List<TagReply> tags = new List<TagReply>();
                 tags.Add(tag);
                 EmitTags(tags);
@@ -492,8 +517,49 @@ namespace RFIDPostPro.Business
             foreach (TagReply tag in output)
             {
                 HitCount++;
+                RaiseTagObserved(tag);
                 if (_pipeline != null) _pipeline.Process(tag, _cfg);
             }
+        }
+
+        private void RaiseTagObserved(TagReply tag)
+        {
+            EventHandler<TagObservedEventArgs> handler = TagObserved;
+            if (handler == null) return;
+
+            TagObservedEventArgs e = new TagObservedEventArgs();
+            e.ReaderId = _cfg.Id ?? "";
+            e.Antenna = tag == null ? -1 : tag.Antenna;
+            e.Epc = tag == null ? "" : (tag.Epc ?? "");
+            e.RssiDbm = tag == null ? TagReply.RssiUnknown : tag.RssiDbm;
+            e.Time = DateTime.Now;
+
+            try { handler(this, e); }
+            catch { }
+        }
+
+        private void RaiseAntennaPolledAll(bool ok, string error)
+        {
+            for (int a = 0; a < _cfg.EffectiveAntennaCount; a++)
+            {
+                if (_activeAntennas.Contains(a)) RaiseAntennaPolled(a, ok, error);
+            }
+        }
+
+        private void RaiseAntennaPolled(int antenna, bool ok, string error)
+        {
+            EventHandler<AntennaPolledEventArgs> handler = AntennaPolled;
+            if (handler == null) return;
+
+            AntennaPolledEventArgs e = new AntennaPolledEventArgs();
+            e.ReaderId = _cfg.Id ?? "";
+            e.Antenna = antenna;
+            e.Time = DateTime.Now;
+            e.Ok = ok;
+            e.Error = error;
+
+            try { handler(this, e); }
+            catch { }
         }
 
         private static bool IsStronger(TagReply a, TagReply b)
@@ -599,6 +665,33 @@ namespace RFIDPostPro.Business
             _disposed = true;
             Stop();
         }
+    }
+
+    /// <summary>轮询观察到一张标签（天线感应灯墙数据源）。</summary>
+    public class TagObservedEventArgs : EventArgs
+    {
+        public string ReaderId { get; set; }
+        public int Antenna { get; set; }
+        public string Epc { get; set; }
+
+        /// <summary>信号强度 dBm；<see cref="TagReply.RssiUnknown"/> 表示应答里没有 RSSI。</summary>
+        public int RssiDbm { get; set; }
+
+        public DateTime Time { get; set; }
+    }
+
+    /// <summary>某天线口完成一次轮询（天线感应灯墙数据源；成功/失败都报）。</summary>
+    public class AntennaPolledEventArgs : EventArgs
+    {
+        public string ReaderId { get; set; }
+        public int Antenna { get; set; }
+        public DateTime Time { get; set; }
+
+        /// <summary>本轮是否成功（空读也算成功；设天线被拒/无应答、盘存无应答为 false）。</summary>
+        public bool Ok { get; set; } = true;
+
+        /// <summary>失败原因（Ok=false 时有值，已是当前语言的整句）。</summary>
+        public string Error { get; set; }
     }
 
     /// <summary>一次读尝试（诊断页报文流）。</summary>

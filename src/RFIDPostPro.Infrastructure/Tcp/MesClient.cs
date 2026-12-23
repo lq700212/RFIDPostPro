@@ -99,6 +99,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public event EventHandler<bool> ConnectionChanged;
         public event EventHandler<MesReplyEventArgs> ReplyReceived;
+        public event EventHandler<string> AliveSent;
 
         public bool EnsureConnected()
         {
@@ -272,12 +273,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
                 if (!_connected || _disposed || generation != Volatile.Read(ref _aliveGeneration)) break;
 
+                bool sent = false;
                 try
                 {
                     lock (_sendLock)
                     {
                         if (!_connected || _disposed || generation != Volatile.Read(ref _aliveGeneration)) break;
                         _link.Write(payload, 0, payload.Length);
+                        sent = true;
                     }
                 }
                 catch (Exception ex)
@@ -285,7 +288,18 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     OnAliveFailed(generation, ex);
                     break;
                 }
+
+                // 锁外通知：订阅方写日志等操作不应占着发送锁
+                if (sent) RaiseAliveSent(text);
             }
+        }
+
+        private void RaiseAliveSent(string text)
+        {
+            EventHandler<string> handler = AliveSent;
+            if (handler == null) return;
+            try { handler(this, text); }
+            catch { /* 订阅方异常不影响保活线程 */ }
         }
 
         /// <summary>保活写失败：与业务发送失败同口径，保留原因并断开让上层重连。</summary>
@@ -476,6 +490,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public event EventHandler<bool> ConnectionChanged;
         public event EventHandler<MesReplyEventArgs> ReplyReceived;
+        // HTTP 每条记录独立请求，没有长连接保活心跳
+        public event EventHandler<string> AliveSent;
 
         public bool EnsureConnected() { return true; }
 
@@ -617,6 +633,8 @@ namespace RFIDPostPro.Infrastructure.Tcp
 
         public event EventHandler<bool> ConnectionChanged;
         public event EventHandler<MesReplyEventArgs> ReplyReceived;
+        // 不上报模式没有连接，也不发保活心跳
+        public event EventHandler<string> AliveSent;
 
         public bool EnsureConnected() { return false; }
 

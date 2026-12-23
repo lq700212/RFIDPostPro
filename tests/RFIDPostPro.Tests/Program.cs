@@ -1195,21 +1195,25 @@ namespace RFIDPostPro.Tests
             r.ReaderName = "设备一";
             r.Antenna = 3;
 
-            Equal("读到标签日志（十进制）", "读到标签：X0028 @ 4106_1（设备一/天线3）",
+            Equal("读到标签日志（十进制）", "【读到标签】：X0028 @ 4106_1（设备一/天线3）",
                 OperationLog.FormatTagRead(r, true));
-            Equal("闸门关闭时读到标签日志", "读到标签：X0028 @ 4106_1（设备一/天线3）（未上报：上报闸门关闭）",
+            Equal("闸门关闭时读到标签日志", "【读到标签】：X0028 @ 4106_1（设备一/天线3）（未上报：上报闸门关闭）",
                 OperationLog.FormatTagRead(r, false));
             r.Direction = ReadDirection.Out;
-            Equal("离开记录日志", "离开记录：X0028 @ 4106_1（设备一/天线3）",
+            Equal("离开记录日志", "【离开记录】：X0028 @ 4106_1（设备一/天线3）",
                 OperationLog.FormatTagRead(r, true));
             r.Direction = ReadDirection.In;
 
-            Equal("上传数据日志", "上传数据 @X0028&4106_1:OK",
+            Equal("上传 MES 成功日志", "【上传MES成功】：@X0028&4106_1:OK",
                 OperationLog.FormatUpload("@X0028&4106_1:OK", false));
-            Equal("重发数据日志", "重发数据 @X0028&4106_1:OK",
+            Equal("重发 MES 成功日志", "【重发MES成功】：@X0028&4106_1:OK",
                 OperationLog.FormatUpload("@X0028&4106_1:OK", true));
-            Equal("服务器回复日志", "服务器回复数据  REC@X0028&4106_1:OK",
-                OperationLog.FormatMesReply("REC@X0028&4106_1:OK"));
+            Equal("MES 回复成功日志", "【MES回复成功】：REC@X0028&4106_1:OK",
+                OperationLog.FormatMesReply("REC@X0028&4106_1:OK", true));
+            Equal("MES 回复失败日志", "【MES回复失败】：ERR@X0028&4106_1:OK",
+                OperationLog.FormatMesReply("ERR@X0028&4106_1:OK", false));
+            Equal("MES 心跳成功日志", "【上传MES心跳成功】：ALIVE",
+                OperationLog.FormatAlive("ALIVE"));
         }
 
         // ==================== 配置 ====================

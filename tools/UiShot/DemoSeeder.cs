@@ -6,6 +6,7 @@ using RFIDPostPro.Business;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Infrastructure.Logging;
+using RFIDPostPro.Infrastructure.Storage;
 
 namespace UiShot
 {
@@ -45,6 +46,120 @@ namespace UiShot
             SeedRecords(host, vm, now, readers);
             SeedLogs(host, vm, now);
             SeedDiagnostics(vm, now);
+        }
+
+        // ================= 天线感应灯墙 =================
+
+        /// <summary>
+        /// 给灯墙喂一组真实事件形态的演示数据（走 VM 自己的事件入口 + OnTick，不直接改显示字段）：
+        /// 启用口先全部"轮询成功"（待感应），再让 3~4 个口读到标签（其中一口连续读到 3 次验证合并），
+        /// 1~2 个口模拟"轮询失败"（红色），未启用/未映射的空口保持暗色。
+        /// </summary>
+        public static void SeedSense(MainViewModel vm, DateTime now)
+        {
+            AntennaSenseViewModel sense = vm == null ? null : vm.Sense;
+            if (sense == null) return;
+
+            List<ReaderSenseGroupViewModel> groups = new List<ReaderSenseGroupViewModel>();
+            for (int i = 0; i < sense.Groups.Count; i++)
+            {
+                if (sense.Groups[i].ReaderEnabled) groups.Add(sense.Groups[i]);
+            }
+            if (groups.Count == 0) return;
+
+            // 1) 所有参与轮询的口先成功轮询一次 → 基础状态"待感应"
+            for (int g = 0; g < groups.Count; g++)
+            {
+                for (int a = 0; a < groups[g].Lamps.Count; a++)
+                {
+                    SenseLampViewModel lamp = groups[g].Lamps[a];
+                    if (lamp.Enabled)
+                        FeedPoll(sense, groups[g].ReaderId, lamp.Antenna, true, null, now.AddMilliseconds(-1500));
+                }
+            }
+
+            // 2) 挑几个启用口喂标签（默认口径：前 12 字节大端十进制 + 4 位补零）
+            HashSet<string> tagged = new HashSet<string>();
+            int taggedCount = 0;
+
+            for (int g = 0; g < groups.Count && taggedCount < 4; g++)
+            {
+                ReaderSenseGroupViewModel group = groups[g];
+                int perGroup = 0;
+                for (int a = 0; a < group.Lamps.Count && taggedCount < 4; a++)
+                {
+                    SenseLampViewModel lamp = group.Lamps[a];
+                    if (!lamp.Enabled) continue;
+
+                    string epc;
+                    int rssi;
+                    switch (taggedCount)
+                    {
+                        case 0: epc = "00000000000000000000001CE2801160600002054B3E5C1F"; rssi = -58; break; // X0028
+                        case 1: epc = "000000000000000000000751E2801160600002054B3E5C20"; rssi = -64; break; // X1873
+                        case 2: epc = "000000000000000000000752E2801160600002054B3E5C21"; rssi = -61; break; // X1874
+                        default: epc = "00000000000000000000013EE2801160600002054B3E5C22"; rssi = -66; break; // X0318
+                    }
+
+                    FeedTag(sense, group.ReaderId, lamp.Antenna, epc, rssi, now.AddMilliseconds(-700 - (taggedCount * 60)));
+                    tagged.Add(group.ReaderId + "|" + lamp.Antenna);
+                    taggedCount++;
+                    perGroup++;
+
+                    // 第一个口连续读到 3 次（间隔在 1.2s 合并窗口内）→ 最近感应列表合并为一条 ×3
+                    if (taggedCount == 1)
+                    {
+                        FeedTag(sense, group.ReaderId, lamp.Antenna, epc, rssi + 1, now.AddMilliseconds(-350));
+                        FeedTag(sense, group.ReaderId, lamp.Antenna, epc, rssi, now);
+                    }
+
+                    if (perGroup >= 2) break;
+                }
+            }
+
+            // 3) 挑两个未在亮灯的启用口模拟轮询失败（设天线被拒 / 盘存无应答）
+            int faults = 0;
+            for (int g = 1; g < groups.Count && faults < 2; g++)
+            {
+                ReaderSenseGroupViewModel group = groups[g];
+                for (int a = group.Lamps.Count - 1; a >= 0 && faults < 2; a--)
+                {
+                    SenseLampViewModel lamp = group.Lamps[a];
+                    if (!lamp.Enabled) continue;
+                    if (tagged.Contains(group.ReaderId + "|" + lamp.Antenna)) continue;
+
+                    FeedPoll(sense, group.ReaderId, lamp.Antenna, false,
+                        faults == 0 ? "盘存无应答：连接超时" : "设天线被拒绝：天线未连接（0x22）",
+                        now.AddMilliseconds(-900));
+                    faults++;
+                }
+            }
+
+            Reflect.Call(sense, "OnTick");
+        }
+
+        private static void FeedPoll(AntennaSenseViewModel sense, string readerId, int antenna,
+            bool ok, string error, DateTime time)
+        {
+            AntennaPolledEventArgs e = new AntennaPolledEventArgs();
+            e.ReaderId = readerId;
+            e.Antenna = antenna;
+            e.Ok = ok;
+            e.Error = error;
+            e.Time = time;
+            Reflect.Call(sense, "OnHostAntennaPolled", null, e);
+        }
+
+        private static void FeedTag(AntennaSenseViewModel sense, string readerId, int antenna,
+            string epc, int rssiDbm, DateTime time)
+        {
+            TagObservedEventArgs e = new TagObservedEventArgs();
+            e.ReaderId = readerId;
+            e.Antenna = antenna;
+            e.Epc = epc;
+            e.RssiDbm = rssiDbm;
+            e.Time = time;
+            Reflect.Call(sense, "OnHostTagObserved", null, e);
         }
 
         // ================= 设备在线 / 顶栏 =================
@@ -145,11 +260,12 @@ namespace UiShot
         private static void SeedRecords(AppHost host, MainViewModel vm, DateTime now, List<ReaderConfig> readers)
         {
             RecordsViewModel rv = vm.Records;
-            List<ReadRecord> all = (List<ReadRecord>)Reflect.GetField(rv, "_all");
-            all.Clear();
-
             List<Station> stations = host.Settings.Stations;
             if (stations == null || stations.Count == 0) return;
+
+            // v0.0.70 起读取记录落盘 SQLite：演示数据也必须经仓储写队列进库，
+            // 再让 VM 走真实查询路径（Task.Run + 版本号）渲染，不能像旧版那样塞内存 List。
+            if (host.ReadRecords == null || !host.ReadRecords.IsReady) return;
 
             for (int i = 0; i < 280; i++)
             {
@@ -172,7 +288,20 @@ namespace UiShot
                     r.AckedAt = null;
                 }
 
-                all.Add(r);
+                host.ReadRecords.EnqueueInsert(r);
+            }
+
+            // 等写线程把 280 条排干（UiShot 的数据库在 harness 自己的 bin 目录，启动前已删旧库）
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                try
+                {
+                    ReadRecordQueryResult probe = host.ReadRecords.Query(new ReadRecordQuery(), 0, 1);
+                    if (probe != null && probe.TotalCount >= 280) break;
+                }
+                catch { }
+                System.Threading.Thread.Sleep(30);
             }
 
             // DoQuery 会重算 KPI、分页与 PageRows，和用户点"查询"完全同一条路径

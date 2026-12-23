@@ -77,6 +77,16 @@ namespace UiShot
                 app.Resources["RatioToPercent"] = new RatioToPercentConverter();
 
                 AppHost host = new AppHost();
+                // UiShot 自己的 data\read-records.db（在 harness bin 目录，不碰 00_ExeBuild）：
+                // 每次截图前删旧库，保证数据查询页的演示数据固定为 280 条、不逐次累积。
+                try
+                {
+                    string demoDb = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "read-records.db");
+                    if (File.Exists(demoDb)) File.Delete(demoDb);
+                    string demoJournal = demoDb + "-journal";
+                    if (File.Exists(demoJournal)) File.Delete(demoJournal);
+                }
+                catch { }
                 // 用绝对路径读运行目录的配置：JsonConfigRepository 的相对路径按
                 // 程序集目录解析（UiShot.exe 的 bin），会和现场实际配置脱节，
                 // 截图里出现几年前的旧工位口径。
@@ -332,6 +342,13 @@ namespace UiShot
                 RunManualReportShot(vm, win);
                 Shot(win, outDir, "05b_diagnostics_mes.png");
 
+                // 天线感应灯墙（所有角色可用；不依赖抓包）
+                vm.IsSensePageSelected = true;
+                Pump(win);
+                DemoSeeder.SeedSense(vm, DateTime.Now);
+                Pump(win);
+                Shot(win, outDir, "10_sense.png");
+
                 // 通用配置页（dev 专属；同样靠上面真实登录 dev 才进得去）
                 vm.IsProtocolPageSelected = true;
                 Pump(win);
@@ -352,6 +369,15 @@ namespace UiShot
                 vm.IsMainPageSelected = true;
                 Pump(win);
                 Shot(win, outDir, "07_overview_light.png");
+
+                // 7b：浅色主题 + 单设备筛选的灯墙（灯格更大，便于现场贴着工位看）
+                vm.IsSensePageSelected = true;
+                Pump(win);
+                if (vm.Sense.DeviceOptions.Count > 1)
+                    vm.Sense.SelectedDeviceFilter = vm.Sense.DeviceOptions[1];
+                DemoSeeder.SeedSense(vm, DateTime.Now);
+                Pump(win);
+                Shot(win, outDir, "10b_sense_light.png");
 
                 host.Dispose();
                 Environment.Exit(0);
