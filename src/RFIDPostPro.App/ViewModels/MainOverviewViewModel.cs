@@ -17,8 +17,8 @@ namespace RFIDPostPro.App.ViewModels
     /// ① 顶部一条仪表条（今日读取 / MES 成功率 / 在线设备 / 采集状态）；
     /// ② 左侧 9 行工位表（编号 + 名称、今日读取、最近一次读取、状态）；
     /// ③ 右侧读写器方块（最多 6 台，超出折叠成提示行）+ 最近读取流水。
-    /// 状态口径见 Docs/00_项目总纲.md §5.1：30 秒无读取=空闲、5 分钟=停滞
-    /// （2026-12-23 取消原「30 分钟=超时」档，≥5 分钟统一「停滞」），
+    /// 状态口径见 Docs/00_项目总纲.md §5.1：30 秒内读到=在读、≥30 秒无读取=空闲
+    /// （2026-12-23 取消原「超时」「停滞」档，超 30 秒统一「空闲」，避免被客户当成故障），
     /// 工位来源设备全断=断线（比"未读到"更严重，必须先标红）。
     /// </para>
     ///
@@ -62,8 +62,6 @@ namespace RFIDPostPro.App.ViewModels
         public LogsViewModel Logs { get { return _main.Logs; } }
 
         private const int MaxRecentReads = 200;
-        private const int HoldActiveSeconds = 30;
-        private const int HoldIdleSeconds = 300;
 
         private long _todayReadCount;
         private long _recCount;
@@ -277,27 +275,28 @@ namespace RFIDPostPro.App.ViewModels
             get { return Loc.F("{0} 台设备全部断线", _totalDevices); }
         }
 
-        /// <summary>工位表脚统计（在读 / 空闲 / 停滞 / 断线 / 未接入）。</summary>
+        /// <summary>工位表脚统计（在读 / 空闲 / 断线 / 未接入）。</summary>
         public string StationFootText
         {
             get
             {
-                int active = 0, idle = 0, stalled = 0, offline = 0, unmapped = 0;
+                int active = 0, idle = 0, offline = 0, unmapped = 0;
                 for (int i = 0; i < Stations.Count; i++)
                 {
                     switch (Stations[i].StatusKind)
                     {
                         case "Ok": active++; break;
-                        case "Idle":
+                        case "Ng": offline++; break;
+                        default:
+                            // 状态只有 Ok / Idle / Ng 三档，非在读、非断线统一计入空闲；
+                            // 没有启用读点的站单列未接入。
                             if (Stations[i].HasAntennas) idle++;
                             else unmapped++;
                             break;
-                        case "Ng": offline++; break;
-                        default: stalled++; break;
                     }
                 }
 
-                string text = Loc.F("在读 {0} · 空闲 {1} · 停滞 {2} · 断线 {3}", active, idle, stalled, offline);
+                string text = Loc.F("在读 {0} · 空闲 {1} · 断线 {2}", active, idle, offline);
                 // 只有真的存在未接线工位时才追加，避免正常产线多一段无意义文案
                 return unmapped > 0 ? text + Loc.F(" · 未接入 {0}", unmapped) : text;
             }
@@ -518,7 +517,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>
         /// 语言切换后立即重算所有工位状态文字（不等下一秒 Tick）。
         /// <para>
-        /// 【为什么需要】工位状态（在读/空闲/停滞/断线/未接入）是<b>缓存的字段值</b>，
+        /// 【为什么需要】工位状态（在读/空闲/断线/未接入）是<b>缓存的字段值</b>，
         /// 语言切换后不会自动变。不主动刷一次，切完语言会看到"一半译文、一半旧中文"。
         /// </para>
         /// </summary>
@@ -537,7 +536,7 @@ namespace RFIDPostPro.App.ViewModels
                 _recentReadTimes.Dequeue();
 
             for (int i = 0; i < Stations.Count; i++)
-                Stations[i].RefreshState(now, HoldActiveSeconds, HoldIdleSeconds);
+                Stations[i].RefreshState(now);
 
             RaiseAll(nameof(RecentMinuteText), nameof(StationFootText),
                      nameof(SuccessSubText), nameof(OnlineSubText), nameof(ReaderOnlineText));
@@ -646,7 +645,7 @@ namespace RFIDPostPro.App.ViewModels
                 Readers[i].RefreshConnection();
 
             for (int i = 0; i < Stations.Count; i++)
-                Stations[i].RefreshState(DateTime.Now, HoldActiveSeconds, HoldIdleSeconds);
+                Stations[i].RefreshState(DateTime.Now);
 
             RaiseAll(nameof(OnlineDeviceText), nameof(OnlineValueText), nameof(OnlineTotalText),
                      nameof(OnlineSubText),
@@ -777,6 +776,15 @@ namespace RFIDPostPro.App.ViewModels
     {
         private readonly Station _station;
         private readonly AppHost _host;
+        /// <summary>
+        /// 「在读」保持时长（秒）：最近一次读取距今小于该值=在读，其余=空闲。
+        /// <para>
+        /// 【唯一阈值来源】Tick 刷新与 RegisterRead 立即刷新都必须走这里，不在调用方另写数字；
+        /// 改这个值要同步总览图例、7 个语言包与设计稿（见 Docs/00_项目总纲.md §5.1）。
+        /// </para>
+        /// </summary>
+        private const int HoldActiveSeconds = 30;
+
         private readonly int _antennaCount;
 
         private long _todayCount;
@@ -830,7 +838,16 @@ namespace RFIDPostPro.App.ViewModels
 
         public string LastTimeText
         {
-            get { return _lastReadAt.HasValue ? _lastReadAt.Value.ToString("HH:mm:ss") : "—"; }
+            get
+            {
+                if (!_lastReadAt.HasValue) return "—";
+                DateTime t = _lastReadAt.Value;
+                // 跨天（昨天及更早）补上日期：只显示 HH:mm:ss 会让人误以为是今天读到的时间。
+                // 当天仍只显示时分秒，保持列紧凑。
+                return t.Date == DateTime.Today
+                    ? t.ToString("HH:mm:ss")
+                    : t.ToString("MM-dd HH:mm:ss");
+            }
         }
 
         public string LastCarrierText
@@ -838,7 +855,7 @@ namespace RFIDPostPro.App.ViewModels
             get { return string.IsNullOrWhiteSpace(_lastCarrierId) ? "—" : "X" + _lastCarrierId; }
         }
 
-        /// <summary>Ok / Idle / Warn / Ng（决定胶囊底色与左侧色条）。</summary>
+        /// <summary>Ok / Idle / Ng（决定胶囊底色与左侧色条）。</summary>
         public string StatusKind
         {
             get { return _statusKind; }
@@ -855,27 +872,21 @@ namespace RFIDPostPro.App.ViewModels
             private set { Set(ref _statusText, value); }
         }
 
-        /// <summary>StatusChip 的 Tag（Ok/Warn/Ng/Plain）。</summary>
+        /// <summary>StatusChip 的 Tag（Ok/Ng/Plain）。</summary>
         public string StatusTag
         {
             get
             {
                 if (_statusKind == "Ok") return "Ok";
                 if (_statusKind == "Ng") return "Ng";
-                if (_statusKind == "Warn") return "Warn";
                 return "Plain";
             }
         }
 
-        /// <summary>行左侧 3px 色条："" / Warn / Ng（设计稿 tr.warn / tr.ng）。</summary>
+        /// <summary>行左侧 3px 色条："" / Ng（设计稿 tr.ng）。</summary>
         public string RowKind
         {
-            get
-            {
-                if (_statusKind == "Ng") return "Ng";
-                if (_statusKind == "Warn") return "Warn";
-                return "";
-            }
+            get { return _statusKind == "Ng" ? "Ng" : ""; }
         }
 
         public bool HasDot
@@ -891,19 +902,22 @@ namespace RFIDPostPro.App.ViewModels
             _lastCarrierId = record.CarrierId;
 
             RaiseAll(nameof(TodayCountText), nameof(LastTimeText), nameof(LastCarrierText));
-            RefreshState(DateTime.Now, 30, 300);
+            RefreshState(DateTime.Now);
         }
 
         /// <summary>
         /// 跨天清零"今日读取"。
         /// <para>
         /// 只清计数，不动 <see cref="_lastReadAt"/> / <see cref="_lastCarrierId"/>：
-        /// 「最近一次读取」是绝对时间语义，过零点后它自然会被状态机判成停滞（≥5 分钟档），
+        /// 「最近一次读取」是绝对时间语义，过零点后仍保留最后读到的时刻供排障，
         /// 清掉反而会显示成"从未读过"，丢掉现场排查线索。
         /// </para>
         /// </summary>
         public void ResetTodayCount()
         {
+            // 跨天后「最近一次读取」可能要从 HH:mm:ss 变成 MM-dd HH:mm:ss，
+            // 不管昨天有没有计数都要重新通知一次。
+            Raise(nameof(LastTimeText));
             if (_todayCount == 0) return;
             _todayCount = 0;
             Raise(nameof(TodayCountText));
@@ -912,12 +926,13 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>
         /// 刷新状态（断线优先，其次按最近读取时间分档）。
         /// <para>
-        /// 【为什么只有两档时间阈值】2026-12-23 现场反馈：原「30 分钟=超时」档只会出现在
-        /// "昨天读到过、今天没再读到"的站（跨天保留了最近读取时间），而从未读到的站反而显示"空闲"，
-        /// 客户容易怀疑是 bug。现 ≥5 分钟统一显示「停滞」，不再单列「超时」。
+        /// 【为什么只分「在读 / 空闲」两档】2026-12-23 现场反馈：原「30 分钟=超时」和「≥5 分钟=停滞」
+        /// 档位只会出现在长时间没再读到的站（跨天保留最近读取时间时尤其容易看到），客户容易当成
+        /// 故障或 bug。现只保留一档阈值：30 秒内读到=在读，≥30 秒（含本次运行从未读到）=空闲；
+        /// 真正的异常由断线独立表达，最近读取时刻仍显示在「最近一次读取」列供排障。
         /// </para>
         /// </summary>
-        public void RefreshState(DateTime now, int activeSeconds, int idleSeconds)
+        public void RefreshState(DateTime now)
         {
             string kind;
             string text;
@@ -934,29 +949,16 @@ namespace RFIDPostPro.App.ViewModels
                 kind = "Ng";
                 text = Loc.T("断线");
             }
-            else if (!_lastReadAt.HasValue)
+            else if (!_lastReadAt.HasValue
+                     || (now - _lastReadAt.Value).TotalSeconds >= HoldActiveSeconds)
             {
                 kind = "Idle";
                 text = Loc.T("空闲");
             }
             else
             {
-                double age = (now - _lastReadAt.Value).TotalSeconds;
-                if (age < activeSeconds)
-                {
-                    kind = "Ok";
-                    text = Loc.T("在读");
-                }
-                else if (age < idleSeconds)
-                {
-                    kind = "Idle";
-                    text = Loc.T("空闲");
-                }
-                else
-                {
-                    kind = "Warn";
-                    text = Loc.T("停滞");
-                }
+                kind = "Ok";
+                text = Loc.T("在读");
             }
 
             if (StatusText != text) StatusText = text;
@@ -978,7 +980,10 @@ namespace RFIDPostPro.App.ViewModels
                 for (int a = 0; a < cfg.Antennas.Count; a++)
                 {
                     AntennaMapping m = cfg.Antennas[a];
-                    if (m == null || !m.IsMapped) continue;
+                    // 口径与 CountAntennas 一致：只认启用且已映射的读点。
+                    // 停用读点即使挂在在线设备上，也不能把本站算成"有连接"
+                    // （否则启用读点所在设备离线时会被另一台的停用口掩盖，漏报断线）。
+                    if (m == null || !m.Enabled || !m.IsMapped) continue;
                     if (!string.Equals(StationIdFormat.BaseOf(m.StationId), _station.StationId, StringComparison.Ordinal))
                         continue;
 

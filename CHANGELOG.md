@@ -6,6 +6,41 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.66] — 2026-12-23 总览工位状态取消「停滞」档（≥30 秒统一「空闲」）
+
+### 变更与修复
+
+- **总览工位状态取消「停滞」，≥30 秒统一「空闲」**：`MainOverviewViewModel` 删除 `HoldIdleSeconds` 与
+  `RefreshState` 的 `idleSeconds` 参数及停滞（`Warn`）分支；`RefreshState(now)` 只保留一档 30 秒阈值
+  （常量 `HoldActiveSeconds` 收口到 `StationRowViewModel`，Tick 与 `RegisterRead` 共用，不再出现第二处字面量 30）：
+  <30 秒 `Ok`/在读，≥30 秒（含本次运行从未读到）`Idle`/空闲。`StationRowViewModel` 删除 `Warn` 语义映射
+  （`StatusTag` / `RowKind` 只保留 Ok/Ng/Plain 与 Ng 色条），三个调用点同步改签名。
+- **断线判定口径修复**：`IsStationOffline()` 增加 `m.Enabled` 过滤，只认启用且已映射读点（与 `CountAntennas` 同口径）；
+  停用读点即使挂在在线设备上也不再算「有连接」，避免同站双读点临时关一个时掩盖启用读点离线、漏报断线。
+- **跨天读取时间补日期**：`LastTimeText` 当天仍显示 `HH:mm:ss`，跨天（昨天及更早）显示 `MM-dd HH:mm:ss`；
+  `ResetTodayCount()` 在日切时通知 `LastTimeText` 重算（纯数字格式，不新增语言键）。
+- **界面图例与表脚**：`MainOverviewView.xaml` 图例与 ToolTip 改为「30 秒无读取=空闲」，行左侧色条去掉 `Warn`
+  分支；表脚统计改为「在读 N · 空闲 N · 断线 N」（有未接入站时追加「· 未接入 N」）。
+- **设计稿同步**：`Docs/ui_design_mockups_v2.html` 图例去掉「· 5 分钟=停滞」、示例行「停滞」改「空闲」、
+  表脚示例统计与 `data-points` 同步。
+- **文档沉淀**：`Docs/00_项目总纲.md` §5.1 更新为四态判定（未接入 → 断线 → 空闲[从未读到] → 在读[<30 秒] →
+  空闲[≥30 秒]），断线只认启用且已映射读点、跨天读取时间带日期、阈值清单与表脚口径同步；
+  `AGENTS.md` 坑位表条目改为「取消超时/停滞」并补断线口径坑位。
+- **国际化**：`build_keys.py` 重建为 1741 键（删「30 秒无读取=空闲 · 5 分钟=停滞」「在读 {0} · 空闲 {1} · 停滞 {2} · 断线 {3}」
+  「停滞」，新增「30 秒无读取=空闲」「在读 {0} · 空闲 {1} · 断线 {2}」）；7 个语言包补齐新译文并清理旧键；
+  `bo_part3.py` / `bo_part4.py` / `ug_part4.py` / `ug_part5.py` 分片同步。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`：0 error（1 条既有 `System.IO.Ports` 警告）。
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj`：244 通过 / 0 失败。
+- `python -X utf8 tools\i18n\verify_packs.py`：7 个语言包全 PASS（各 1741 条）。
+- `tools\LocSwitchTest`：同一窗口 zh-CN → en-US → ug-CN(RTL) → zh-CN 四步 `ALL PASS`。
+- 离屏截图重生成并目检：
+  - `tools\UiShot` → `Docs/images/desktop/01_overview.png`、`07_overview_light.png`（深/浅色总览：新图例、表脚「在读 4 · 空闲 20 · 断线 0」）；
+  - 跨天日期显示：临时把演示工位 `4109` 设为昨天 15:21:43 离屏截图，`12-22 15:21:43` 在列宽内完整显示、状态「空闲」，验证后还原演示数据并重跑正式截图；
+  - `tools\LocShot` → `Docs/images/i18n/main_*.png` / `appearance_*.png` 8 语言 16 张（新图例各语种正常、页脚 v0.0.66）。
+
 ## [0.0.65] — 2026-12-23 总览工位状态取消「超时」档（≥5 分钟统一「停滞」）+ 状态判定口径入档
 
 ### 变更与修复

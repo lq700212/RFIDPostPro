@@ -393,11 +393,11 @@
                     <TextBlock Grid.Column="1" Text="{loc:Loc '工位实时状态'}" FontSize="15.5" FontWeight="Bold"
                                Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                                VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞'}"
+                    <TextBlock Grid.Column="2" Text="{loc:Loc '30 秒无读取=空闲'}"
                                FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                                Margin="9,0,8,0" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
-                               ToolTip="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞'}" />
+                               ToolTip="{loc:Loc '30 秒无读取=空闲'}" />
                   </Grid>
                   <TextBlock Grid.Column="1" Text="{Binding StationCountText}" FontSize="13"
                              Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0"
@@ -455,16 +455,12 @@
                       </Border.Style>
 
                       <Grid>
-                        <!-- 异常行左侧 3px 色条（设计稿 tr.ng / tr.warn） -->
+                        <!-- 断线行左侧 3px 色条（设计稿 tr.ng） -->
                         <Rectangle Width="3" HorizontalAlignment="Left">
                           <Rectangle.Style>
                             <Style TargetType="Rectangle">
                               <Setter Property="Visibility" Value="Collapsed" />
                               <Style.Triggers>
-                                <DataTrigger Binding="{Binding RowKind}" Value="Warn">
-                                  <Setter Property="Visibility" Value="Visible" />
-                                  <Setter Property="Fill" Value="{DynamicResource WarnBrush}" />
-                                </DataTrigger>
                                 <DataTrigger Binding="{Binding RowKind}" Value="Ng">
                                   <Setter Property="Visibility" Value="Visible" />
                                   <Setter Property="Fill" Value="{DynamicResource NgBrush}" />

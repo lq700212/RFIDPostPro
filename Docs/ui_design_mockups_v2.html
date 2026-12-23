@@ -1111,10 +1111,9 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
 .st-main b{font-size:16.5px}
 .st-main span{font-size:15.5px;font-weight:600}
 .st-sub{font-size:13px;color:var(--muted);margin-top:3px}
-/* 异常行只留左侧 3px 色条：状态胶囊已经带色，整行染色会让表看起来脏 */
+/* 断线行只留左侧 3px 色条：状态胶囊已经带色，整行染色会让表看起来脏 */
 .station-tbl tr.ng td:first-child{box-shadow:inset 3px 0 0 var(--ng)}
-.station-tbl tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
-.station-tbl tr.ng:hover td,.station-tbl tr.warn:hover td{background:var(--rowhover)}
+.station-tbl tr.ng:hover td{background:var(--rowhover)}
 .station-tbl td .st{height:27px;font-size:13px;padding:0 10px}
 .station-tbl .num{font-size:16px;font-weight:600}
 
@@ -1257,7 +1256,7 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                data-w="1440" data-h="900" data-states="empty,error"
                data-galaxy="Cards,Notifications,Toggle-switches"
                data-desc="操作员常驻页：系统在不在跑、9 个工位各自读到没有、刚读到什么。"
-               data-points="9 个工位按真实工位号排，30 秒无读取标空闲、5 分钟标停滞|6 台读写器 × 8 天线健康条，断线整行标红|MES 连接与待重发单独一张卡，旧版最大的痛点|无循环动效：没有流光、没有脉冲，只看数据">
+               data-points="9 个工位按真实工位号排，30 秒无读取标空闲|6 台读写器 × 8 天线健康条，断线整行标红|MES 连接与待重发单独一张卡，旧版最大的痛点|无循环动效：没有流光、没有脉冲，只看数据">
         <div class="app">
           <header class="app-bar">
         <div class="app-logo">◈</div>
@@ -1336,7 +1335,7 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                 <div class="card pad0 col" style="flex:1;min-width:0">
                   <div class="card-h band">
                     <span class="ci">⊞</span><b>工位实时状态</b>
-                    <span class="sub">30 秒无读取=空闲 · 5 分钟=停滞</span>
+                    <span class="sub">30 秒无读取=空闲</span>
                     <span class="sp"></span>
                     <span class="tiny muted">9 个工位 · 48 个读取点循环覆盖</span>
                   </div>
@@ -1368,14 +1367,14 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                       <td><div class="mono">10:33:27</div><div class="st-sub">X1375</div></td>
                       <td><span class="st ok"><i class="dot"></i>在读</span></td>
                     </tr>
-                    <tr class="warn">
+                    <tr class="idle">
                       <td>
                         <div class="st-main"><b class="mono">0005</b><span>焊接</span></div>
                         <div class="st-sub">6 个读取点</div>
                       </td>
                       <td class="num">1,487</td>
                       <td><div class="mono">10:21:02</div><div class="st-sub">X1358</div></td>
-                      <td><span class="st warn"><i class="dot"></i>停滞</span></td>
+                      <td><span class="st idle">空闲</span></td>
                     </tr>
                     <tr class="">
                       <td>
@@ -1413,14 +1412,14 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                       <td><div class="mono">10:33:18</div><div class="st-sub">X1370</div></td>
                       <td><span class="st ok"><i class="dot"></i>在读</span></td>
                     </tr>
-                    <tr class="warn">
+                    <tr class="idle">
                       <td>
                         <div class="st-main"><b class="mono">0011</b><span>包装</span></div>
                         <div class="st-sub">5 个读取点</div>
                       </td>
                       <td class="num">1,251</td>
                       <td><div class="mono">10:02:12</div><div class="st-sub">X1352</div></td>
-                      <td><span class="st warn"><i class="dot"></i>停滞</span></td>
+                      <td><span class="st idle">空闲</span></td>
                     </tr>
                     <tr class="">
                       <td>
@@ -1434,7 +1433,7 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                     </tbody>
                   </table>
                   <div class="card-f">
-                    <span>在读 6 · 空闲 1 · 停滞 2 · 断线 0</span>
+                    <span>在读 6 · 空闲 3 · 断线 0</span>
                     <span class="sp"></span>
                     <button style="color:var(--primary);font-size:13px" data-go="stations">工位映射</button>
                   </div>

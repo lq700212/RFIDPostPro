@@ -95,7 +95,7 @@ namespace UiShot
                 Reflect.Call(ov, "OnRecordUpdated", null, r);
             }
 
-            // 工位状态覆盖：在读 4（<30 秒）/ 空闲 17（本次未读到 + 4 分钟前 1 个）/ 停滞 3（5~12 分钟前）
+            // 工位状态覆盖：在读 4（<30 秒）/ 空闲 20（4~12 分钟前读过 4 个 + 本次未读到 16 个）
             for (int i = 0; i < ov.Stations.Count; i++)
             {
                 StationRowViewModel row = ov.Stations[i];
