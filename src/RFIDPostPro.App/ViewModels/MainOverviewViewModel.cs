@@ -17,7 +17,8 @@ namespace RFIDPostPro.App.ViewModels
     /// ① 顶部一条仪表条（今日读取 / MES 成功率 / 在线设备 / 采集状态）；
     /// ② 左侧 9 行工位表（编号 + 名称、今日读取、最近一次读取、状态）；
     /// ③ 右侧读写器方块（最多 6 台，超出折叠成提示行）+ 最近读取流水。
-    /// 状态口径沿用 Docs/07：30 秒无读取=空闲、5 分钟=停滞、30 分钟=超时，
+    /// 状态口径见 Docs/00_项目总纲.md §5.1：30 秒无读取=空闲、5 分钟=停滞
+    /// （2026-12-23 取消原「30 分钟=超时」档，≥5 分钟统一「停滞」），
     /// 工位来源设备全断=断线（比"未读到"更严重，必须先标红）。
     /// </para>
     ///
@@ -63,7 +64,6 @@ namespace RFIDPostPro.App.ViewModels
         private const int MaxRecentReads = 200;
         private const int HoldActiveSeconds = 30;
         private const int HoldIdleSeconds = 300;
-        private const int HoldTimeoutSeconds = 1800;
 
         private long _todayReadCount;
         private long _recCount;
@@ -537,7 +537,7 @@ namespace RFIDPostPro.App.ViewModels
                 _recentReadTimes.Dequeue();
 
             for (int i = 0; i < Stations.Count; i++)
-                Stations[i].RefreshState(now, HoldActiveSeconds, HoldIdleSeconds, HoldTimeoutSeconds);
+                Stations[i].RefreshState(now, HoldActiveSeconds, HoldIdleSeconds);
 
             RaiseAll(nameof(RecentMinuteText), nameof(StationFootText),
                      nameof(SuccessSubText), nameof(OnlineSubText), nameof(ReaderOnlineText));
@@ -646,7 +646,7 @@ namespace RFIDPostPro.App.ViewModels
                 Readers[i].RefreshConnection();
 
             for (int i = 0; i < Stations.Count; i++)
-                Stations[i].RefreshState(DateTime.Now, HoldActiveSeconds, HoldIdleSeconds, HoldTimeoutSeconds);
+                Stations[i].RefreshState(DateTime.Now, HoldActiveSeconds, HoldIdleSeconds);
 
             RaiseAll(nameof(OnlineDeviceText), nameof(OnlineValueText), nameof(OnlineTotalText),
                      nameof(OnlineSubText),
@@ -891,14 +891,14 @@ namespace RFIDPostPro.App.ViewModels
             _lastCarrierId = record.CarrierId;
 
             RaiseAll(nameof(TodayCountText), nameof(LastTimeText), nameof(LastCarrierText));
-            RefreshState(DateTime.Now, 30, 300, 1800);
+            RefreshState(DateTime.Now, 30, 300);
         }
 
         /// <summary>
         /// 跨天清零"今日读取"。
         /// <para>
         /// 只清计数，不动 <see cref="_lastReadAt"/> / <see cref="_lastCarrierId"/>：
-        /// 「最近一次读取」是绝对时间语义，过零点后它自然会被状态机判成超时，
+        /// 「最近一次读取」是绝对时间语义，过零点后它自然会被状态机判成停滞（≥5 分钟档），
         /// 清掉反而会显示成"从未读过"，丢掉现场排查线索。
         /// </para>
         /// </summary>
@@ -909,8 +909,15 @@ namespace RFIDPostPro.App.ViewModels
             Raise(nameof(TodayCountText));
         }
 
-        /// <summary>刷新状态（断线优先，其次按最近读取时间分档）。</summary>
-        public void RefreshState(DateTime now, int activeSeconds, int idleSeconds, int timeoutSeconds)
+        /// <summary>
+        /// 刷新状态（断线优先，其次按最近读取时间分档）。
+        /// <para>
+        /// 【为什么只有两档时间阈值】2026-12-23 现场反馈：原「30 分钟=超时」档只会出现在
+        /// "昨天读到过、今天没再读到"的站（跨天保留了最近读取时间），而从未读到的站反而显示"空闲"，
+        /// 客户容易怀疑是 bug。现 ≥5 分钟统一显示「停滞」，不再单列「超时」。
+        /// </para>
+        /// </summary>
+        public void RefreshState(DateTime now, int activeSeconds, int idleSeconds)
         {
             string kind;
             string text;
@@ -945,15 +952,10 @@ namespace RFIDPostPro.App.ViewModels
                     kind = "Idle";
                     text = Loc.T("空闲");
                 }
-                else if (age < timeoutSeconds)
-                {
-                    kind = "Warn";
-                    text = Loc.T("停滞");
-                }
                 else
                 {
                     kind = "Warn";
-                    text = Loc.T("超时");
+                    text = Loc.T("停滞");
                 }
             }
 

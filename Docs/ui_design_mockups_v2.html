@@ -1336,7 +1336,7 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                 <div class="card pad0 col" style="flex:1;min-width:0">
                   <div class="card-h band">
                     <span class="ci">⊞</span><b>工位实时状态</b>
-                    <span class="sub">30 秒无读取=空闲 · 5 分钟=停滞 · 30 分钟=超时</span>
+                    <span class="sub">30 秒无读取=空闲 · 5 分钟=停滞</span>
                     <span class="sp"></span>
                     <span class="tiny muted">9 个工位 · 48 个读取点循环覆盖</span>
                   </div>
@@ -1413,14 +1413,14 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                       <td><div class="mono">10:33:18</div><div class="st-sub">X1370</div></td>
                       <td><span class="st ok"><i class="dot"></i>在读</span></td>
                     </tr>
-                    <tr class="ng">
+                    <tr class="warn">
                       <td>
                         <div class="st-main"><b class="mono">0011</b><span>包装</span></div>
                         <div class="st-sub">5 个读取点</div>
                       </td>
                       <td class="num">1,251</td>
                       <td><div class="mono">10:02:12</div><div class="st-sub">X1352</div></td>
-                      <td><span class="st warn"><i class="dot"></i>超时</span></td>
+                      <td><span class="st warn"><i class="dot"></i>停滞</span></td>
                     </tr>
                     <tr class="">
                       <td>
@@ -1434,7 +1434,7 @@ html[data-variant="e"]{--fs:16px;--pad:20px;--gap:14px;--radius:13px;--btnradius
                     </tbody>
                   </table>
                   <div class="card-f">
-                    <span>在读 6 · 空闲 1 · 停滞 1 · 断线 1</span>
+                    <span>在读 6 · 空闲 1 · 停滞 2 · 断线 0</span>
                     <span class="sp"></span>
                     <button style="color:var(--primary);font-size:13px" data-go="stations">工位映射</button>
                   </div>

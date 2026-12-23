@@ -280,7 +280,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 键目录文件的文案漏进 `_keys.json` | `SettingLabels.cs` / `ProtocolCatalog.cs` 的中文是**数据键**（由 `LocCore.T(LabelKey/TipKey)` 动态查表），不是 `LocCore.T` 的直接字符串第一参数 | 键目录加入 `build_keys.py` 的 `CATALOG_FILES` 整文件收字面量；`SettingLabels` 的中文是键本身，**不需要再包一层 `LocCore.T`** |
 | 系统异常文本匹配被误翻后判断失效 | `LinkErrors.IsReadTimeout`（Socket 10060）与 `ReaderProbe` 的「拒绝 / 超时 / 无法访问」是对操作系统异常文本做技术匹配 | 这 4 处保留中文并注释说明不译；新增超时/拒绝判定一律看错误码（`SocketError`），不靠文本 |
 | 出厂配置 / 用户配置数据被扫进待翻清单 | `DefaultSettingsFactory` 146 条、公司名「华际光电」、产线名「2# 总装线」、设备名（`设备一`…）是数据不是界面文案 | 按「不翻译的东西」保留；切语言后日志里设备名仍原样属于正常 |
-| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1743 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
+| 日志国际化改完没验到真日志 / 语言包缺译文 | 只跑构建没看真实输出；新增键后没补 7 包 | 改完必须 `python tools\i18n\verify_packs.py` 七包全 PASS（当前各 1742 条）；再把 `Ui.Language` 切 `th-TH` 启动，确认 `data/logs/*RunLog.txt` 新增行无中文（仅子模块 Debug 授权行与配置数据例外），验完把配置改回 `zh-CN` |
+| 重跑旧补丁脚本后日文/繁体出现已修掉的旧译文、清单多出废弃键 | 原 `tools/i18n/patch_fixed_labels.py` 硬编码旧译文强制覆盖各语言包，且仍含 v0.0.61 已删的「全部级别」键；`build_keys.py` 已能收全 `LocalizedOption` / 状态词等所有活键 | 该脚本已删除；只跑 `build_keys.py` + 手工补 7 包；补翻译只缺什么补什么，不要用脚本覆盖已有译文 |
 
 ### 不翻译的东西（有意为之）
 
@@ -389,6 +390,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 通用配置页某些项改了一个、另一组也跟着变/消失 | 字段清单里的 `Show` 条件读的是草稿，编辑后没有重算 | `ProtocolViewModel.OnFieldEdited` 里统一 `RefreshVisibility()`，新增条件显隐不要绕过它 |
 | 设备断线时点「详情」要卡 2~3 秒，在线时正常 | 弹窗绑定 `LastError`，而 `ReaderClient.LastError` 用 `lock (_sync)` 同步读；断线时轮询线程每轮都在 `EnsureConnected` 里持锁做最长 `ConnectTimeoutMs`（3000ms）的连接尝试，UI 线程跟着抢锁被卡住（实测 2515~2903ms） | 给界面看的通讯状态属性（`LastError` 等）一律 **`volatile` 字段无锁读**，写入仍在通讯锁内；只读快照，不拿通讯锁。详情弹窗打开后订阅 `ReaderStateChanged` 刷新，关闭时 `Dispose` 退订 |
 | 未接线的工位在总览标红「断线」，现场以为设备坏了 | 工位状态只判「映射的读点是否在线」，0 个启用读点时 `IsStationOffline()` 恒为 true | 先判 `HasAntennas`（启用读点数 > 0）：为 0 显示灰色「未接入」，表脚单独统计；断线仅用于"接了但连不上" |
+| 总览工位显示「超时」（如昨天 15:21:43）被客户当成 bug | 旧口径有「30 分钟=超时」档：跨天只清今日计数、保留 `_lastReadAt`，昨天读到过今天没再读到 → 超时；而本次运行从未读到反而显示「空闲」，容易被误读 | 2026-12-23 起取消「超时」档，≥5 分钟统一「停滞」（两档阈值 30 秒 / 5 分钟）；完整判定、数据来源（只认生成读取记录的时刻，与 MES 返回 ERR 无关）与跨天/重启语义见 `Docs/00_项目总纲.md` §5.1；改阈值要同步图例、7 个语言包、设计稿。**来源是本项目首版自建的展示口径（v0.0.1 即有），不是旧线程序逻辑**（旧线 LabVIEW 程序无此判定，只参考协议/工位号/日志） |
 | 工位映射页的「工位名称」与客户《天线逐口确认表》对不上（界面 `1号站`，客户给 `1_1号站` / `1_2号站`） | 工位名称原来只存站级 `Station.DisplayName`，同一工位号两个读点只能共用一个名字，存哪个都会错一半 | 「工位名称」逐口存 `AntennaMapping.StationName`（映射页、设备详情、读取记录都用它）；`Station.DisplayName` 只保留给总览 24 工位轨道。**不要**再把两者合并成一个字段 |
 | 映射页改了工位名称，总览工位表还是「1号站」 | 逐口名与站级名是两份数据 | 有意为之：客户表没有站级名称列，总览一行代表一个工位（两个读点合并统计），只能用站级名；逐口名只用于映射表、设备详情与读取记录 |
 | 工位映射表表头与行内容错位，「读点 / 上报 / 启用」比表头偏左几像素 | 表头在 `ScrollViewer` 外占满整宽，行内容在滚动区内宽度要减掉垂直滚动条占位；星号列（工位名称）吸收差值后，右边固定列整体左移。滚动条可见 12px 但 ScrollViewer 模板给的占位不止 12px，写死补偿仍留残差 | 表头 Grid 的 `Width` 绑 `ScrollViewer` 的 `ViewportWidth`（不含滚动条的真实视口宽）+ `HorizontalAlignment=Left`，与行逐像素同宽；**不要**写死滚动条宽度做 `Margin` 补偿 |
@@ -556,7 +558,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.64**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.65**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

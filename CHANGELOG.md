@@ -6,6 +6,34 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.65] — 2026-12-23 总览工位状态取消「超时」档（≥5 分钟统一「停滞」）+ 状态判定口径入档
+
+### 变更与修复
+
+- **总览工位状态取消「超时」，原「≥30 分钟=超时」并入「停滞」**：`MainOverviewViewModel` 删除 `HoldTimeoutSeconds`
+  与 `RefreshState` 的 `timeoutSeconds` 参数及超时分支，`RefreshState(now, activeSeconds, idleSeconds)` 只保留
+  30 秒 / 5 分钟两档；≥300 秒统一 `Warn`/停滞，表脚「停滞」自然涵盖原超时工位。三个调用点同步改签名。
+- **界面图例与 ToolTip**：`MainOverviewView.xaml` 改为「30 秒无读取=空闲 · 5 分钟=停滞」（不再出现「超时」）。
+- **设计稿同步**：`Docs/ui_design_mockups_v2.html` 图例去掉「· 30 分钟=超时」，示例行状态「超时」改「停滞」
+  （行样式 `ng`→`warn`），表脚示例统计同步。
+- **文档沉淀**：`Docs/00_项目总纲.md` 新增 §5.1「运行总览：工位状态标签判定标准」——判定优先级（未接入 → 断线 →
+  从未读到空闲 → <30 秒在读 → 30 秒~5 分钟空闲 → ≥5 分钟停滞）、数据来源（只认生成读取记录的时刻，与 MES 返回
+  ERR 无关）、跨天保留 `_lastReadAt`、重启清零、同站双读点合并口径；并注明状态标签是本项目首版自建的展示口径
+  （v0.0.1 即有，出自本项目 UI 设计稿），**不是旧线程序逻辑**（旧线 LabVIEW 老程序无此判定）；`AGENTS.md` 坑位表补条目。
+- **国际化**：`build_keys.py` 重建成 1742 键（新增短图例键、移除旧长图例键与废弃的「超时」键）；7 个语言包补齐
+  新图例译文并清理旧键，顺手修 zh-TW「停滞」错字（`停滌`→`停滯`）；`bo_part4.py` / `ug_part4.py` 旧图例键同步改新。
+  **删除 `tools/i18n/patch_fixed_labels.py`**（硬编码旧译文，重跑会回退已修译文并把废弃的「全部级别」加回清单）。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`：0 error（1 条既有 `System.IO.Ports` 警告）。
+- `dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj`：244 通过 / 0 失败。
+- `python -X utf8 tools\i18n\verify_packs.py`：7 个语言包全 PASS（各 1742 条）。
+- `tools\LocSwitchTest`：同一窗口 zh-CN → en-US → ug-CN(RTL) → zh-CN 四步 `ALL PASS`（即时生效、方向恢复）。
+- 离屏截图重生成并目检：
+  - `tools\UiShot` → `Docs/images/desktop/01_overview.png`、`07_overview_light.png`（深/浅色总览：新图例、在读/空闲/停滞状态、表脚）；
+  - `tools\LocShot` → `Docs/images/i18n/main_*.png` / `appearance_*.png` 8 语言 16 张（顺带把 v0.0.50 旧图刷新到当前版本，图例各语种正常、RTL 与字体无异常）。
+
 ## [0.0.64] — 2026-12-23 本地化显示修复：筛选下拉即时刷新 + 弹窗标签列自适应
 
 ### 修复

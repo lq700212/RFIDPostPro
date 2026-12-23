@@ -393,11 +393,11 @@
                     <TextBlock Grid.Column="1" Text="{loc:Loc '工位实时状态'}" FontSize="15.5" FontWeight="Bold"
                                Foreground="{DynamicResource FgBrush}" Margin="9,0,0,0"
                                VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞 · 30 分钟=超时'}"
+                    <TextBlock Grid.Column="2" Text="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞'}"
                                FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                                Margin="9,0,8,0" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
-                               ToolTip="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞 · 30 分钟=超时'}" />
+                               ToolTip="{loc:Loc '30 秒无读取=空闲 · 5 分钟=停滞'}" />
                   </Grid>
                   <TextBlock Grid.Column="1" Text="{Binding StationCountText}" FontSize="13"
                              Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0"
