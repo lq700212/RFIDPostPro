@@ -402,11 +402,8 @@ namespace RFIDPostPro.Business
             // 这里不要再直接订阅：两处都转 RaiseMesState 会让每次状态变化执行两遍，
             // 日志里同一毫秒出现两行"MES 服务器 已连接"（v0.0.25 现场日志实测）。
             _mesClient.ReplyReceived += OnMesReply;
-            _mesClient.AliveSent += (s, aliveText) =>
-            {
-                DailyFileLogger logger = _logger;
-                if (logger != null) logger.Write(OperationLog.FormatAlive(aliveText));
-            };
+            // 保活心跳成功不再写日志：默认每秒一条 ALIVE，会把运行日志与首屏实时日志刷屏，
+            // 现场没法看业务行；MES 连接状态看顶栏胶囊，心跳失败会断开并由 RaiseMesState 写断线原因。
 
             // —— 读写器客户端 + 轮询器 ——
             for (int i = 0; i < _settings.Reader.Devices.Count; i++)

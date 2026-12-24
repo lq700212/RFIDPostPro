@@ -6,6 +6,23 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.73] — 2026-12-24 去掉 MES 心跳成功日志（不再刷屏实时日志与运行日志）
+
+### 变更
+
+- **移除 MES 保活心跳成功日志**：现场反馈首屏「实时日志」与 `data/logs/*RunLog.txt` 被
+  `【上传MES心跳成功】：ALIVE`（默认每秒一条）刷屏，读到标签 / 上传 / MES 回复等业务行全被顶掉。
+  - `AppHost` 不再订阅 MES 保活成功事件写日志；`OperationLog.FormatAlive` 与 `IMesClient.AliveSent`
+    事件（含 `MesClient` / `MesHttpClient` / `MesNullClient` 上的声明与 `MesClient.RaiseAliveSent`）一并删除。
+  - MES 连接状态由顶栏胶囊常显（已连接 / 未连接 / 不上报）；心跳失败仍走 `OnAliveFailed` 断开连接，
+    由 `RaiseMesState` 记录断线原因（`保活发送失败：…`），排障不受影响。
+- **国际化**：移除 `【上传MES心跳成功】：{0}` 键（`_keys.json` 与 7 个语言包各 1817 条）。
+
+### 测试 / 国际化 / 验证
+
+- 构建 `RFIDPostPro.App` 0 error；协议 golden `tests/RFIDPostPro.Tests` **375 通过 / 0 失败**（删掉心跳日志断言 1 条）；
+  `verify_packs.py` 七包全 PASS。
+
 ## [0.0.72] — 2026-12-24 天线感应灯墙配置保存后自动刷新（保存映射/设备/通用配置不再显示旧内容）
 
 ### 修复

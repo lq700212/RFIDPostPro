@@ -70,10 +70,5 @@ namespace RFIDPostPro.Business
                 : LocCore.F("【MES回复失败】：{0}", rawLine ?? "");
         }
 
-        /// <summary>保活心跳已成功写出：<c>【上传MES心跳成功】：ALIVE</c>。</summary>
-        public static string FormatAlive(string aliveText)
-        {
-            return LocCore.F("【上传MES心跳成功】：{0}", aliveText ?? "");
-        }
     }
 }

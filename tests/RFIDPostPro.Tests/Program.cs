@@ -1212,8 +1212,6 @@ namespace RFIDPostPro.Tests
                 OperationLog.FormatMesReply("REC@X0028&4106_1:OK", true));
             Equal("MES 回复失败日志", "【MES回复失败】：ERR@X0028&4106_1:OK",
                 OperationLog.FormatMesReply("ERR@X0028&4106_1:OK", false));
-            Equal("MES 心跳成功日志", "【上传MES心跳成功】：ALIVE",
-                OperationLog.FormatAlive("ALIVE"));
         }
 
         // ==================== 配置 ====================

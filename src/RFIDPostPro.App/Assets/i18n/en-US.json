@@ -1766,7 +1766,6 @@
     "{0} 次": "{0} times",
     "【MES回复失败】：{0}": "MES reply failed: {0}",
     "【MES回复成功】：{0}": "MES reply OK: {0}",
-    "【上传MES心跳成功】：{0}": "MES heartbeat OK: {0}",
     "【上传MES成功】：{0}": "MES upload OK: {0}",
     "【重发MES成功】：{0}": "MES resend OK: {0}",
     "亮灯 {0} / 启用 {1} 口": "Lit {0} / enabled {1}",

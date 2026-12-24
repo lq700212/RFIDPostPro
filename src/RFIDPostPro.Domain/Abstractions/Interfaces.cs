@@ -147,12 +147,6 @@ namespace RFIDPostPro.Domain.Abstractions
         /// <summary>收到应答（已在后台线程，订阅方自己封送）。</summary>
         event EventHandler<MesReplyEventArgs> ReplyReceived;
 
-        /// <summary>
-        /// 保活心跳已成功写出（参数为心跳正文，如 <c>ALIVE</c>）。
-        /// 在保活线程触发，订阅方自己封送；HTTP / 不上报实现不触发。
-        /// </summary>
-        event EventHandler<string> AliveSent;
-
         bool EnsureConnected();
 
         /// <summary>
