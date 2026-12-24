@@ -83,6 +83,7 @@ namespace RFIDPostPro.Business
 
         private long _sequence;
         private long _recordId;
+        private int _configRevision;
         private volatile bool _running;
         private volatile bool _disposed;
 
@@ -97,6 +98,18 @@ namespace RFIDPostPro.Business
 
         /// <summary>当前生效的配置（改配置请走 <see cref="TryApplySettings"/>）。</summary>
         public AppSettings Settings { get { return _settings; } }
+
+        /// <summary>
+        /// 配置修订号：每次保存配置（<see cref="SaveConfigOnly"/>）或热更整份配置成功
+        /// （<see cref="TryApplySettings"/>）都递增。
+        /// <para>
+        /// 【为什么不能只看 <see cref="Settings"/> 引用】工位映射 / 设备编辑 / 通用配置保存
+        /// 都是原地改 <see cref="AppSettings"/> 里的字段再落盘，对象引用不变。
+        /// 像天线感应灯墙这样"构造时快照配置"的页面若只比引用，保存映射后灯格会一直显示
+        /// 旧的工位号 / 读点名 / 启用状态，必须靠修订号发现配置已经变了。
+        /// </para>
+        /// </summary>
+        public int ConfigRevision { get { return Volatile.Read(ref _configRevision); } }
 
         /// <summary>日志器（界面日志页订阅 <c>EntryWritten</c>）。</summary>
         public DailyFileLogger Logger { get { return _logger; } }
@@ -569,6 +582,8 @@ namespace RFIDPostPro.Business
                 bool wasRunning = _running;
 
                 _settings = target;
+                // 热更即使传的是同一个 AppSettings 对象（原地改字段后调 SaveAndApply）也算配置变更
+                Interlocked.Increment(ref _configRevision);
 
                 if (persist && _configRepo != null)
                 {
@@ -750,6 +765,9 @@ namespace RFIDPostPro.Business
         {
             lock (_lock)
             {
+                // 调用方在调用前已把改动原地写进 _settings（映射 / 设备 / 通用配置都是这样），
+                // 对象引用不变但内容已变；无论写盘是否成功都递增修订号，让快照型页面重建。
+                Interlocked.Increment(ref _configRevision);
                 if (_configRepo == null) return;
                 try
                 {

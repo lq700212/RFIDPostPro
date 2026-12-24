@@ -6,6 +6,23 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.72] — 2026-12-24 天线感应灯墙配置保存后自动刷新（保存映射/设备/通用配置不再显示旧内容）
+
+### 修复
+
+- **灯墙保存映射后不刷新**：`AntennaSenseViewModel` 原先只在 `_host.Settings` 对象引用变化时重建灯格，
+  但工位映射 / 设备 / 通用配置保存都是原地改 `AppSettings` 字段再 `SaveConfigOnly`（引用不变），
+  导致保存后灯格仍显示旧工位号 / 读点名 / 工位名称 / 启用状态，离开页面再进也不刷新（要重启或导入档案才变）。
+  - `AppHost` 新增 `ConfigRevision`（单调递增修订号）：`SaveConfigOnly()` 与通过校验的 `TryApplySettings()` 都递增。
+  - `AntennaSenseViewModel.NeedsRebuild()` 同时比较 `Settings` 引用与修订号；`OnNavigatedTo` / `OnTick` 共用该判据
+    触发 `RebuildGroups(true)`（保留灯格运行态快照与最近感应历史）。
+  - 效果：映射表点「保存修改」/ 批量建线、设备编辑保存、通用配置应用后，灯墙切回即按新映射显示；灯墙激活期间配置变更也会在下一个 200ms 刷新周期重建。
+
+### 测试 / 国际化 / 验证
+
+- 构建 `RFIDPostPro.App` 0 error；协议 golden `tests/RFIDPostPro.Tests` **376 通过 / 0 失败**；
+  `_keys.json` 与 7 个语言包无新增/变更文案（各 1818 条，`verify_packs.py` 七包全 PASS）。
+
 ## [0.0.71] — 2026-12-24 天线感应灯墙（现场测试）+ 运行日志前缀对齐参考程序
 
 ### 新增

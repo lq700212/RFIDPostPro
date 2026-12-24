@@ -69,6 +69,7 @@ namespace RFIDPostPro.App.ViewModels
         private bool _active;
         private bool _subscribed;
         private bool _built;
+        private int _configRevisionAtBuild;
         private bool _forceOnline = true;
         private bool _collectingCached;
         private DateTime _lastOnlineRefresh = DateTime.MinValue;
@@ -120,8 +121,7 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>进入本页：按当前配置建设备灯墙、订阅轮询事件、启动 UI 定时器。</summary>
         public void OnNavigatedTo()
         {
-            if (!_built || !ReferenceEquals(_settingsRef, _host.Settings))
-                RebuildGroups(true);
+            if (NeedsRebuild()) RebuildGroups(true);
 
             Subscribe();
             _active = true;
@@ -310,11 +310,24 @@ namespace RFIDPostPro.App.ViewModels
         {
             if (!_active) return;
 
-            // 热更配置（导入项目档案 / 保存映射）后设置对象会换新：重建灯墙并尽量保留已读状态
-            if (_host.Settings != null && !ReferenceEquals(_host.Settings, _settingsRef))
-                RebuildGroups(true);
+            // 热更配置（导入项目档案 / 重置配置换新对象）或原地保存配置（映射 / 设备 / 通用配置
+            // 保存只改字段、引用不变，靠修订号发现）后重建灯墙并尽量保留已读状态
+            if (NeedsRebuild()) RebuildGroups(true);
 
             RefreshNow();
+        }
+
+        /// <summary>
+        /// 是否需要按当前配置重建灯墙：整份配置对象被替换，或原地保存过配置（修订号递增）。
+        /// 只比对象引用会漏掉映射表保存这类原地修改，灯格会一直停在旧工位号/读点名/启用状态。
+        /// </summary>
+        private bool NeedsRebuild()
+        {
+            if (!_built) return true;
+            AppSettings current = _host.Settings;
+            if (current == null) return false;
+            return !ReferenceEquals(current, _settingsRef)
+                || _configRevisionAtBuild != _host.ConfigRevision;
         }
 
         private void RefreshNow()
@@ -536,6 +549,7 @@ namespace RFIDPostPro.App.ViewModels
         {
             _built = true;
             _settingsRef = _host.Settings;
+            _configRevisionAtBuild = _host.ConfigRevision;
             _carrierParser = _settingsRef != null && _settingsRef.Business != null
                 ? new CarrierParser(_settingsRef.Business)
                 : null;

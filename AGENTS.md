@@ -461,6 +461,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 灯墙设备筛选成单台后顶部统计仍显示全部设备、最近感应混着别的设备 | 汇总/明细最初一直遍历 `_allGroups` 与全局列表 | 统计遍历筛选后的 `Groups`；最近感应保留 `_allRecentHits` 全量历史，`ApplyFilter` 按当前设备重建可见 `RecentHits`（最多各 100/200 条），累计感应按可见灯格 `HitCount` 累加（v0.0.71） |
 | 灯墙「等待轮询」在被动接收模式永远不变成「待感应」 | 被动接收没有轮询命令，永远没有 `AntennaPolled` 成功事件 | 配置重建时把 `InventoryModeValue == Passive` 带给灯格，采集运行中且无轮询记录时显示 `Polled`（待感应）；详见 `SenseLampViewModel.Refresh`（v0.0.71） |
 | `tools/UiShot` 一启动就抛「未找到字段 RecordsViewModel._all」 | v0.0.70 记录改为 SQLite 后 `DemoSeeder.SeedRecords` 仍在写已删除的内存 `_all` | `SeedRecords` 改走 `host.ReadRecords.EnqueueInsert` 写 harness 自己的 `data\read-records.db`（启动前删除旧库、写后等 `Query().TotalCount >= 280`）再调真实 `DoQuery`；不要再去反射旧字段（v0.0.71） |
+| 工位映射表保存后天线感应灯墙仍显示旧工位号 / 读点名 / 启用状态，离开重进也不变 | 灯墙只在 `_host.Settings` 对象引用变化时重建；映射 / 设备 / 通用配置保存都是原地改字段再 `SaveConfigOnly`，引用不变 | `AppHost.ConfigRevision`（`SaveConfigOnly` 与成功 `TryApplySettings` 递增）；`AntennaSenseViewModel.NeedsRebuild()` 同时比 `Settings` 引用与修订号，`OnNavigatedTo` / `OnTick` 共用该判据重建；以后"快照配置"的页面判变更不要只比引用（v0.0.72） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -621,7 +622,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.71**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.72**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
