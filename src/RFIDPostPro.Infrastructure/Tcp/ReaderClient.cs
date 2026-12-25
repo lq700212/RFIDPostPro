@@ -380,7 +380,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
         }
 
         public List<ReaderFrame> TransactMulti(byte[] frame, byte command, int timeoutMs,
-            Func<ReaderFrame, bool> endPredicate)
+            Func<ReaderFrame, bool> endPredicate, Action<ReaderFrame> onFrame = null)
         {
             List<ReaderFrame> list = new List<ReaderFrame>();
             if (frame == null || frame.Length == 0) return list;
@@ -403,6 +403,14 @@ namespace RFIDPostPro.Infrastructure.Tcp
                         while (TryTakeReply(command, out f))
                         {
                             list.Add(f);
+
+                            // 流式交付：盘存标签帧一到就回调（上层立即交管道/上报），不等结束帧或超时。
+                            // 回调异常就地吞掉：业务侧出错不能把收发事务搞成"发送失败"。
+                            if (onFrame != null)
+                            {
+                                try { onFrame(f); } catch { }
+                            }
+
                             if (endPredicate != null && endPredicate(f)) return list;
                         }
 

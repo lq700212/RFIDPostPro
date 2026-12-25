@@ -475,6 +475,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | MES 默认配置下发出去没有换行、按行读收不到；下行 `ReplyReceived` 永不触发、上报一直超时 | 默认 `mes.lineEnding = "\r\n"` 是真实控制字符，`TextTemplate.ResolveLineEnding` 先 `Trim()` 把 CR/LF 截成空串；`MesClient.SendLine` 发送时也没补行结束符 | 先判原始字符串含真实 `\r`/`\n` 就直接返回再 `Trim`；上行发送走 `MesMessageCodec.WithLineEnding`（TCP/串口按配置补，已带不重复、留空不补；HTTP 只发正文）。记录 `MessageText` 与界面显示仍是不带结束符的正文（v0.0.41） |
 | 现场日志看不到每次读了什么/上报了什么（旧版有 `上传数据 @X...`），或日志里全是十六进制 | 通用化后记录只在数据查询页，逐条成功记录没写进日志；旧版基线是十进制日志 | 运行日志用 `OperationLog` 带前缀整句输出：`【读到标签】：X0028 @ 4106_1（设备一/天线3）`（闸门关加「未上报：上报闸门关闭」）、`【上传MES成功】：@X...` / `【重发MES成功】：@X...`、`【MES回复成功】：REC@...` / `【MES回复失败】：ERR@...`；日志不输出原始 EPC 十六进制（留在 `RawEpc` / 导出 / 调试助手），只在去重后生成记录时写，避免刷屏（v0.0.71 前缀口径） |
 | 首屏「实时日志」与运行日志被 `【上传MES心跳成功】：ALIVE` 刷屏（每秒一条），业务行全被顶掉 | MES 保活每秒写成功就记一行日志；顶栏 MES 胶囊已常显连接状态，心跳失败会断开并由 `RaiseMesState` 记断线原因，成功行零信息量 | **不记录保活/心跳成功**（`IMesClient.AliveSent` 事件与 `OperationLog.FormatAlive` 已删，v0.0.73）；以后任何每秒级保活的“成功”都不要写运行日志，只记状态边沿与失败 |
+| 客户反馈「RFID 识别到上报 MES 有延时」，日志里 READ→SENT 却是 0ms | 日志「读到标签」是管道产出记录时刻，不含上游两段：① 逐口轮询旧实现每口 `Thread.Sleep(pollIntervalMs=200)`，8 口一圈白等 1.4 秒（一圈约 2.9 秒）；② 每口盘存要收齐到结束帧/等满 `inventoryTimeoutMs=1500` 才把标签交管道 | **盘存流式交付**：`IReaderClient.TransactMulti(..., onFrame)` 收到标签帧即回调，`ReaderPoller` 在 `MultiTagPolicy=All` 下逐帧 `EmitTags`（`Strongest` 仍需整轮）；**轮询间隔=整圈结束停顿**（`PollAllAntennas` 一圈轮完才 Sleep）；排查「延时」先看 `pollIntervalMs` / `inventoryTimeoutMs` / `dedupWindowSeconds`（120s 去重是业务口径，不是延时） |
 | MES 断开日志只有固定文案，现场看不出是谁先断的、活了多久 | `RaiseMesState` 只打「连接已断开，后台将持续自动重连」，不像设备断开带原因；只能靠抓包，而抓包只能看到发送方向 | 断开日志带 `_mesClient.LastError`（对端关闭连接 / 接收失败 / 发送失败 / 连接失败）+ 存活时长（`_mesConnectedAt`，区分互踢与空闲超时）；主动 `Disconnect`/`Dispose` 清空 `_lastError`，无原因写「未记录，多为主动断开」（v0.0.44） |
 | MES 自测弹窗在 1366×768 / 1024×768 工控机上顶出屏幕、底部「开始自测」点不到 | 弹窗 `MaxHeight="780"` 写死：1920×1080 上没事，768 高工控机工作区只有约 728，窗口居中后上下被任务栏/屏幕边缘裁掉 | 内容高度会变的弹窗用 `Width` 固定 + `SizeToContent="Height"` + `ScrollViewer`，构造里再把 `MaxHeight` 夹到 `SystemParameters.WorkArea.Height - 24`；不要写死 `Height` 或只靠滚动条（`MesSelfTestDialog.xaml.cs`，v0.0.45） |
 | MES 自测跑完后某一步偶尔又变回「自测中」/被旧进度覆盖 | `UiInvoke` 是 `DispatcherPriority.Background`，后台步进回调可能晚于 `await` 续体（Normal 优先级）到达，`Finish` 写完最终态后迟到的 `Running` 又盖回去 | 进度回调闭包带运行序号 + 校验 `IsRunning`，`Finish` 放在 `finally` 置 `IsRunning = false` 之前（同一 UI 线程同步连续，迟到回调必被拦）；`OnStep` 不碰结论条（`MesSelfTestViewModel`，v0.0.45） |
@@ -623,7 +624,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.73**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.74**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

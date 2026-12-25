@@ -75,9 +75,13 @@ namespace RFIDPostPro.Domain.Abstractions
         /// <param name="command">本次请求的命令字</param>
         /// <param name="timeoutMs">从发送起算的总超时</param>
         /// <param name="endPredicate">收到这一帧后是否结束（收到结束帧）</param>
+        /// <param name="onFrame">
+        /// 每收到一帧立即回调（流式消费用：盘存标签帧一到就能交给业务，不必等结束帧/超时）。
+        /// null = 只收集；回调抛出的异常被吞掉，不影响收发。
+        /// </param>
         /// <returns>收到的全部应答帧（含结束帧）；一条都没收到时为空列表</returns>
         List<ReaderFrame> TransactMulti(byte[] frame, byte command, int timeoutMs,
-            Func<ReaderFrame, bool> endPredicate);
+            Func<ReaderFrame, bool> endPredicate, Action<ReaderFrame> onFrame = null);
 
         /// <summary>只发不收（不需要应答的命令）。</summary>
         bool SendOnly(byte[] frame);

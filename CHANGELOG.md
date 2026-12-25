@@ -6,6 +6,28 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.74] — 2026-12-25 缩短「识别→上报 MES」延时（盘存流式交付 + 轮询间隔改整圈停顿）
+
+### 变更
+
+- **盘存标签帧一到就上报（流式交付）**：`IReaderClient.TransactMulti` 新增可选 `onFrame` 回调
+  （`ReaderClient` 收到命令匹配帧即回调），`ReaderPoller` 逐口 / 快速轮询在 `MultiTagPolicy=All`
+  下每解析出一条标签就立即 `EmitTags` 交管道生成记录并通知上报线程。
+  旧实现要等整轮盘存收到结束帧（或等满 `inventoryTimeoutMs` 默认 1500ms）才统一交管道——
+  盘存结束帧慢或旧固件不回结束帧时，每口多等这么久，表现为「读到了要过一会儿才上报」。
+  `MultiTagPolicy=Strongest`（每口只取最强）仍需看完整轮，保留原路径。
+- **轮询间隔改为整圈轮次之间停顿**：`pollIntervalMs`（默认 200ms）的界面说明本就是
+  「两轮轮询之间的停顿」，实现却放在每个天线口之后 Sleep，8 口一圈白等 7×200ms。
+  现 `ReaderPoller` 一圈轮完全部启用天线才按 `pollIntervalMs` 停顿；一圈耗时从约 2.9 秒降到约 1.5 秒，
+  标签进入感应区后等到被轮询到的最大延时随之缩短（不改现场配置即生效）。
+- **`FindNextAntenna` 硬编码 `% 8`**：口数改用设备 `EffectiveAntennaCount`，超过 8 口的设备不会再只轮前 8 口。
+
+### 验证
+
+- 构建 `RFIDPostPro.App` 0 error；golden `tests/RFIDPostPro.Tests` **375 通过 / 0 失败**。
+- 现场日志对照（`2026-12-24/25RunLog.txt`）：读到标签→上传 MES 成功 0~17ms（P99 1ms）、
+  上传→MES 回复 0~230ms，软件内部无排队；去重窗口 120 秒为业务策略（同载体同工位 120s 内不重复上报）。
+
 ## [0.0.73] — 2026-12-24 去掉 MES 心跳成功日志（不再刷屏实时日志与运行日志）
 
 ### 变更

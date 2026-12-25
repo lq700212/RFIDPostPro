@@ -75,6 +75,9 @@ namespace RFIDPostPro.Business
         private int _consecutiveFails;
         private long _lastWarnTick;
 
+        /// <summary>下一圈逐口轮询的起点（上一圈最后轮到的天线；环形往后走）。</summary>
+        private int _nextAntenna;
+
         /// <summary>当前轮询到的天线（-1 = 未在轮询 / 被动模式 / 快速轮询）。</summary>
         private volatile int _currentAntenna = -1;
 
@@ -211,8 +214,6 @@ namespace RFIDPostPro.Business
 
         private void Loop()
         {
-            int antenna = 0;
-
             while (_running && !_disposed)
             {
                 try
@@ -252,13 +253,12 @@ namespace RFIDPostPro.Business
                     }
                     else
                     {
-                        int target = FindNextAntenna(antenna);
-                        antenna = target;
-                        _currentAntenna = target;
-                        PollOneAntenna(target);
-                        _currentAntenna = -1;
+                        PollAllAntennas();
                     }
 
+                    // 轮询间隔 = 两轮之间的停顿（整圈轮完才歇）：
+                    // 旧实现每口都 Sleep，8 口一圈平白多等 7×pollIntervalMs（默认 1400ms），
+                    // 标签进感应区后要等轮询转到该口才被读到，这就是现场体感的「识别延时」。
                     Thread.Sleep(_pollIntervalMs);
                 }
                 catch (ThreadAbortException)
@@ -277,15 +277,28 @@ namespace RFIDPostPro.Business
             _currentAntenna = -1;
         }
 
-        /// <summary>从 <paramref name="from"/> 的下一口开始找下一个可轮询的天线（环形）。</summary>
-        private int FindNextAntenna(int from)
+        /// <summary>
+        /// 逐口轮询：把全部启用天线按环形顺序轮一遍（口数按设备 EffectiveAntennaCount，不写死 8）。
+        /// </summary>
+        private void PollAllAntennas()
         {
-            for (int i = 1; i <= 8; i++)
+            int antennaCount = Math.Max(1, _cfg.EffectiveAntennaCount);
+            try
             {
-                int idx = (from + i) % 8;
-                if (_activeAntennas.Contains(idx)) return idx;
+                for (int step = 1; step <= antennaCount && _running && !_disposed; step++)
+                {
+                    int antenna = (_nextAntenna + step) % antennaCount;
+                    if (!_activeAntennas.Contains(antenna)) continue;
+
+                    _currentAntenna = antenna;
+                    PollOneAntenna(antenna);
+                    _nextAntenna = antenna;
+                }
             }
-            return from;
+            finally
+            {
+                _currentAntenna = -1;
+            }
         }
 
         /// <summary>
@@ -334,13 +347,25 @@ namespace RFIDPostPro.Business
                 }
             }
 
-            // ② 盘存（一问多答：标签帧多条 + 结束帧一条）
-            // 发送侧也要进报文流：只记"设天线"会让导出抓包看起来没发盘存命令，
-            // 现场排查时误以为程序漏发了（v0.0.26 修）。
             RaiseAttempt(true, _inventoryFrame, LocCore.F("盘存（天线 {0}）", antenna), false);
 
+            // 标签帧一到就交管道（流式）：不等整轮结束帧/盘存超时。
+            // 若这轮读写器不发结束帧（旧固件），旧实现要等满 inventoryTimeoutMs（默认 1500ms）
+            // 才把标签交出去，每口多等这么久，现场体感就是「读到了要过一会儿才上报 MES」。
+            // 「每天线只取最强」必须先看完整轮，只有该策略保留原路径等结束帧。
+            bool streaming = _pipeline == null || !_pipeline.KeepStrongestPerAntenna;
+            List<TagReply> tags = new List<TagReply>();
             List<ReaderFrame> frames = _client.TransactMulti(_inventoryFrame, (byte)_inventoryCommand,
-                _inventoryTimeoutMs, IsEndFrame);
+                _inventoryTimeoutMs, IsEndFrame,
+                streaming
+                    ? delegate (ReaderFrame frame)
+                    {
+                        TagReply streamed = HandleInventoryFrame(frame, antenna);
+                        if (streamed == null) return;
+                        tags.Add(streamed);
+                        EmitTags(new List<TagReply> { streamed });
+                    }
+                    : (Action<ReaderFrame>)null);
 
             if (frames.Count == 0)
             {
@@ -355,37 +380,12 @@ namespace RFIDPostPro.Business
             // 设备这轮对这个口有应答（空读也算）→ 灯墙刷新该口"最近轮询时刻"
             RaiseAntennaPolled(antenna, true, null);
 
-            List<TagReply> tags = new List<TagReply>();
-            for (int i = 0; i < frames.Count; i++)
+            if (!streaming)
             {
-                InventoryReplyKind kind = Classify(frames[i]);
-
-                if (kind == InventoryReplyKind.Tag)
+                for (int i = 0; i < frames.Count; i++)
                 {
-                    TagReply tag;
-                    string error;
-                    if (TagReplyParser.TryParseTag(frames[i], _settings.TagReply, antenna, out tag, out error))
-                    {
-                        tags.Add(tag);
-                        RaiseAttempt(false, frames[i].Raw, DescribeTag(tag), false);
-                    }
-                    else
-                    {
-                        RaiseAttempt(false, frames[i].Raw, LocCore.F("标签应答解析失败：{0}", error), true);
-                    }
-                }
-                else if (kind == InventoryReplyKind.Error)
-                {
-                    RaiseAttempt(false, frames[i].Raw, LocCore.F("盘存返回错误：{0}", DescribeError(frames[i])), true);
-                }
-                else if (kind == InventoryReplyKind.End)
-                {
-                    RaiseAttempt(false, frames[i].Raw, LocCore.T("盘存结束帧"), false);
-                }
-                else if (kind == InventoryReplyKind.Unknown)
-                {
-                    RaiseAttempt(false, frames[i].Raw, LocCore.F("未知的盘存应答（数据区 {0} 字节）",
-                        frames[i].Data == null ? 0 : frames[i].Data.Length), false);
+                    TagReply tag = HandleInventoryFrame(frames[i], antenna);
+                    if (tag != null) tags.Add(tag);
                 }
             }
 
@@ -395,7 +395,43 @@ namespace RFIDPostPro.Business
                 return;         // 该天线当前没有标签，正常情况
             }
 
-            EmitTags(tags);
+            if (!streaming) EmitTags(tags);
+        }
+
+        /// <summary>
+        /// 处理一帧逐口盘存应答：分类、记报文流、解析标签。返回解析出的标签（非标签帧返回 null）。
+        /// </summary>
+        private TagReply HandleInventoryFrame(ReaderFrame frame, int antenna)
+        {
+            InventoryReplyKind kind = Classify(frame);
+
+            if (kind == InventoryReplyKind.Tag)
+            {
+                TagReply tag;
+                string error;
+                if (TagReplyParser.TryParseTag(frame, _settings.TagReply, antenna, out tag, out error))
+                {
+                    RaiseAttempt(false, frame.Raw, DescribeTag(tag), false);
+                    return tag;
+                }
+
+                RaiseAttempt(false, frame.Raw, LocCore.F("标签应答解析失败：{0}", error), true);
+            }
+            else if (kind == InventoryReplyKind.Error)
+            {
+                RaiseAttempt(false, frame.Raw, LocCore.F("盘存返回错误：{0}", DescribeError(frame)), true);
+            }
+            else if (kind == InventoryReplyKind.End)
+            {
+                RaiseAttempt(false, frame.Raw, LocCore.T("盘存结束帧"), false);
+            }
+            else if (kind == InventoryReplyKind.Unknown)
+            {
+                RaiseAttempt(false, frame.Raw, LocCore.F("未知的盘存应答（数据区 {0} 字节）",
+                    frame.Data == null ? 0 : frame.Data.Length), false);
+            }
+
+            return null;
         }
 
         /// <summary>快速轮询：一条命令让读写器轮转全部启用的天线。</summary>
@@ -403,8 +439,20 @@ namespace RFIDPostPro.Business
         {
             RaiseAttempt(true, _fastInventoryFrame, LocCore.T("快速盘存"), false);
 
+            // 同逐口轮询：标签帧一到就交管道；「每天线只取最强」才等整轮结束。
+            bool streaming = _pipeline == null || !_pipeline.KeepStrongestPerAntenna;
+            List<TagReply> tags = new List<TagReply>();
             List<ReaderFrame> frames = _client.TransactMulti(_fastInventoryFrame, (byte)_fastInventoryCommand,
-                _inventoryTimeoutMs, IsEndFrame);
+                _inventoryTimeoutMs, IsEndFrame,
+                streaming
+                    ? delegate (ReaderFrame frame)
+                    {
+                        TagReply streamed = HandleFastFrame(frame);
+                        if (streamed == null) return;
+                        tags.Add(streamed);
+                        EmitTags(new List<TagReply> { streamed });
+                    }
+                    : (Action<ReaderFrame>)null);
 
             if (frames.Count == 0)
             {
@@ -419,21 +467,12 @@ namespace RFIDPostPro.Business
             // 快速轮询一条命令轮转全部启用天线：有应答即视为本轮所有启用口都已轮询过
             RaiseAntennaPolledAll(true, null);
 
-            List<TagReply> tags = new List<TagReply>();
-            for (int i = 0; i < frames.Count; i++)
+            if (!streaming)
             {
-                if (Classify(frames[i]) != InventoryReplyKind.Tag) continue;
-
-                TagReply tag;
-                string error;
-                if (TagReplyParser.TryParseTag(frames[i], _settings.TagReply, 0, out tag, out error))
+                for (int i = 0; i < frames.Count; i++)
                 {
-                    tags.Add(tag);
-                    RaiseAttempt(false, frames[i].Raw, DescribeTag(tag), false);
-                }
-                else
-                {
-                    RaiseAttempt(false, frames[i].Raw, LocCore.F("标签应答解析失败：{0}", error), true);
+                    TagReply tag = HandleFastFrame(frames[i]);
+                    if (tag != null) tags.Add(tag);
                 }
             }
 
@@ -443,7 +482,24 @@ namespace RFIDPostPro.Business
                 return;
             }
 
-            EmitTags(tags);
+            if (!streaming) EmitTags(tags);
+        }
+
+        /// <summary>处理一帧快速轮询应答：只有标签帧需要解析。</summary>
+        private TagReply HandleFastFrame(ReaderFrame frame)
+        {
+            if (Classify(frame) != InventoryReplyKind.Tag) return null;
+
+            TagReply tag;
+            string error;
+            if (TagReplyParser.TryParseTag(frame, _settings.TagReply, 0, out tag, out error))
+            {
+                RaiseAttempt(false, frame.Raw, DescribeTag(tag), false);
+                return tag;
+            }
+
+            RaiseAttempt(false, frame.Raw, LocCore.F("标签应答解析失败：{0}", error), true);
+            return null;
         }
 
         /// <summary>被动接收：读线程送来一帧，是标签就交管道。</summary>
