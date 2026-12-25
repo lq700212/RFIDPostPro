@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Localization;
@@ -86,26 +87,29 @@ namespace RFIDPostPro.Domain.Protocols
             if (frame == null || format == null) return null;
             if (frame.Length < format.MinFrameLength) return null;
 
-            // 有帧头的协议：帧头必须是"请求帧头或任一应答帧头"之一
-            if (format.HasHeader && !format.HeaderSet.Contains(frame[0])) return null;
+            // 拆帧规则在 native（GuardOk 门禁）；这里只按返回字段组装对象
+            byte[] headerSet = null;
+            if (format.HasHeader)
+            {
+                HashSet<byte> headers = format.HeaderSet;
+                headerSet = new byte[headers.Count];
+                headers.CopyTo(headerSet);
+            }
 
-            int total = TotalLength(frame[format.LengthIndex], format);
-            if (total != frame.Length) return null;
-
-            int dataLen = total - format.PrefixLength - format.ChecksumSize;
-            if (dataLen < 0) return null;
+            int length, address, command;
+            byte[] data, checksum;
+            int rc = ProtocolNative.FrameParse(frame, headerSet, format.HasHeader,
+                format.LengthIndex, format.LengthOffset, format.CommandIndex, format.AddressIndex,
+                format.PrefixLength, format.ChecksumSize, format.MinFrameLength,
+                out length, out address, out command, out data, out checksum);
+            if (rc != 0) return null;
 
             ReaderFrame f = new ReaderFrame();
-            f.Length = frame[format.LengthIndex];
-            f.Address = format.AddressIndex >= 0 ? frame[format.AddressIndex] : (byte)0;
-            f.Command = frame[format.CommandIndex];
-
-            f.Data = new byte[dataLen];
-            if (dataLen > 0) Array.Copy(frame, format.PrefixLength, f.Data, 0, dataLen);
-
-            f.Checksum = new byte[format.ChecksumSize];
-            Array.Copy(frame, total - format.ChecksumSize, f.Checksum, 0, format.ChecksumSize);
-
+            f.Length = (byte)length;
+            f.Address = (byte)address;
+            f.Command = (byte)command;
+            f.Data = data;
+            f.Checksum = checksum;
             f.Raw = frame;
             return f;
         }
@@ -123,17 +127,15 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (format == null) throw new ArgumentNullException(nameof(format));
 
-            byte[] d = data ?? new byte[0];
             IFrameChecksum algo = ResolveChecksum(format, checksum);
-            int total = format.PrefixLength + d.Length + algo.Size;
-
-            byte[] frame = new byte[total];
-            WriteHeaderAndLength(frame, total, format);
-            if (format.AddressIndex >= 0) frame[format.AddressIndex] = address;
-            frame[format.CommandIndex] = command;
-            if (d.Length > 0) Array.Copy(d, 0, frame, format.PrefixLength, d.Length);
-
-            WriteChecksum(frame, format, algo);
+            int algoId = FrameChecksum.AlgorithmId(algo);
+            byte[] frame;
+            int rc = ProtocolNative.FrameBuild(data, address, command,
+                format.HasHeader, format.Header, format.LengthIndex, format.LengthOffset,
+                format.CommandIndex, format.AddressIndex, format.PrefixLength,
+                format.ChecksumStart, format.ChecksumSize, algoId, out frame);
+            if (rc != 0 || frame == null)
+                throw new InvalidOperationException(LocCore.T("运行环境校验未通过"));
             return frame;
         }
 
@@ -157,25 +159,13 @@ namespace RFIDPostPro.Domain.Protocols
 
             byte[] frame = new byte[total];
             Array.Copy(prefix, frame, prefix.Length);
-            WriteHeaderAndLength(frame, total, format);
-
-            WriteChecksum(frame, format, algo);
-            return frame;
-        }
-
-        /// <summary>按帧格式写入帧头与 LEN。</summary>
-        private static void WriteHeaderAndLength(byte[] frame, int total, FrameFormatSettings format)
-        {
             frame[format.LengthIndex] = (byte)(total - format.LengthOffset);
             if (format.HasHeader) frame[0] = (byte)format.Header;
-        }
 
-        /// <summary>把校验位写进 <paramref name="frame"/> 末尾（数组必须已含校验位的位置）。</summary>
-        private static void WriteChecksum(byte[] frame, FrameFormatSettings format, IFrameChecksum algo)
-        {
             int bodyLength = frame.Length - algo.Size - format.ChecksumStart;
             byte[] check = algo.Compute(frame, format.ChecksumStart, bodyLength);
             Array.Copy(check, 0, frame, frame.Length - algo.Size, algo.Size);
+            return frame;
         }
 
         /// <summary>

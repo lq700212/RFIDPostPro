@@ -50,6 +50,8 @@ hsl.dat
 LicenseSignKey.dat
 # 厂商内部激活签发工具（编译产物 + 私钥 + 说明），严禁随发布包/现场目录分发
 tools/LicenseIssuer/
+# 完整性清单签发私钥（与激活码私钥分离；公钥/README 入库，*.key 私钥严禁入库）
+tools/IntegrityKey/*.key
 
 # ---------- 旧版程序原样留档（LabVIEW 老程序 exe + 现场数据，仅作逆向素材）----------
 # 里面是 1004RFID.exe / 老日志 / 老图标等二进制与现场数据，体积大且非源码，

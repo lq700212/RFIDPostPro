@@ -308,13 +308,63 @@ namespace RFIDPostPro.Domain.Protocols
         /// <param name="sequence">本条报文的流水号（<c>{seq}</c> 占位符）</param>
         public static string BuildUpText(ReadRecord record, MesSettings settings, long sequence)
         {
+            return BuildUpTextCore(record, settings, sequence, 0, 0, null);
+        }
+
+        /// <summary>
+        /// 上报发送专用组帧（feature 3 令牌消费）：必须由调用方传入
+        /// <c>LicenseGate.TryCheckFeatureWithToken(3, ...)</c> 取得的 nonce 与 16 字节令牌。
+        /// native 校验 HMAC（含进程纪元/完整性标记）且保证同一 nonce 只用一次后才渲染报文；
+        /// 令牌非法/已用过/授权失效时返回空串（不发送）。
+        /// <para>Domain 不引用授权库，所以令牌由 Business（ResendScheduler）传进来。</para>
+        /// </summary>
+        public static string BuildUpTextForReport(ReadRecord record, MesSettings settings,
+            long sequence, ulong nonce, byte[] token)
+        {
+            if (record == null || settings == null || token == null || token.Length != 16)
+                return string.Empty;
+            return BuildUpTextCore(record, settings, sequence, 3, nonce, token);
+        }
+
+        private static string BuildUpTextCore(ReadRecord record, MesSettings settings,
+            long sequence, int featureId, ulong nonce, byte[] token)
+        {
             if (record == null || settings == null) return string.Empty;
 
             string template = string.IsNullOrWhiteSpace(settings.MessageTemplate)
                 ? DefaultTemplate
                 : settings.MessageTemplate;
+            byte[] blob = PackVariables(BuildVariables(record, settings, sequence));
+            string text = ProtocolNative.MesRender(featureId, nonce, token, template, blob);
+            return text ?? string.Empty;
+        }
 
-            return TextTemplate.Render(template, BuildVariables(record, settings, sequence));
+        /// <summary>变量表打包成 native 口径：LE32 count + [LE32 nameLen + name + LE32 valLen + val]。</summary>
+        private static byte[] PackVariables(Dictionary<string, string> vars)
+        {
+            List<byte> buf = new List<byte>(256);
+            AppendLe32(buf, vars == null ? 0 : vars.Count);
+            if (vars != null)
+            {
+                foreach (KeyValuePair<string, string> kv in vars)
+                {
+                    byte[] name = Encoding.UTF8.GetBytes(kv.Key ?? "");
+                    byte[] val = Encoding.UTF8.GetBytes(kv.Value ?? "");
+                    AppendLe32(buf, name.Length);
+                    buf.AddRange(name);
+                    AppendLe32(buf, val.Length);
+                    buf.AddRange(val);
+                }
+            }
+            return buf.ToArray();
+        }
+
+        private static void AppendLe32(List<byte> buf, int v)
+        {
+            buf.Add((byte)(v & 0xFF));
+            buf.Add((byte)((v >> 8) & 0xFF));
+            buf.Add((byte)((v >> 16) & 0xFF));
+            buf.Add((byte)((v >> 24) & 0xFF));
         }
 
         /// <summary>
@@ -328,11 +378,9 @@ namespace RFIDPostPro.Domain.Protocols
         public static string WithLineEnding(string line, MesSettings settings)
         {
             if (string.IsNullOrEmpty(line)) return line ?? string.Empty;
-
-            string ending = ResolveLineEnding(settings);
-            if (ending.Length == 0 || line.EndsWith(ending, StringComparison.Ordinal)) return line;
-
-            return line + ending;
+            string raw = settings == null ? null : settings.LineEnding;
+            string result = ProtocolNative.MesAppendLineEnding(line, raw);
+            return result ?? string.Empty;
         }
 
         /// <summary>
@@ -409,56 +457,32 @@ namespace RFIDPostPro.Domain.Protocols
         /// <returns>判定结果；认不出或与在途记录无关时为 null</returns>
         public static MesReply ClassifyReply(string line, MesSettings settings, ReadRecord inFlight)
         {
-            line = StripBanner(line ?? "");
-            if (line.Length == 0) return null;
+            if (settings == null) return null;
 
-            MesReply reply = ClassifyKeywords(line, settings);
-            if (reply == null) return null;
+            string stripped = StripBanner(line ?? "");
+            if (stripped.Length == 0) return null;
 
-            // 回显校验：确认这行应答是在回答当前这条记录
-            switch (settings.EchoModeValue)
+            // 判定算法在 native（GuardOk 门禁 + 关键字/回显口径唯一实现）；这里只组装结果对象
+            int result;
+            bool hasIds;
+            string carrier, station, raw;
+            if (!ProtocolNative.MesClassifyReply(line ?? "", settings.SuccessKeywords, settings.FailureKeywords,
+                    (int)settings.EchoModeValue,
+                    inFlight != null, inFlight == null ? 0 : inFlight.Sequence,
+                    inFlight == null ? null : (inFlight.CarrierId ?? ""),
+                    inFlight == null ? null : (inFlight.StationId ?? ""),
+                    out result, out hasIds, out carrier, out station, out raw))
+                return null;
+            if (result == 0) return null;
+
+            MesReply reply = new MesReply();
+            reply.Result = (MesResult)result;
+            reply.RawText = raw;
+            if (hasIds)
             {
-                case Domain.Configuration.EchoMode.Sequence:
-                    if (inFlight == null) return null;
-                    if (reply.RawText.IndexOf(inFlight.Sequence.ToString("D6"), StringComparison.OrdinalIgnoreCase) < 0) return null;
-                    break;
-
-                case Domain.Configuration.EchoMode.CarrierStation:
-                    if (inFlight == null) return null;
-
-                    // 旧格式回显（REC@X…&…:OK）优先按结构精确核对：
-                    // 工位号可能互为前缀（4101 与出站 4101_1），子串包含会把 4101_1 的应答误认成 4101 的。
-                    MesReply structured = ParseEcho(reply.RawText);
-                    if (structured != null && !string.IsNullOrEmpty(structured.CarrierId) && !string.IsNullOrEmpty(structured.StationId))
-                    {
-                        if (!string.Equals(structured.CarrierId, inFlight.CarrierId ?? "", StringComparison.OrdinalIgnoreCase)) return null;
-                        if (!string.Equals(structured.StationId, inFlight.StationId ?? "", StringComparison.OrdinalIgnoreCase)) return null;
-                    }
-                    else
-                    {
-                        // 非旧格式（自定义模板 / 自定义关键字）只能按子串核对
-                        if (reply.RawText.IndexOf(inFlight.CarrierId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
-                        if (reply.RawText.IndexOf(inFlight.StationId ?? "", StringComparison.OrdinalIgnoreCase) < 0) return null;
-                    }
-                    break;
+                reply.CarrierId = carrier;
+                reply.StationId = station;
             }
-
-            if (inFlight != null)
-            {
-                reply.CarrierId = inFlight.CarrierId;
-                reply.StationId = inFlight.StationId;
-            }
-            else
-            {
-                // 不带在途记录（诊断粗判）：尽力从旧格式里读出载体号与工位号
-                MesReply echo = ParseEcho(reply.RawText);
-                if (echo != null)
-                {
-                    reply.CarrierId = echo.CarrierId;
-                    reply.StationId = echo.StationId;
-                }
-            }
-
             return reply;
         }
 
@@ -472,37 +496,28 @@ namespace RFIDPostPro.Domain.Protocols
             if (string.IsNullOrWhiteSpace(line)) return null;
 
             // 先剥服务端欢迎语（旧线 / 12-21 日志实测会与首条 ERR 粘连），再按老格式 / 关键字粗判。
-            string s = StripBanner(line);
-            if (string.IsNullOrEmpty(s)) return null;
+            MesReply echo = ParseEcho(line);
+            if (echo != null) return echo;
+            if (settings == null) return null;
 
-            MesReply echo = ParseEcho(s.TrimEnd());
-            return echo != null
-                ? echo
-                : ClassifyKeywords(s, settings);
-        }
-
-        /// <summary>
-        /// 只按关键字判定：先看失败关键字（宁可把歧义应答当失败，让人去看），再看成功关键字；
-        /// 成功关键字没配时"有应答即成功"。两个都没命中返回 null（不猜测）。
-        /// </summary>
-        private static MesReply ClassifyKeywords(string line, MesSettings settings)
-        {
-            if (string.IsNullOrWhiteSpace(line) || settings == null) return null;
-
-            string s = StripBanner(line).Trim();
-            if (s.Length == 0) return null;
-
-            MesResult result;
-            if (ContainsAny(s, settings.FailureKeywords))
-                result = MesResult.Err;
-            else if (string.IsNullOrWhiteSpace(settings.SuccessKeywords) || ContainsAny(s, settings.SuccessKeywords))
-                result = MesResult.Rec;
-            else
+            // 与旧 ClassifyKeywords 等价：不做回显校验（echoMode=None + 无在途记录），只按关键字判结果
+            int result;
+            bool hasIds;
+            string carrier, station, raw;
+            if (!ProtocolNative.MesClassifyReply(line, settings.SuccessKeywords, settings.FailureKeywords,
+                    2 /* EchoMode.None */, false, 0, null, null,
+                    out result, out hasIds, out carrier, out station, out raw))
                 return null;
+            if (result == 0) return null;
 
             MesReply reply = new MesReply();
-            reply.Result = result;
-            reply.RawText = s;
+            reply.Result = (MesResult)result;
+            reply.RawText = raw;
+            if (hasIds)
+            {
+                reply.CarrierId = carrier;
+                reply.StationId = station;
+            }
             return reply;
         }
 
@@ -515,59 +530,23 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (string.IsNullOrWhiteSpace(line)) return null;
 
-            string s = StripBanner(line).TrimEnd();
-            if (s.Length == 0) return null;
-
-            MesResult result;
-            int bodyStart;
-            if (s.StartsWith(DefaultSuccessKeywords, StringComparison.OrdinalIgnoreCase))
-            {
-                result = MesResult.Rec;
-                bodyStart = DefaultSuccessKeywords.Length;
-            }
-            else if (s.StartsWith(DefaultFailureKeywords, StringComparison.OrdinalIgnoreCase))
-            {
-                result = MesResult.Err;
-                bodyStart = DefaultFailureKeywords.Length;
-            }
-            else
-            {
+            // 解析规则在 native（GuardOk 门禁）；这里只组装结果
+            int result;
+            bool hasIds;
+            string carrier, station, raw;
+            if (!ProtocolNative.MesParseEcho(line, out result, out hasIds, out carrier, out station, out raw))
                 return null;
-            }
-
-            if (bodyStart < s.Length && s[bodyStart] == '@') bodyStart++;
-            if (bodyStart < s.Length && (s[bodyStart] == 'X' || s[bodyStart] == 'x')) bodyStart++;
-
-            string body = s.Substring(bodyStart);
+            if (result == 0) return null;
 
             MesReply reply = new MesReply();
-            reply.Result = result;
-            reply.RawText = s;
-
-            // body 形如 "1351&4101:OK" 或 "1351&4106_1:OK"（_1 是出站工位号的一部分，保留）
-            int amp = body.IndexOf('&');
-            if (amp <= 0) return reply;
-
-            string rest = body.Substring(amp + 1);
-            int colon = rest.IndexOf(':');
-            string stationPart = colon >= 0 ? rest.Substring(0, colon) : rest;
-
-            reply.CarrierId = body.Substring(0, amp).Trim();
-            reply.StationId = stationPart.Trim();
-            return reply;
-        }
-
-        /// <summary>文本里是否包含任一关键字（分号/逗号分隔，大小写不敏感）。</summary>
-        private static bool ContainsAny(string text, string keywords)
-        {
-            if (string.IsNullOrEmpty(keywords)) return false;
-
-            string[] parts = SettingEnums.ParseList(keywords);
-            for (int i = 0; i < parts.Length; i++)
+            reply.Result = (MesResult)result;
+            reply.RawText = raw;
+            if (hasIds)
             {
-                if (text.IndexOf(parts[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                reply.CarrierId = carrier;
+                reply.StationId = station;
             }
-            return false;
+            return reply;
         }
 
         /// <summary>找第一个 CR 或 LF；CRLF 时把 LF 一起算进去。</summary>

@@ -11,6 +11,9 @@ using Codec = kx::Kaleidoscope.Security.LicenseCodec;
 using LicenseState = kx::Kaleidoscope.Security.LicenseState;
 using LocalIssuer = Kaleidoscope.Security.LicenseIssuerCore;
 using LocalCodec = Kaleidoscope.Security.LicenseCodec;
+using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Domain.Entities;
+using RFIDPostPro.Domain.Protocols;
 
 namespace LicenseNativeTests
 {
@@ -142,6 +145,20 @@ namespace LicenseNativeTests
                 Check(!Gate.IsProductionAllowed(), "空状态 IsProductionAllowed=false");
                 Check(!Gate.CheckFeature(1), "空状态 CheckFeature(1)=false");
 
+                // ---- 令牌消费口径：未激活时普通组帧（预览/试算）可用，带令牌的上报组帧被拒 ----
+                ReadRecord tokRec = new ReadRecord();
+                tokRec.CarrierId = "1351";
+                tokRec.StationId = "0003";
+                MesSettings tokMes = new MesSettings();
+                ulong badNonce;
+                byte[] badToken;
+                Check(!Gate.TryCheckFeatureWithToken(3, out badNonce, out badToken),
+                    "未激活 TryCheckFeatureWithToken(3)=false");
+                Check(MesMessageCodec.BuildUpText(tokRec, tokMes, 1) == "@X1351&0003:OK",
+                    "未激活普通组帧仍可用（配置/试算）");
+                Check(string.IsNullOrEmpty(MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, 123, new byte[16])),
+                    "未激活带令牌上报组帧被拒");
+
                 // ---- 指纹对照 ----
                 string fp; string err;
                 bool ok = Gate.TryGetFingerprint(out fp, out err);
@@ -203,6 +220,25 @@ namespace LicenseNativeTests
                     Check(Gate.IsProductionAllowed(), "激活后 IsProductionAllowed=true");
                     Check(Gate.CheckFeature(1) && Gate.CheckFeature(2) && Gate.CheckFeature(3), "激活后多点 CheckFeature(1/2/3)=true");
 
+                    // ---- 令牌真消费：上报组帧必须带合法令牌（HMAC + 一次性 nonce）----
+                    ulong tokNonce; byte[] tok;
+                    bool hasTok = Gate.TryCheckFeatureWithToken(3, out tokNonce, out tok);
+                    Check(hasTok && tok != null && tok.Length == 16 && tokNonce != 0, "激活后 TryCheckFeatureWithToken(3) 产出令牌");
+                    string withTok = MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, tokNonce, tok);
+                    Check(withTok == "@X1351&0003:OK", "带合法令牌组帧成功", withTok);
+                    string reused = MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, tokNonce, tok);
+                    Check(string.IsNullOrEmpty(reused), "同一令牌重复使用被拒（一次性）", reused);
+                    ulong n2; byte[] t2;
+                    Check(Gate.TryCheckFeatureWithToken(3, out n2, out t2), "可再次取得新令牌");
+                    byte[] fakeTok = (byte[])(t2 == null ? new byte[16] : t2.Clone());
+                    fakeTok[0] ^= 0xFF;
+                    Check(string.IsNullOrEmpty(MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, n2, fakeTok)),
+                        "篡改令牌字节被拒");
+                    Check(string.IsNullOrEmpty(MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, 0, new byte[16])),
+                        "空 nonce 被拒");
+                    string fresh = MesMessageCodec.BuildUpTextForReport(tokRec, tokMes, 1, n2, t2);
+                    Check(fresh == "@X1351&0003:OK", "未用过的合法令牌仍有效", fresh);
+
                     // ini 落盘格式（UTF-8 BOM + 键值）
                     byte[] iniBytes = File.ReadAllBytes(ini1);
                     Check(iniBytes.Length > 3 && iniBytes[0] == 0xEF && iniBytes[1] == 0xBB && iniBytes[2] == 0xBF, "ini 是 UTF-8 BOM");
@@ -260,6 +296,16 @@ namespace LicenseNativeTests
                     Check(e3 != null, "过期试用码激活被拒（写入后校验非可用态）", e3 ?? "null");
                     Gate.Refresh();
                     Check(Gate.CurrentState == LicenseState.Expired, "过期码落盘后状态=Expired", Gate.CurrentState.ToString());
+
+                    // ---- 版本水位防降级：历史最高版本高于当前 exe 版本 → Expired ----
+                    string ini4 = Path.Combine(tmpDir, "state4.ini");
+                    File.WriteAllText(ini4, "[License]\r\nMaxVersion=99.0.0\r\n", new UTF8Encoding(true));
+                    Gate.StateIniPathOverride = ini4;
+                    Gate.Refresh();
+                    Check(Gate.CurrentState == LicenseState.Expired,
+                        "版本回退 → Expired", Gate.CurrentState + " / " + Gate.LastReason);
+                    Check((Gate.LastReason ?? "").Contains("版本回退"),
+                        "版本回退原因含'版本回退'", Gate.LastReason ?? "");
                 }
             }
             catch (Exception ex)

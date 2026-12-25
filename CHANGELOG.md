@@ -6,6 +6,64 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.76] — 2026-12-25 防反编译逆向 P0+P1 加固（协议核心 native + 令牌真消费 + 自校验/反调试/密钥分离/ConfuserEx）
+
+### 变更
+
+- **协议核心下沉 native（P0）**：`ThirdParty/Kaleidoscope/native/KxSecurityNative` 新增导出序号 16~24
+  （`KxLicMesRender` / `KxLicMesAppendLineEnding` / `KxLicMesClassifyReply` / `KxLicMesParseEcho` /
+  `KxLicChecksum` / `KxLicFrameParse` / `KxLicFrameBuild` / `KxLicTagClassify` / `KxLicTagParse`）。
+  宿主 `Domain.Protocols`（`MesMessageCodec` / `ReaderFrame` / `FrameChecksum` / `TagReplyParser`）不再保留算法实现，
+  只留薄包装 + 本地化文案（新增 `ProtocolNative.cs`，绝对路径加载 + 序号取指针；Domain 仍零第三方依赖）；
+  所有协议入口先过 native `GuardOk`（完整性/自身代码页/反调试），改托管 DLL 会让协议功能直接失效。
+- **授权令牌真消费（P0）**：`LicenseGate` 新增 `TryCheckFeatureWithToken(featureId, out nonce, out token)`；
+  `ResendScheduler` 每次上报/重发先取 feature 3 令牌，再由 `MesMessageCodec.BuildUpTextForReport` 交给 native
+  `KxLicMesRender(featureId=3)` 校验并一次性消费（HMAC 混入 feature/nonce/授权态/指纹/进程纪元/完整性标记；
+  同一 nonce 二次使用被拒、伪造令牌被拒、未激活被拒）。只 patch 托管层的 bool 判定拿不到合法令牌，拼不出上报报文。
+- **native 加固（P0/P1）**：`kTokenKey` 编译期 XOR 去明文（运行期栈上还原、用完清零）；`VerifyAndConsumeFeatureTokenLocked` /
+  `StateAllowedLocked` 手工控制流平坦化 + 不透明谓词（本机无 LLVM/OLLVM，未引入外部混淆器）；
+  反调试增加 PEB `BeingDebugged`、`NtGlobalFlag`（只认 0x70 调试堆位，避免 0x4000 等 gflags 误报）、
+  内核调试器 `NtQuerySystemInformation(35)`、已知注入工具模块（frida/SbieDll）；新增自身导出/关键函数入口
+  32 字节与磁盘 DLL 同位置比对（防 inline hook）；自校验缓存由固定 5 分钟改为 15~60s 随机窗口；
+  新增版本水位 `MaxVersion`（ini+注册表取高值，低于历史最高版本即判 Expired，防整目录降级）。
+- **完整性边界扩大（P0）**：`integrity.dat` 受保护文件 7 → **10**（补 `System.Data.SQLite.dll`、
+  `x64\SQLite.Interop.dll`、`x86\SQLite.Interop.dll`；只进清单不进 Authenticode 自签列表）；
+  清单新增 `VERSION 0.0.76` 行（仅当当前入口 exe 本身在清单里时与 exe FileVersion 比对，Tests.exe 等测试入口跳过）；
+  `make-integrity.ps1` / native 支持子目录相对路径（拒绝 `..`/盘符/前导分隔符）。
+- **完整性密钥分离（P0）**：新增独立完整性签发密钥 `tools\IntegrityKey\integrity-signing.key`（DPAPI 保护，.gitignore 忽略）
+  与公钥 `integrity-pubkey.txt`（入库），与激活码签发私钥彻底分开；`IntegritySigner` 新增 `keygen` 模式；
+  `build-native.ps1` 新增 `-IntegrityPubKeyB64` / `-RequireIntegrityVersion`（构建期生成 `kx_integrity_build.h`，
+  不传时回落激活公钥保持其他宿主兼容）；`make-integrity.ps1` 新增 `-PubKeyB64` / `-Version`；
+  `harden-release.ps1` 透传；`scripts/build-release.ps1` 改读 `tools\IntegrityKey\`。
+- **第二层混淆（P1）**：发布链新增 ConfuserEx 1.6.0 阶段（库工具 `ThirdParty/Kaleidoscope/Tools/confuse-host.ps1`，
+  anti tamper + constants + ctrl flow + anti ildasm，不改名），作用于 `RFIDPostPro.exe`、`Domain`、`Infrastructure`、
+  `Business`、`Kaleidoscope.dll`；顺序：Obfuscar → 补齐依赖（供 ConfuserEx 解析）→ ConfuserEx（`artifacts\release-conf`）
+  → guard native → signtool → integrity.dat → 混淆后 golden → 打包；发布链后续全部以 `release-conf` 为准。
+- **托管残余面（P1）**：`obfuscar.xml` 对 `App.ViewModels` 改为「部分混淆」——保留类型名/属性名（BAML `{Binding}` 契约），
+  方法/字段参与改名；Views/Converters/Controls/Localization 仍保留原名。
+- **国际化**：新增文案 `运行环境校验未通过`（协议 Guard 失败/校验失败提示）→ `build_keys.py` 后补齐 7 个语言包
+  （`verify_packs.py` 七包全 PASS，各 1818 条）。版本号同步：宿主 `0.0.76`（csproj / `MainViewModel` 兜底 / README）；
+  库 WPF 线 `2.11.4`（库 `CHANGELOG.md` 已记）。
+
+### 验证
+
+- `dotnet build RFIDPostPro.sln` 0 error；golden `tests\RFIDPostPro.Tests` **375 通过 / 0 失败**；
+  `tests\LicenseNativeTests` **47 通过 / 0 失败**（新增令牌真消费 7 项 + 版本回退 2 项）。
+- `python tools\i18n\verify_packs.py` 七包全 PASS（1818 条）；`tools\UiShot` 截图 EXIT=0；
+  `tools\LocSwitchTest` 切换 EXIT=0（测试产物已清，文档截图未改动）。
+- `scripts\build-release.ps1` 全链（含 signtool 自签）EXIT=0：Release 构建 → Obfuscar 6 模块（断言 PASS）→
+  ConfuserEx 5 模块（PASS）→ ReleaseGuard native（独立完整性公钥 + 要求 VERSION）→ 签名 7 文件 → `integrity.dat`
+  10 文件签名/复核 PASS → 混淆+第二层加固后 golden **375 通过 / 0 失败** → 组装 29 文件 → zip
+  `artifacts\RFIDPostPro-0.0.76-win-x64.zip`（7,252,460 字节）→ 解压冒烟主窗口正常 → `SHA256SUMS-0.0.76.txt`。
+- 真机功能实测（解压发布包运行）：主界面（总览/授权胶囊「未激活」/24 工位/6 设备/日志）与设备与通讯、数据查询页
+  均正常渲染、绑定正常、版本显示 `v0.0.76`，运行日志无自校验失败；篡改 `RFIDPostPro.Business.dll` 或
+  `x64\SQLite.Interop.dll` 任一字节 → 启动自校验 `-6` 被拒、进程不崩；
+  另用临时控制台调用发布包 native 验证：SelfCheck=0、未激活 feature0 组帧可用/feature3 被拒（-2）、
+  真实签发激活码在 guard 环境激活成功（state=2）、`CheckFeature(3)`+令牌组帧 `@X1351&0003:OK`、
+  同令牌重放/篡改令牌/复用被拒、新令牌可用（临时目录与测试注册表项已清理）。
+- 文档同步：`AGENTS.md`（授权核/发布链/坑位/待办）、`README.md`、`Docs/01_反编译防护与授权加固方案.md`、
+  库 `CHANGELOG.md`（V2.11.4）。
+
 ## [0.0.75] — 2026-12-25 库升级 V2.11.3 + 宿主混淆接入约定模式（根目录 `obfuscar.xml` + `-ProjectDir`）
 
 ### 变更

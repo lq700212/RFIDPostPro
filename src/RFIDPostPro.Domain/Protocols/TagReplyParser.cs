@@ -81,22 +81,24 @@ namespace RFIDPostPro.Domain.Protocols
         {
             if (frame == null || tag == null || format == null) return InventoryReplyKind.NotInventory;
 
-            // 两条命令共用同一套应答格式；哪个配置了就认哪个（被动接收模式下两个都要认）
-            bool isInventory =
-                (inventoryCommand >= 0 && frame.IsReplyTo((byte)inventoryCommand, format))
-                || (fastInventoryCommand >= 0 && frame.IsReplyTo((byte)fastInventoryCommand, format));
-            if (!isInventory) return InventoryReplyKind.NotInventory;
+            // 分类规则在 native（GuardOk 门禁）；这里只把集合展开成数组传参
+            int[] ends = ToIntArray(tag.EndLengths);
+            int[] errs = ToIntArray(tag.ErrorLengths);
+            int kind;
+            int rc = ProtocolNative.TagClassify(frame.Data, frame.Command, format.ReplyCommandXor,
+                tag.LeadBytes, tag.TailBytes, tag.EpcLengthFromPc ? 1 : 0, tag.PcByte,
+                tag.MinTagDataLength, tag.TagDataLengthEven ? 1 : 0,
+                ends, errs, inventoryCommand, fastInventoryCommand, out kind);
+            if (rc != ProtocolNative.Ok) return InventoryReplyKind.NotInventory;
+            return (InventoryReplyKind)kind;
+        }
 
-            int len = frame.Data == null ? 0 : frame.Data.Length;
-
-            // 标签帧：够长、长度奇偶符合、且能算出合法的 EPC 长度
-            if (IsTagLength(len, tag) && TryGetEpcLength(frame.Data, tag, out _) >= 2)
-                return InventoryReplyKind.Tag;
-
-            if (tag.EndLengths.Contains(len)) return InventoryReplyKind.End;
-            if (tag.ErrorLengths.Contains(len)) return InventoryReplyKind.Error;
-
-            return InventoryReplyKind.Unknown;
+        private static int[] ToIntArray(HashSet<int> set)
+        {
+            if (set == null || set.Count == 0) return null;
+            int[] arr = new int[set.Count];
+            set.CopyTo(arr);
+            return arr;
         }
 
         /// <summary>
@@ -123,83 +125,31 @@ namespace RFIDPostPro.Domain.Protocols
             }
 
             byte[] data = frame.Data ?? new byte[0];
-            int epcOffset;
-            int epcLength = TryGetEpcLength(data, tag, out epcOffset);
-            if (epcLength < 2)
+            string epcHex;
+            int antenna, rssi;
+            int rc = ProtocolNative.TagParse(data,
+                tag.LeadBytes, tag.TailBytes, tag.EpcLengthFromPc ? 1 : 0, tag.PcByte,
+                tag.AntennaByte, tag.AntennaMask, tag.AntennaOffset,
+                tag.RssiByte, tag.RssiHighBitSelectsAntennaGroup ? 1 : 0, tag.RssiBase,
+                currentAntenna, out epcHex, out antenna, out rssi);
+            if (rc == -1)
             {
                 error = LocCore.F("数据区长度 {0} 算不出合法的 EPC 长度，请检查「前导 / 尾部字节数」", data.Length);
+                return false;
+            }
+            if (rc != ProtocolNative.Ok)
+            {
+                error = LocCore.T("运行环境校验未通过");
                 return false;
             }
 
             TagReply result = new TagReply();
             result.Frame = frame;
-            result.Epc = HexTemplate.ToCompactHex(data, epcOffset, epcLength);
-
-            // —— 天线号 ——
-            int rssiRaw = RssiUnknownByte;
-            int rssiIndex = ResolveRssiIndex(data.Length, tag);
-            if (rssiIndex >= 0 && rssiIndex < data.Length) rssiRaw = data[rssiIndex];
-
-            int antenna = currentAntenna;
-            if (tag.AntennaByte >= 0 && tag.AntennaByte < data.Length)
-            {
-                antenna = (data[tag.AntennaByte] & tag.AntennaMask) + tag.AntennaOffset;
-                if (tag.RssiHighBitSelectsAntennaGroup && (rssiRaw & 0x80) != 0)
-                    antenna += 4;
-            }
-
-            // 应答里的天线号不可信时（超出本软件支持的范围）回落到当前轮询的天线
-            if (antenna < 0 || antenna > TagReply.MaxAntennaIndex) antenna = currentAntenna;
+            result.Epc = epcHex ?? "";
             result.Antenna = antenna;
-
-            // —— RSSI ——
-            if (rssiRaw != RssiUnknownByte)
-                result.RssiDbm = (rssiRaw & 0x7F) - tag.RssiBase;     // 最高位只用于选天线组，不计入信号值
-
+            result.RssiDbm = rssi;
             reply = result;
             return true;
-        }
-
-        /// <summary>"没有 RSSI 字节"的内部标记。</summary>
-        private const int RssiUnknownByte = -1;
-
-        /// <summary>长度是否满足"标签帧"的条件。</summary>
-        private static bool IsTagLength(int length, TagReplyFormat tag)
-        {
-            return length >= tag.MinTagDataLength && (!tag.TagDataLengthEven || (length & 1) == 0);
-        }
-
-        /// <summary>
-        /// 计算 EPC 在数据区里的起始下标与字节数；算不出（越界或不足 2 字节）时返回 -1。
-        /// </summary>
-        private static int TryGetEpcLength(byte[] data, TagReplyFormat tag, out int offset)
-        {
-            offset = tag.LeadBytes;
-
-            int length;
-            if (tag.EpcLengthFromPc)
-            {
-                if (tag.PcByte < 0 || tag.PcByte + 1 >= data.Length) return -1;
-
-                // PC 高 5 位是 EPC 长度（单位：字 = 2 字节）：N = (PC >> 11) * 2
-                int pc = (data[tag.PcByte] << 8) | data[tag.PcByte + 1];
-                length = ((pc >> 11) & 0x1F) * 2;
-            }
-            else
-            {
-                length = data.Length - tag.LeadBytes - tag.TailBytes;
-            }
-
-            if (length < 2 || offset < 0 || offset + length > data.Length) return -1;
-            return length;
-        }
-
-        /// <summary>把 RSSI 位置配置换算成数据区下标（-1 = 没有）。</summary>
-        private static int ResolveRssiIndex(int dataLength, TagReplyFormat tag)
-        {
-            if (tag.RssiByte == -2) return -1;                          // 无 RSSI
-            if (tag.RssiByte == -1) return dataLength - 1;              // 末字节
-            return tag.RssiByte;
         }
     }
 }

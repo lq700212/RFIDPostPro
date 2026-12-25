@@ -1,7 +1,8 @@
 ﻿# =============================================================================
-# RFIDPostPro Release 打包脚本（v0.0.67 起改用库内加固工具链）
-#   Release 构建 -> 库工具 Obfuscar 混淆 -> guard native -> 代码签名 -> 完整性清单
-#   -> 混淆后 golden 回归 -> 组装 -> zip -> 冒烟 -> SHA256SUMS
+# RFIDPostPro Release 打包脚本（v0.0.67 起改用库内加固工具链；v0.0.76 加 ConfuserEx + 独立完整性密钥）
+#   Release 构建 -> Obfuscar 混淆 -> 补依赖 -> ConfuserEx 第二层加固 -> guard native
+#   -> 代码签名 -> 完整性清单（独立密钥 + VERSION 行 + 10 文件）-> 加固后 golden 回归
+#   -> 组装 -> zip -> 冒烟 -> SHA256SUMS
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
@@ -12,24 +13,28 @@
 # 产物：
 #   artifacts\RFIDPostPro-<版本>-win-x64.zip        发布包（根目录直接放文件）
 #   artifacts\SHA256SUMS-<版本>.txt                 zip 与包内全部文件的 SHA256
-#   artifacts\release-raw / release-obf           中间产物（便于排查，不随包分发）
+#   artifacts\release-raw / release-obf / release-conf   中间产物（便于排查，不随包分发）
 #
 # 说明：
 #   - 加固实现全部来自库 ThirdParty\Kaleidoscope\Tools（换项目接入不用重写）：
-#       obfuscate-host.ps1  通用宿主混淆入口（V2.11.3 约定模式：-ProjectDir 取根目录 obfuscar.xml
-#                            并显式传 InPath/OutPath/LogFile；替换占位符 + 执行 + 断言）
-#       obfuscar.xml        本项目的模块清单 / Skip 规则（放在宿主工程根目录，随仓库入库）
-#       build-native.ps1    原生授权核三档构建（-ReleaseGuard = 反调试 + 完整性自校验）
+#       obfuscate-host.ps1  通用宿主混淆入口（-ProjectDir 约定模式取根目录 obfuscar.xml + 断言）
+#       confuse-host.ps1    ConfuserEx 1.6.0 第二层加固（anti tamper/constants/ctrl flow/anti ildasm，不改名；
+#                           工具缓存 Tools\ConfuserEx\ 不入库；OutDir 必须为空，依赖先补进 InDir）
+#       obfuscar.xml        本项目的模块清单 / Skip 规则（工程根目录，随仓库入库；ViewModels 部分混淆）
+#       build-native.ps1    原生授权核三档构建（-ReleaseGuard = 反调试 + 完整性自校验；-IntegrityPubKeyB64 /
+#                           -RequireIntegrityVersion 注入独立完整性公钥并强制清单 VERSION 行）
 #       harden-release.ps1  加固统一入口（native 明文扫描 + 库混淆指纹 + 签 integrity.dat）
-#       make-integrity.ps1  完整性清单生成/校验
+#       make-integrity.ps1  完整性清单生成/校验（-PubKeyB64 / -Version；支持子目录相对路径）
+#   - 完整性签发密钥独立：tools\IntegrityKey\integrity-signing.key（DPAPI，gitignore；与激活码私钥分开）
+#     + tools\IntegrityKey\integrity-pubkey.txt（公钥，入库）；缺失时用 IntegritySigner keygen 生成（见该目录 README）。
 #   - 本项目把 Kaleidoscope.dll 与自家程序集放进同一批 Obfuscar 全量改名，
 #     库内 KeepPublicApi 产物的公开名会被二次改名，因此 harden-release 必须带
 #     -AllowRenamedPublicApi（否则“LicenseGate 必须保留”断言会误杀发布链）。
 #   - native 授权核在发布包里是 **ReleaseGuard 版**（KX_RELEASE_GUARD：integrity.dat
-#     清单签名/文件哈希自校验 + 反调试）；普通 dotnet build 产出的是非 guard 版。
+#     清单签名/文件哈希自校验 + 自身代码页比对 + 反调试）；普通 dotnet build 产出的是非 guard 版。
 #   - 未指定证书时自动使用（或首次生成）自签开发证书 %USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx，
 #     只用于打通签名→清单→打包流程；正式发布请换 OV/EV 证书（自签在客户机默认不受信任）。
-#   - integrity.dat 的签名覆盖顺序：混淆定稿 -> guard native -> signtool 签名 -> 算哈希 -> 签清单 -> 打包。
+#   - integrity.dat 的签名覆盖顺序：混淆定稿(含 ConfuserEx) -> guard native -> signtool 签名 -> 算哈希 -> 签清单 -> 打包。
 # =============================================================================
 [CmdletBinding()]
 param(
@@ -52,9 +57,14 @@ $obfuscateHost = Join-Path $libTools 'obfuscate-host.ps1'
 $obfuscarXml = Join-Path $root 'obfuscar.xml'
 $buildNative = Join-Path $libTools 'build-native.ps1'
 $hardenScript = Join-Path $libTools 'harden-release.ps1'
+$confuseHost = Join-Path $libTools 'confuse-host.ps1'
 $rawDir = Join-Path $artifacts 'release-raw'
 $obfDir = Join-Path $artifacts 'release-obf'
-$keyDir = Join-Path $root 'tools\LicenseIssuer'
+$confDir = Join-Path $artifacts 'release-conf'
+# 完整性清单签发密钥（与激活码签发私钥分离：tools\LicenseIssuer 只签激活码）
+$integrityKeyDir = Join-Path $root 'tools\IntegrityKey'
+$integrityKeyFile = Join-Path $integrityKeyDir 'integrity-signing.key'
+$integrityPubKeyFile = Join-Path $integrityKeyDir 'integrity-pubkey.txt'
 
 # 发布包内受完整性保护的自家程序集（顺序固定，清单逐行）
 $ownFiles = @(
@@ -65,6 +75,13 @@ $ownFiles = @(
     'Kaleidoscope.dll',
     'Kaleidoscope.UI.dll',
     'KxSecurityNative.dll'
+)
+# 完整性清单额外覆盖的第三方运行文件（替换它们=进程内任意代码执行，必须一起校验）；
+# 只进清单不进 $ownFiles（不自签 Authenticode、不参与混淆）。
+$protectedFiles = $ownFiles + @(
+    'System.Data.SQLite.dll',
+    'x64\SQLite.Interop.dll',
+    'x86\SQLite.Interop.dll'
 )
 
 function Step([string]$msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
@@ -97,9 +114,17 @@ if (-not $Version) {
     $Version = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
 }
 if (-not $Version) { Fail '无法从 RFIDPostPro.App.csproj 读取 <Version>' }
-foreach ($p in @($obfuscateHost, $obfuscarXml, $buildNative, $hardenScript)) {
+foreach ($p in @($obfuscateHost, $obfuscarXml, $buildNative, $hardenScript, $confuseHost)) {
     if (-not (Test-Path $p)) { Fail "找不到库加固工具：$p（ThirdParty/Kaleidoscope 子模块是否已初始化？）" }
 }
+if (-not (Test-Path $integrityKeyFile)) {
+    Fail ("找不到完整性清单签发私钥：$integrityKeyFile（用 ThirdParty\Kaleidoscope\Tools\IntegritySigner\bin\Release\IntegritySigner.exe keygen <路径> 生成，严禁入库）")
+}
+if (-not (Test-Path $integrityPubKeyFile)) {
+    Fail ("找不到完整性验签公钥：$integrityPubKeyFile（应保存 IntegritySigner keygen 打印的公钥；与 native 内嵌公钥一致）")
+}
+$integrityPubKey = (Get-Content -Raw -Encoding ASCII $integrityPubKeyFile).Trim()
+if (-not $integrityPubKey) { Fail "完整性验签公钥文件为空：$integrityPubKeyFile" }
 
 $stageDir = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64"
 $zipPath = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64.zip"
@@ -109,7 +134,7 @@ Write-Host "版本：$Version    仓库：$root"
 
 # ---- 1. 清理本次产物（不删旧版本 zip，保留回滚基线） ----
 Step '清理上一次中间产物与同版本 zip'
-foreach ($d in @($rawDir, $obfDir, $stageDir, $smokeDir)) {
+foreach ($d in @($rawDir, $obfDir, $confDir, $stageDir, $smokeDir)) {
     if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 }
 foreach ($f in @($zipPath, $sumPath)) {
@@ -161,8 +186,8 @@ Step '运行库工具 obfuscate-host.ps1（Obfuscar 2.2.50）'
 if ($LASTEXITCODE -ne 0) { Fail "obfuscate-host 失败（退出码 $LASTEXITCODE），详见 artifacts\obfuscar.log" }
 if (-not (Test-Path (Join-Path $obfDir 'RFIDPostPro.exe'))) { Fail 'Obfuscar 未产出 release-obf\RFIDPostPro.exe' }
 
-# ---- 5. 补齐未参与的第三方依赖 ----
-Step '把未参与的第三方依赖补进 release-obf'
+# ---- 4.5 先把未参与的第三方依赖补进 release-obf（ConfuserEx 解析依赖需要它们在 baseDir） ----
+Step '把未参与的第三方依赖补进 release-obf（供 ConfuserEx 解析 + 后续发布）'
 Get-ChildItem $rawDir -File | Where-Object { -not (Test-Path (Join-Path $obfDir $_.Name)) } | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $obfDir $_.Name) -Force
 }
@@ -177,10 +202,24 @@ foreach ($sub in @('x64', 'x86')) {
 }
 Write-Host '  已复制 SQLite interop：x64\SQLite.Interop.dll、x86\SQLite.Interop.dll'
 
-# ---- 5.0 库工具构建 ReleaseGuard native 授权核（自校验 + 反调试）覆盖进 release-obf ----
+# ---- 4.6 第二层加固：ConfuserEx 1.6.0（anti tamper + constants + ctrl flow + anti ildasm） ----
+# 不改名（Obfuscar 已全量改名）；只给方法体/常量/控制流再压一层，抬高静态反编译与内存
+# 直接读 IL 的成本。之后所有步骤（guard native / 签名 / 清单 / 回归）都以 release-conf 为准。
+Step '运行库工具 confuse-host.ps1（ConfuserEx 1.6.0 第二层加固）'
+$confModules = @('RFIDPostPro.exe', 'RFIDPostPro.Domain.dll', 'RFIDPostPro.Infrastructure.dll',
+    'RFIDPostPro.Business.dll', 'Kaleidoscope.dll')
+& powershell -NoProfile -ExecutionPolicy Bypass -File $confuseHost `
+    -InDir $obfDir -OutDir $confDir -Modules ($confModules -join ',') `
+    -LogFile (Join-Path $artifacts 'confuser.log')
+if ($LASTEXITCODE -ne 0) { Fail "confuse-host 失败（退出码 $LASTEXITCODE），详见 artifacts\confuser.log" }
+$workDir = $confDir
+if (-not (Test-Path (Join-Path $workDir 'RFIDPostPro.exe'))) { Fail 'ConfuserEx 未产出 release-conf\RFIDPostPro.exe' }
+
+# ---- 5.0 库工具构建 ReleaseGuard native 授权核（自校验 + 反调试 + 独立完整性公钥/版本行要求） ----
 Step '构建 ReleaseGuard 版 KxSecurityNative.dll（库 Tools\build-native.ps1）'
-& powershell -NoProfile -ExecutionPolicy Bypass -File $buildNative -Configuration Release -ReleaseGuard -OutDir $obfDir -Force
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $obfDir 'KxSecurityNative.dll'))) { Fail 'ReleaseGuard native 构建失败' }
+& powershell -NoProfile -ExecutionPolicy Bypass -File $buildNative -Configuration Release -ReleaseGuard -OutDir $workDir -Force `
+    -IntegrityPubKeyB64 $integrityPubKey -RequireIntegrityVersion
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $workDir 'KxSecurityNative.dll'))) { Fail 'ReleaseGuard native 构建失败' }
 
 # ---- 5.1 代码签名（签名后哈希才进完整性清单） ----
 if ($SkipSign) {
@@ -204,7 +243,7 @@ if ($SkipSign) {
         Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $sec | Out-Null
     }
     foreach ($f in $ownFiles) {
-        $p = Join-Path $obfDir $f
+        $p = Join-Path $workDir $f
         if (-not (Test-Path $p)) { Fail "待签名文件不存在：$p" }
         # 不要用 $args：它是 PowerShell 自动变量，脚本内赋值会被工具链当成参数列表误读
         $signArgs = @('sign', '/fd', 'sha256', '/f', $pfxPath, '/p', $pwdPlain)
@@ -220,20 +259,17 @@ if ($SkipSign) {
 
 # ---- 5.2 库工具生成并签名完整性清单 integrity.dat ----
 Step 'harden-release.ps1：native 明文扫描 + 清单签名 + 复核'
-$keyFile = Get-ChildItem $keyDir -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -ne 'README.md' -and $_.Name -ne 'LicenseIssuer.exe' } |
-    Select-Object -First 1
-if (-not $keyFile) { Fail "找不到签发私钥（$keyDir）：无法签完整性清单" }
+if (-not (Test-Path -LiteralPath $integrityKeyFile)) { Fail "找不到完整性签发私钥：$integrityKeyFile" }
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File $hardenScript `
-    -TargetDir $obfDir -Files ($ownFiles -join ',') -KeyFile $keyFile.FullName `
-    -SkipNative -AllowRenamedPublicApi
+    -TargetDir $workDir -Files ($protectedFiles -join ',') -KeyFile $integrityKeyFile `
+    -SkipNative -AllowRenamedPublicApi -PubKeyB64 $integrityPubKey -Version $Version
 if ($LASTEXITCODE -ne 0) { Fail "harden-release 失败（退出码 $LASTEXITCODE）" }
-if (-not (Test-Path (Join-Path $obfDir 'integrity.dat'))) { Fail '未产出 integrity.dat' }
+if (-not (Test-Path (Join-Path $workDir 'integrity.dat'))) { Fail '未产出 integrity.dat' }
 
 # ---- 5.3 混淆后 golden 用例回归（mock MES / 假服务器全在本机跑） ----
 Step '运行混淆后的 golden 用例'
-$testExe = Join-Path $obfDir 'RFIDPostPro.Tests.exe'
+$testExe = Join-Path $workDir 'RFIDPostPro.Tests.exe'
 if (-not (Test-Path $testExe)) { Fail '混淆输出中没有 RFIDPostPro.Tests.exe' }
 $testOut = @(& $testExe)
 $testExit = $LASTEXITCODE
@@ -245,18 +281,18 @@ if ($testExit -ne 0) { Fail "混淆后 golden 用例失败（退出码 $testExit
 # ---- 6. 组装发布目录 ----
 Step '组装发布目录（混淆输出 + integrity.dat + appsettings.json）'
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-Get-ChildItem $obfDir -File | Where-Object {
+Get-ChildItem $workDir -File | Where-Object {
     ($rawExt -contains $_.Extension.ToLowerInvariant()) -and ($_.Name -notlike 'RFIDPostPro.Tests*')
 } | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $stageDir $_.Name) -Force
 }
-Copy-Item (Join-Path $obfDir 'integrity.dat') (Join-Path $stageDir 'integrity.dat') -Force
+Copy-Item (Join-Path $workDir 'integrity.dat') (Join-Path $stageDir 'integrity.dat') -Force
 Copy-Item (Join-Path $exeDir 'appsettings.json') (Join-Path $stageDir 'appsettings.json') -Force
 # 原生 SQLite interop（x64/x86 子目录随包分发，运行期由 System.Data.SQLite 按位数加载）
 foreach ($sub in @('x64', 'x86')) {
     $stageSub = Join-Path $stageDir $sub
     New-Item -ItemType Directory -Force -Path $stageSub | Out-Null
-    Copy-Item (Join-Path $obfDir "$sub\SQLite.Interop.dll") (Join-Path $stageSub 'SQLite.Interop.dll') -Force
+    Copy-Item (Join-Path $workDir "$sub\SQLite.Interop.dll") (Join-Path $stageSub 'SQLite.Interop.dll') -Force
 }
 if (-not (Test-Path (Join-Path $stageDir 'appsettings.json'))) { Fail '发布目录缺少 appsettings.json' }
 if (-not (Test-Path (Join-Path $stageDir 'integrity.dat'))) { Fail '发布目录缺少 integrity.dat' }

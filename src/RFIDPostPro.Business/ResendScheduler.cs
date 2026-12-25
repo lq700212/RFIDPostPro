@@ -193,13 +193,23 @@ namespace RFIDPostPro.Business
                     // 多点授权校验（feature 3 = 上报发送）：由 AppHost 装配时打开（EnforceLicense=true），
                     // 单元测试直接构造 ResendScheduler 时默认关闭、不依赖授权状态。
                     // 失败时不取出队头记录，数据不丢。
-                    if (EnforceLicense && !LicenseGate.CheckFeature(3))
+                    // v0.0.76：这里不仅判 bool，还把 16 字节令牌 + nonce 交给组帧调用消费
+                    // （native 校验 HMAC 且一次性使用；patch 掉这里的判定拿不到合法令牌也拼不出报文）。
+                    if (EnforceLicense)
                     {
-                        try { _queueSignal.WaitOne(500); } catch { }
-                        continue;
+                        ulong licNonce;
+                        byte[] licToken;
+                        if (!LicenseGate.TryCheckFeatureWithToken(3, out licNonce, out licToken))
+                        {
+                            try { _queueSignal.WaitOne(500); } catch { }
+                            continue;
+                        }
+                        SendOne(head, licNonce, licToken);
                     }
-
-                    SendOne(head);
+                    else
+                    {
+                        SendOne(head, 0, null);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -212,7 +222,7 @@ namespace RFIDPostPro.Business
         /// <summary>
         /// 发一条并等待判定。
         /// </summary>
-        private void SendOne(ReadRecord head)
+        private void SendOne(ReadRecord head, ulong licNonce, byte[] licToken)
         {
             // 诊断暂停期间不碰连接（后面会走 EnsureConnected），安静等着恢复
             if (_paused)
@@ -241,7 +251,29 @@ namespace RFIDPostPro.Business
 
             // 拼报文：流水号在每次发送时重新取，报文存进记录（界面预览/导出/应答核对都用它）
             inFlight.Sequence = _sequenceGenerator();
-            string line = MesMessageCodec.BuildUpText(inFlight, _mesCfg, inFlight.Sequence);
+            string line;
+            if (EnforceLicense)
+            {
+#if DEBUG
+                // Debug 开发自动授权兜底没有 native 令牌，开发构建退回普通组帧（Release 编译期剥除）
+                line = licToken != null
+                    ? MesMessageCodec.BuildUpTextForReport(inFlight, _mesCfg, inFlight.Sequence, licNonce, licToken)
+                    : MesMessageCodec.BuildUpText(inFlight, _mesCfg, inFlight.Sequence);
+#else
+                line = MesMessageCodec.BuildUpTextForReport(inFlight, _mesCfg, inFlight.Sequence, licNonce, licToken);
+                if (string.IsNullOrEmpty(line))
+                {
+                    // 令牌消费失败（授权失效 / 完整性校验失败）：不发空报文，不消耗重发次数，
+                    // 记录仍在队列头，等下一轮重新取令牌。
+                    try { _queueSignal.WaitOne(300); } catch { }
+                    return;
+                }
+#endif
+            }
+            else
+            {
+                line = MesMessageCodec.BuildUpText(inFlight, _mesCfg, inFlight.Sequence);
+            }
             inFlight.MessageText = line;
 
             // 必须在 SendLine 之前：清掉上一次尝试残留的回包，登记在途记录

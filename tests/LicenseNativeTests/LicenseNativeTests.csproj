@@ -25,6 +25,8 @@
     <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj">
       <Aliases>kx</Aliases>
     </ProjectReference>
+    <!-- 令牌真消费验证：MesMessageCodec.BuildUpTextForReport 走 native 组帧（需 Domain 引用） -->
+    <ProjectReference Include="..\..\src\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
   </ItemGroup>
 
   <ItemGroup>

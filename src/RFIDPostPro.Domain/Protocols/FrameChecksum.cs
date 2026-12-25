@@ -13,6 +13,8 @@ namespace RFIDPostPro.Domain.Protocols
     /// 从帧的哪个下标开始算、校验位放在哪里，由
     /// <see cref="Configuration.FrameFormatSettings"/> 统一决定——这样算法与帧结构互不耦合，
     /// 同一个 Sum8 可以用在"含帧头"或"不含帧头"两种口径上。
+    /// 【算法实现位置】v0.0.76 起计算在 KxSecurityNative.dll（协议核心下沉 + GuardOk 门禁），
+    /// 托管类只保留算法名/字节数并转发；不要在托管里补一份算法实现。
     /// </remarks>
     public interface IFrameChecksum
     {
@@ -32,14 +34,23 @@ namespace RFIDPostPro.Domain.Protocols
         bool Verify(byte[] body, int offset, int count, byte[] actual, int actualOffset);
     }
 
-    /// <summary>算法实现的公共基类：只要求子类给出"一个字节的累计算法"。</summary>
+    /// <summary>算法实现的公共基类：单字节校验算法转发 native（失败抛异常，不静默返回错值）。</summary>
     public abstract class SingleByteChecksum : IFrameChecksum
     {
         public abstract string Name { get; }
         public int Size { get { return 1; } }
         public bool IsNone { get { return false; } }
 
-        public abstract byte ComputeByte(byte[] body, int offset, int count);
+        /// <summary>native 算法号（与 ChecksumAlgorithm 枚举一致）。</summary>
+        internal abstract int AlgoId { get; }
+
+        public byte ComputeByte(byte[] body, int offset, int count)
+        {
+            byte[] outTwo = new byte[2];
+            int sz = ProtocolNative.Checksum(AlgoId, body, offset, count, outTwo);
+            if (sz != 1) throw new InvalidOperationException(LocCore.T("运行环境校验未通过"));
+            return outTwo[0];
+        }
 
         public byte[] Compute(byte[] body, int offset, int count)
         {
@@ -57,39 +68,21 @@ namespace RFIDPostPro.Domain.Protocols
     public sealed class ChecksumNegSum8 : SingleByteChecksum
     {
         public override string Name { get { return "NegSum8"; } }
-
-        public override byte ComputeByte(byte[] body, int offset, int count)
-        {
-            int sum = 0;
-            for (int i = 0; i < count; i++) sum += body[offset + i];
-            return (byte)((~sum + 1) & 0xFF);
-        }
+        internal override int AlgoId { get { return 0; } }
     }
 
     /// <summary>累加和取低 8 位。</summary>
     public sealed class ChecksumSum8 : SingleByteChecksum
     {
         public override string Name { get { return "Sum8"; } }
-
-        public override byte ComputeByte(byte[] body, int offset, int count)
-        {
-            int sum = 0;
-            for (int i = 0; i < count; i++) sum += body[offset + i];
-            return (byte)(sum & 0xFF);
-        }
+        internal override int AlgoId { get { return 1; } }
     }
 
     /// <summary>全部字节异或。</summary>
     public sealed class ChecksumXor8 : SingleByteChecksum
     {
         public override string Name { get { return "Xor8"; } }
-
-        public override byte ComputeByte(byte[] body, int offset, int count)
-        {
-            byte x = 0;
-            for (int i = 0; i < count; i++) x ^= body[offset + i];
-            return x;
-        }
+        internal override int AlgoId { get { return 2; } }
     }
 
     /// <summary>
@@ -101,26 +94,19 @@ namespace RFIDPostPro.Domain.Protocols
         public string Name { get { return "Crc16Modbus"; } }
         public int Size { get { return 2; } }
         public bool IsNone { get { return false; } }
+        internal int AlgoId { get { return 4; } }
 
         public byte[] Compute(byte[] body, int offset, int count)
         {
-            ushort crc = 0xFFFF;
-            for (int i = 0; i < count; i++)
-            {
-                crc ^= body[offset + i];
-                for (int bit = 0; bit < 8; bit++)
-                {
-                    if ((crc & 0x0001) != 0) crc = (ushort)((crc >> 1) ^ 0xA001);
-                    else crc >>= 1;
-                }
-            }
-            return new[] { (byte)(crc & 0xFF), (byte)(crc >> 8) };
+            byte[] outTwo = new byte[2];
+            int sz = ProtocolNative.Checksum(AlgoId, body, offset, count, outTwo);
+            if (sz != 2) throw new InvalidOperationException(LocCore.T("运行环境校验未通过"));
+            return new[] { outTwo[0], outTwo[1] };
         }
 
         public bool Verify(byte[] body, int offset, int count, byte[] actual, int actualOffset)
         {
             if (actual == null || actualOffset < 0 || actualOffset + 1 >= actual.Length) return false;
-
             byte[] expected = Compute(body, offset, count);
             return expected[0] == actual[actualOffset] && expected[1] == actual[actualOffset + 1];
         }
@@ -135,26 +121,19 @@ namespace RFIDPostPro.Domain.Protocols
         public string Name { get { return "Crc16Mcrf4xx"; } }
         public int Size { get { return 2; } }
         public bool IsNone { get { return false; } }
+        internal int AlgoId { get { return 5; } }
 
         public byte[] Compute(byte[] body, int offset, int count)
         {
-            ushort crc = 0xFFFF;
-            for (int i = 0; i < count; i++)
-            {
-                crc ^= body[offset + i];
-                for (int bit = 0; bit < 8; bit++)
-                {
-                    if ((crc & 0x0001) != 0) crc = (ushort)((crc >> 1) ^ 0x8408);
-                    else crc >>= 1;
-                }
-            }
-            return new[] { (byte)(crc & 0xFF), (byte)(crc >> 8) };
+            byte[] outTwo = new byte[2];
+            int sz = ProtocolNative.Checksum(AlgoId, body, offset, count, outTwo);
+            if (sz != 2) throw new InvalidOperationException(LocCore.T("运行环境校验未通过"));
+            return new[] { outTwo[0], outTwo[1] };
         }
 
         public bool Verify(byte[] body, int offset, int count, byte[] actual, int actualOffset)
         {
             if (actual == null || actualOffset < 0 || actualOffset + 1 >= actual.Length) return false;
-
             byte[] expected = Compute(body, offset, count);
             return expected[0] == actual[actualOffset] && expected[1] == actual[actualOffset + 1];
         }
@@ -193,6 +172,21 @@ namespace RFIDPostPro.Domain.Protocols
                 case ChecksumAlgorithm.None: return new ChecksumNone();
                 default: return new ChecksumNegSum8();
             }
+        }
+
+        /// <summary>把校验对象映射成 native 算法号（非内置实现抛异常，不静默当成 NegSum8）。</summary>
+        internal static int AlgorithmId(IFrameChecksum checksum)
+        {
+            if (checksum == null) throw new ArgumentNullException(nameof(checksum));
+            SingleByteChecksum single = checksum as SingleByteChecksum;
+            if (single != null) return single.AlgoId;
+            ChecksumCrc16Modbus modbus = checksum as ChecksumCrc16Modbus;
+            if (modbus != null) return modbus.AlgoId;
+            ChecksumCrc16Mcrf4xx mcrf = checksum as ChecksumCrc16Mcrf4xx;
+            if (mcrf != null) return mcrf.AlgoId;
+            ChecksumNone none = checksum as ChecksumNone;
+            if (none != null) return 3;
+            throw new InvalidOperationException(LocCore.T("运行环境校验未通过"));
         }
 
         /// <summary>算法的中文名（界面下拉显示用）。</summary>

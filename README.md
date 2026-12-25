@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.75-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.76-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -122,8 +122,14 @@ cd 00_ExeBuild
 `x64\SQLite.Interop.dll` / `x86\SQLite.Interop.dll`（构建会自动复制到运行目录）。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
 
 **发布加固工具链**：原生授权核、混淆/签名/清单脚本统一收在子模块 `ThirdParty/Kaleidoscope/Tools`（宿主不再保留副本）；
-本仓库只维护工程根目录的 `obfuscar.xml`（模块清单与 Skip 规则，按库 V2.11.3 模板约定），发布链以 `-ProjectDir` 约定模式调用库内 `obfuscate-host.ps1`（再显式覆盖 `-InPath` / `-OutPath`） + `harden-release.ps1`，
-换项目接入时脚本无需重写。
+本仓库只维护工程根目录的 `obfuscar.xml`（模块清单与 Skip 规则，按库模板约定；ViewModels 保留属性名、方法字段参与改名），
+发布链 = Obfuscar 改名/字符串加密（`obfuscate-host.ps1`，`-ProjectDir` 约定模式）→ ConfuserEx 1.6.0 第二层加固
+（`confuse-host.ps1`：anti tamper + constants + ctrl flow + anti ildasm，工具缓存 `Tools/ConfuserEx/` 不入库）→
+ReleaseGuard native（协议核心 + 令牌真消费 + 独立完整性公钥）→ 签名 → `integrity.dat`（10 文件 + VERSION 行）→ 打包。
+完整性签发密钥独立存放在 `tools\IntegrityKey\`（`integrity-signing.key` 不入库，换机用 `IntegritySigner keygen <路径>` 生成），
+与激活码签发私钥 `tools\LicenseIssuer\` 分开；换项目接入时脚本无需重写。
+协议核心（MES 组帧/应答判定、读写器帧拆装、校验算法、标签解析）实现全部在 `KxSecurityNative.dll`，
+托管 `Domain.Protocols` 只做参数封送；上报组帧必须消耗 `CheckFeature(3)` 令牌。
 
 ## 首次配置
 
@@ -190,10 +196,11 @@ RFIDPostPro/
 ├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；含原生授权核 + 全部加固脚本，UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
 ├── Docs/                             # 调研与设计文档（业务口径的事实来源）
 ├── obfuscar.xml                      # 宿主混淆配置（Obfuscar 2.2.50，置工程根目录，随仓库入库）
-├── scripts/                          # build-release.ps1（发布加固链）
+├── scripts/                          # build-release.ps1（发布加固链：Obfuscar → ConfuserEx → native → 签名 → 清单）
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
-├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验）
+├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验 + 令牌消费/版本水位）
 ├── tools/                            # 图标生成、README 截图、MES 模拟器
+├── tools/IntegrityKey/               # 完整性清单独立签发密钥（私钥 *.key 不入库；公钥/README 入库）
 ├── 00_ExeBuild/                      # 编译输出兼运行目录（含 KxSecurityNative.dll、SQLite 驱动与 x64/x86 interop）
 ├── RFIDPostPro.sln                   # 唯一解决方案入口
 └── CHANGELOG.md
@@ -213,7 +220,8 @@ RFIDPostPro/
 | 全断线只加顶部横幅 | 现场未接设备是常态，遮屏会让配置入口一起消失 |
 | 只实例化当前页 | 避免无障碍树重复节点，也让不可见页面的订阅与动画不空转 |
 | 弹窗圆角交给通讯库 | WPF 的 `Border.CornerRadius` 不裁子元素，库基类已内置圆角 Clip 开关，一处设置全部弹窗生效 |
-| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希 + 反调试 + 多点 `CheckFeature`，把绕过成本抬到逆向级别（离线，不依赖网络） |
+| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希（10 文件，含 SQLite interop）+ 反调试 + 自身代码页比对 + 多点 `CheckFeature`，把绕过成本抬到逆向级别（离线，不依赖网络） |
+| 协议核心下沉 + 令牌真消费 | MES 组帧/应答判定、帧拆装、校验算法、标签解析全部在 native 实现（托管只做封送），每个入口过 GuardOk；上报组帧必须带 `CheckFeature(3)` 一次性令牌并由 native 校验消费，patch 托管 bool 拿不到合法令牌也拼不出报文 |
 
 ## 文档
 
@@ -233,7 +241,7 @@ RFIDPostPro/
 - 载体号默认取 24 字节 EPC 前 12 字节大端转十进制、不足 4 位左补零（后 12 字节为 TID）；换线标签编码不同时，在「通用配置 → 载体号与过滤」调整解码、`CarrierDecimalBytes` 与补零宽度，不改代码。
 - 报表 / 统计功能暂未提供，当前为查询 + 导出；读取记录保存在本机 `data\read-records.db`，按 `logging.retainDays`（默认 90 天）自动清理。
 - 未做：PLC 联动、数据库中间表、TID/User 区读取、缓存模式、记录归档回放、手动补过账。
-- 授权加固为**离线方案**：未做在线激活/周期回连（现场工控机常无外网，D1=B）；正式发布前应把自签开发证书换为 OV/EV 代码签名证书（`scripts\build-release.ps1 -CertPfx ... -CertPwd ... -TimestampUrl ...`）。
+- 授权加固为**离线方案**：未做在线激活/周期回连（现场工控机常无外网，D1=B）；native 未使用 LLVM/OLLVM 控制流混淆或商业壳（本机无相应工具链，现用源码级不透明谓词/手工平坦化 + ConfuserEx 第二层加固替代）；正式发布前应把自签开发证书换为 OV/EV 代码签名证书（`scripts\build-release.ps1 -CertPfx ... -CertPwd ... -TimestampUrl ...`）。
 
 ## 依赖
 

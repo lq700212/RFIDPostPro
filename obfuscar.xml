@@ -30,10 +30,11 @@
        （登录历史）—— 属性名就是文件里的键，改名会让旧文件读不出来。
     4. 所有枚举（SkipEnums）—— 枚举名会进 JSON（JsonStringEnumConverter）、
        日志与界面 ToString()，改名没有收益只有风险。
-    5. App（RFIDPostPro.exe）的 Views / ViewModels / Converters / Controls 与本地化服务
-       不混淆——XAML/BAML 的 x:Class / DataTemplate / {loc:Loc} 类型与绑定属性名是字符串
-       契约，改名即运行时炸；App.Services（除 Localization）是非 XAML 表面的服务代码，
-       纳入混淆。Tests 整体参与改名（仅作混淆后回归，不随包）。
+    5. App（RFIDPostPro.exe）的 Views / Converters / Controls 与本地化服务不混淆——
+       XAML/BAML 的 x:Class / DataTemplate / {loc:Loc} 类型与事件处理器（方法名）是字符串契约，
+       改名即运行时炸。ViewModels 采用「部分混淆」：类型名与属性名保留（XAML {Binding} 契约），
+       方法与字段参与改名（逻辑实现不再裸奔）；App.Services（除 Localization）整体纳入混淆。
+       Tests 整体参与改名（仅作混淆后回归，不随包）。
     6. Kaleidoscope.dll 只混淆 Security 命名空间（Kaleidoscope.Security）：验签/状态机已下沉
        native，这里剩薄封装；其余通讯/相机/模型/配置命名空间有 DataContract/XAML/设备序列化
        契约，一律 SkipNamespace 保持原名。Kaleidoscope.UI 不参与混淆（控件模板/依赖属性名契约）。
@@ -105,13 +106,15 @@
   <!-- ============ Business ============ -->
   <Module file="%IN_PATH%\RFIDPostPro.Business.dll" />
 
-  <!-- ============ App（保留 XAML 绑定表面；只混淆 Services 非本地化部分） ============ -->
+  <!-- ============ App（保留 XAML 绑定表面；ViewModels 仅保留类型名/属性名，方法字段改名） ============ -->
   <Module file="%IN_PATH%\RFIDPostPro.exe">
     <SkipNamespace name="RFIDPostPro.App.Views" />
-    <SkipNamespace name="RFIDPostPro.App.ViewModels" />
     <SkipNamespace name="RFIDPostPro.App.Converters" />
     <SkipNamespace name="RFIDPostPro.App.Controls" />
     <SkipNamespace name="RFIDPostPro.App.Services.Localization" />
+    <!-- ViewModels：类型名（DataTemplate DataType/DataContext）与属性名（{Binding Path}）是 BAML 契约
+         必须保留；方法/字段没有字符串契约，参与改名（skipProperties 连带跳过 get_/set_ 访问器） -->
+    <SkipType name="^RFIDPostPro\.App\.ViewModels\..*" skipProperties="true" />
     <SkipType name="RFIDPostPro.App.App" />
     <SkipType name="XamlGeneratedNamespace.GeneratedInternalTypeHelper" />
   </Module>
