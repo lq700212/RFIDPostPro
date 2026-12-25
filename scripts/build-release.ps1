@@ -16,8 +16,9 @@
 #
 # 说明：
 #   - 加固实现全部来自库 ThirdParty\Kaleidoscope\Tools（换项目接入不用重写）：
-#       obfuscate-host.ps1  通用宿主混淆入口（替换占位符 + 执行 + 断言）
-#       obfuscar.xml        本项目的模块清单 / Skip 规则（随仓库入库）
+#       obfuscate-host.ps1  通用宿主混淆入口（V2.11.3 约定模式：-ProjectDir 取根目录 obfuscar.xml
+#                            并显式传 InPath/OutPath/LogFile；替换占位符 + 执行 + 断言）
+#       obfuscar.xml        本项目的模块清单 / Skip 规则（放在宿主工程根目录，随仓库入库）
 #       build-native.ps1    原生授权核三档构建（-ReleaseGuard = 反调试 + 完整性自校验）
 #       harden-release.ps1  加固统一入口（native 明文扫描 + 库混淆指纹 + 签 integrity.dat）
 #       make-integrity.ps1  完整性清单生成/校验
@@ -48,7 +49,7 @@ $exeDir = Join-Path $root '00_ExeBuild'
 $testsOut = Join-Path $root 'tests\RFIDPostPro.Tests\bin\Release\net472'
 $libTools = Join-Path $root 'ThirdParty\Kaleidoscope\Tools'
 $obfuscateHost = Join-Path $libTools 'obfuscate-host.ps1'
-$obfuscarXml = Join-Path $PSScriptRoot 'obfuscar.xml'
+$obfuscarXml = Join-Path $root 'obfuscar.xml'
 $buildNative = Join-Path $libTools 'build-native.ps1'
 $hardenScript = Join-Path $libTools 'harden-release.ps1'
 $rawDir = Join-Path $artifacts 'release-raw'
@@ -149,10 +150,10 @@ foreach ($n in @('RFIDPostPro.Tests.exe', 'RFIDPostPro.Tests.exe.config')) {
     Copy-Item $src (Join-Path $rawDir $n) -Force
 }
 
-# ---- 4. 运行库工具混淆（占位符替换 + Obfuscar + 断言） ----
+# ---- 4. 运行库工具混淆（V2.11.3 约定模式 -ProjectDir + 显式 InPath/OutPath/LogFile） ----
 Step '运行库工具 obfuscate-host.ps1（Obfuscar 2.2.50）'
 & powershell -NoProfile -ExecutionPolicy Bypass -File $obfuscateHost `
-    -Config $obfuscarXml -InPath $rawDir -OutPath $obfDir `
+    -ProjectDir $root -InPath $rawDir -OutPath $obfDir `
     -LogFile (Join-Path $artifacts 'obfuscar.log') `
     -VerifyPlaintextGone 'TagPipeline,MesMessageCodec,KxNative,KxSecurityNative.dll' `
     -RequireAscii 'PendingItemDto,ProjectArchive,AppSettings,MainOverviewViewModel,MainWindow' `

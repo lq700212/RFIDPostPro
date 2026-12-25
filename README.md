@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.74-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.75-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -122,7 +122,7 @@ cd 00_ExeBuild
 `x64\SQLite.Interop.dll` / `x86\SQLite.Interop.dll`（构建会自动复制到运行目录）。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
 
 **发布加固工具链**：原生授权核、混淆/签名/清单脚本统一收在子模块 `ThirdParty/Kaleidoscope/Tools`（宿主不再保留副本）；
-本仓库只维护 `scripts/obfuscar.xml`（模块清单与 Skip 规则），发布链调用库内 `obfuscate-host.ps1` + `harden-release.ps1`，
+本仓库只维护工程根目录的 `obfuscar.xml`（模块清单与 Skip 规则，按库 V2.11.3 模板约定），发布链以 `-ProjectDir` 约定模式调用库内 `obfuscate-host.ps1`（再显式覆盖 `-InPath` / `-OutPath`） + `harden-release.ps1`，
 换项目接入时脚本无需重写。
 
 ## 首次配置
@@ -189,7 +189,8 @@ RFIDPostPro/
 │   └── RFIDPostPro.App/              # WPF 宿主（Views / ViewModels / Themes）
 ├── ThirdParty/Kaleidoscope/          # 通讯与 UI 库（git submodule；含原生授权核 + 全部加固脚本，UI 控件语义索引在其 Kaleidoscope.UI/agent-index/）
 ├── Docs/                             # 调研与设计文档（业务口径的事实来源）
-├── scripts/                          # build-release.ps1（发布加固链）/ obfuscar.xml（宿主混淆配置，随仓库入库）
+├── obfuscar.xml                      # 宿主混淆配置（Obfuscar 2.2.50，置工程根目录，随仓库入库）
+├── scripts/                          # build-release.ps1（发布加固链）
 ├── tests/RFIDPostPro.Tests/          # 协议 golden 用例（dotnet run 即测）
 ├── tests/LicenseNativeTests/         # 授权核 native 对照/回归（指纹/状态机/激活/多点校验）
 ├── tools/                            # 图标生成、README 截图、MES 模拟器

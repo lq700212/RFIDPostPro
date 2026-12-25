@@ -6,6 +6,32 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.75] — 2026-12-25 库升级 V2.11.3 + 宿主混淆接入约定模式（根目录 `obfuscar.xml` + `-ProjectDir`）
+
+### 变更
+
+- **通讯库子模块升级到 V2.11.3**（`ThirdParty/Kaleidoscope` 指针 `f85102d → 72c2c60`）：库新增宿主混淆配置模板
+  `Tools/obfuscate-host.template.xml`、`Tools/obfuscate-host.ps1` 新增 `-ProjectDir` 约定模式（默认取
+  `<工程根>\obfuscar.xml`、`<工程根>\bin\Release`、`<工程根>\bin\Obfuscated`，显式 `-Config/-InPath/-OutPath`
+  优先；模板必须含 `%IN_PATH%`/`%OUT_PATH%` 占位符），并修复 `Tools/make-integrity.ps1` 中文文件名验签失败。
+  库 WPF 线无控件/行为改动，宿主业务代码无需调整。
+- **混淆配置迁到工程根目录**：`scripts/obfuscar.xml` → 根目录 `obfuscar.xml`（按库 V2.11.3 模板约定放置，
+  保留 4 个占位符；注释补约定模式与显式覆盖说明）。模块清单与 Skip 规则不变（Domain 配置/实体/本地化、
+  Infrastructure JSON DTO、App XAML 表面、Kaleidoscope 非 Security 命名空间仍保留原名）。
+- **发布链改用约定模式**：`scripts/build-release.ps1` 以 `-ProjectDir <仓库根>` 调库 `obfuscate-host.ps1`
+  （由约定取根目录 `obfuscar.xml`），因本项目编译输出在 `00_ExeBuild`、混淆中间目录在 `artifacts\`，
+  仍显式传 `-InPath artifacts\release-raw` / `-OutPath artifacts\release-obf` / `-LogFile artifacts\obfuscar.log`。
+- **文档同步**：`AGENTS.md`（通讯库版本 V2.11.3、目录结构、宿主混淆入口口径）、`README.md`（发布加固工具链、
+  目录结构）、`Docs/01_反编译防护与授权加固方案.md`（进度表、V2.11.3 接入说明、附表现状）、`Docs/00_项目总纲.md` 本节。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error；`tests\RFIDPostPro.Tests` **375 通过 / 0 失败**。
+- `scripts\build-release.ps1 -SkipSign` 全链 EXIT=0：`obfuscate-host.ps1` 以 `-ProjectDir E:\Project\RFIDPostPro` 约定模式
+  取根目录 `obfuscar.xml`（6 模块混淆、断言 PASS）→ ReleaseGuard native → `harden-release.ps1` 生成并复核
+  `integrity.dat`（7 个受保护文件）→ 混淆后 golden 375 通过 / 0 失败 → 组装 29 文件 → zip 6,200,514 字节
+  → 解压冒烟主窗口正常 → `SHA256SUMS-0.0.75.txt`。
+
 ## [0.0.74] — 2026-12-25 缩短「识别→上报 MES」延时（盘存流式交付 + 轮询间隔改整圈停顿）
 
 ### 变更

@@ -2,12 +2,20 @@
 <!--
   RFIDPostPro Release 混淆配置（Obfuscar 2.2.50）
   ============================================================
-  本文件随仓库入库（不放 artifacts/），路径全部用占位符，由库工具
+  本文件按库 V2.11.3 约定放在宿主工程根目录（`obfuscate-host.template.xml`
+  的接入口径：根目录 `obfuscar.xml` + `obfuscate-host.ps1 -ProjectDir <工程根>`），
+  随仓库入库（不放 artifacts/），路径全部用占位符，由库工具
   ThirdParty\Kaleidoscope\Tools\obfuscate-host.ps1 在发布时替换：
-    %IN_PATH%        未混淆输入目录（脚本传 artifacts\release-raw）
-    %OUT_PATH%       混淆输出目录（脚本传 artifacts\release-obf）
-    %LOG_FILE%       Obfuscar 日志
+    %IN_PATH%        未混淆输入目录（发布链显式传 artifacts\release-raw）
+    %OUT_PATH%       混淆输出目录（发布链显式传 artifacts\release-obf）
+    %LOG_FILE%       Obfuscar 日志（发布链显式传 artifacts\obfuscar.log）
     %FRAMEWORK_PATH% .NET Framework 4.7.2 引用程序集目录（自动定位）
+
+  V2.11.3 起脚本强制本文件包含 `%IN_PATH%` / `%OUT_PATH%` 两个占位符，
+  不要写死路径。约定模式默认的 InPath/OutPath 是 <工程根>\bin\Release 与
+  <工程根>\bin\Obfuscated；本项目编译输出在 00_ExeBuild、混淆中间目录在
+  artifacts\，所以 scripts\build-release.ps1 传 `-ProjectDir <仓库根>` 取本文件，
+  再显式覆盖 -InPath / -OutPath / -LogFile（显式值优先）。
 
   策略：混淆业务/协议/通讯层（Domain.Protocols、Infrastructure、Business），
   保护 JSON 契约、XAML 绑定与本地化资源。

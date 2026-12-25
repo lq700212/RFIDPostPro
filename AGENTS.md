@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.10.10**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.3**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -55,7 +55,8 @@ src/
 └── RFIDPostPro.App/             WPF 宿主（MVVM：Views / ViewModels / Services / Themes）
 00_ExeBuild/                     唯一运行目录（exe + appsettings.json + data/ + KxSecurityNative.dll + SQLite 驱动与 x64/x86 interop）
 Docs/                            调研与设计文档（唯一事实来源）
-scripts/                         build-release.ps1（发布加固链）/ obfuscar.xml（宿主混淆配置，随仓库入库）
+obfuscar.xml                     宿主混淆配置（Obfuscar 2.2.50，置工程根目录，随仓库入库）
+scripts/                         build-release.ps1（发布加固链）
 tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
 tests/LicenseNativeTests/        授权核 native 对照/回归（35 断言）
 tools/MesSimulator/              MES 模拟器（无 MES 时联调）
@@ -499,7 +500,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 > 授权核与全部加固脚本都在子模块 `ThirdParty/Kaleidoscope`（宿主不再保留任何副本）：
 > `native/KxSecurityNative/`（纯 C++ x64 DLL `KxSecurityNative.dll`，`kx_security.cpp` +
 > `include/kx_license_api.h` + `.def` 序号 NONAME 导出）、`Tools/build-native.ps1`（三档构建）、
-> `Tools/obfuscate-host.ps1` + `Tools/obfuscate.xml`（通用宿主混淆入口与库内模板）、
+> `Tools/obfuscate-host.ps1` + `Tools/obfuscate-host.template.xml`（通用宿主混淆入口与宿主配置模板）、
 > `Tools/make-integrity.ps1` + `Tools/IntegritySigner/`（清单生成与签名）、`Tools/harden-release.ps1`（加固统一入口）。
 > 托管侧只剩薄封装：
 > `ThirdParty/Kaleidoscope/Kaleidoscope/Security/{KxNative,LicenseGate,LicenseCodec}.cs`（`LoadLibraryEx` 绝对路径 +
@@ -528,7 +529,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭；`tests/LicenseNativeTests` 开头即设 0 按真实状态机断言）；Release 无该兜底，未激活即拦截。验证未激活锁采集用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
 | **改 native 的红线** | 导出函数用 `.def` 序号（1..15）+ `NONAME`，序号是 `KxNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、`KxNative.cs`。改动后跑 `tests/LicenseNativeTests`（35 断言）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效 |
 | **反调试/自校验的坑** | 只做保守检测（系统 API，不扫进程/模块名）；命中走软失败不崩；远程桌面/杀软/VM 不应误报。`integrity.dat` 变更后必须重跑 `build-release` 重新签清单，不能只改生成器；`integrity.dat` 本身不要进仓库（发布时生成） |
-| **宿主混淆入口（库工具）** | 宿主不再自带混淆脚本：`scripts\obfuscar.xml`（本仓库唯一维护的混淆配置，占位符 `%IN_PATH%/%OUT_PATH%/%LOG_FILE%/%FRAMEWORK_PATH%`）+ 库 `ThirdParty\Kaleidoscope\Tools\obfuscate-host.ps1`（替换占位符 → 跑 Obfuscar → 断言「敏感明文消失 / 契约名保留 / 禁止名不存在」）。换项目接入只写自己的 obfuscar.xml，脚本零改动。本项目把 `Kaleidoscope.dll` 一起全量改名，因此 `harden-release.ps1` 必须带 `-AllowRenamedPublicApi`；native 必须先在 release-obf 里产出并完成 signtool 签名，再带 `-SkipNative` 调 harden 生成清单（否则签完又被重编，哈希对不上） |
+| **宿主混淆入口（库工具）** | 宿主不再自带混淆脚本：工程根目录 `obfuscar.xml`（本仓库唯一维护的混淆配置，符合库 V2.11.3 模板约定，占位符 `%IN_PATH%/%OUT_PATH%/%LOG_FILE%/%FRAMEWORK_PATH%`）+ 库 `ThirdParty\Kaleidoscope\Tools\obfuscate-host.ps1`（V2.11.3 起建议 `-ProjectDir <工程根>` 约定模式取 `<根>\obfuscar.xml`；本项目编译输出在 `00_ExeBuild`、混淆目录在 `artifacts\`，故发布链传 `-ProjectDir $root` 并显式覆盖 `-InPath`/`-OutPath`/`-LogFile`；替换占位符 → 跑 Obfuscar → 断言「敏感明文消失 / 契约名保留 / 禁止名不存在」）。换项目从库 `Tools\obfuscate-host.template.xml` 复制一份 `obfuscar.xml` 即可，脚本零改动。本项目把 `Kaleidoscope.dll` 一起全量改名，因此 `harden-release.ps1` 必须带 `-AllowRenamedPublicApi`；native 必须先在 release-obf 里产出并完成 signtool 签名，再带 `-SkipNative` 调 harden 生成清单（否则签完又被重编，哈希对不上） |
 
 ## 角色权限与调试助手（v0.0.68 起，改权限/页面入口前必读）
 
@@ -624,7 +625,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.74**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.75**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
