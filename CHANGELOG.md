@@ -6,6 +6,41 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.77] — 2026-12-25 防逆向 P0：托管侧独立验签 + 全导出守卫内联 + .text 全段比对
+
+### 变更
+
+- **托管侧独立完整性校验（P0）**：库升级 Kaleidoscope V2.11.5，新增 `Kaleidoscope.Security.IntegrityGuard`：
+  `LicenseGate` 不再只信 native 自校验，改用内置完整性公钥独立验证 `integrity.dat` 的 ECDSA P-256 签名 +
+  SHA-256 清单 + 入口 exe FileVersion 与 `VERSION` 比对。`Refresh()` 走全量（10 文件，成功缓存 15~60 秒随机窗口），
+  `CheckFeatureCore()` / `IsProductionAllowed()` / `TryActivate()` 走轻量（验签 + 版本 + native 哈希，成功缓存 1 秒）。
+  Release 构建缺清单一律判失败（Debug 无清单跳过、有清单仍校验）；替换/伪造 `KxSecurityNative.dll`、内存 patch Guard、
+  删除或改写清单都会在托管层被拦下；`Refresh()` 失败写 `[License] 托管完整性校验未通过：<原因>` 日志并置 `NotActivated`。
+- **native 守卫去单点 + 全导出覆盖（P0）**：删除集中式 `GuardOk` 函数，改为 24 个导出入口直接展开
+  `KX_GUARD_CHECK`（不透明谓词 + `DebuggerDetected` + `EnsureIntegrity`）；此前未守卫的授权管理类导出
+  （`Init/Refresh/GetState/GetTrialExpiry/GetFingerprint/GetCpuSerial/NewChallenge/BuildDeviceCodeFor/GetDeviceCodePrefix/GetProductName/TryActivate/ClearActivation`）
+  全部纳入，失败返回 `KXLIC_ERR_INTEGRITY`（`GetState` 输出置安全默认、`GetFingerprint` 清空缓冲）；
+  `KxLicCheckFeature` 保留失败节流延迟。
+- **整段 `.text` 磁盘 vs 内存比对（P0）**：`CheckModuleCodeIntact` 一次读入磁盘 `KxSecurityNative.dll`，对整段 `.text`
+  逐字节比对（防运行期内存 patch / inline hook）；入口前 32 字节比对范围从 6 个函数扩到 24 个导出入口 +
+  `DebuggerDetected/SoftFailDelay/CheckIntegrityFresh/EnsureIntegrity/CheckModuleCodeIntact/EcdsaVerifyIntegrityP256`。
+- 版本号 0.0.77（csproj / `MainViewModel` 兜底 / README 徽章同步）；库版本 V2.11.5（`Kaleidoscope.UI.csproj` / 库 CHANGELOG）；
+  `Kaleidoscope.Security.csproj` 同步链接 `IntegrityGuard.cs`；`Docs/01_反编译防护与授权加固方案.md` 进度与现状同步。
+
+### 注意
+
+- Release 配置本地直接运行 `00_ExeBuild`（目录无 `integrity.dat`）会被托管完整性校验判未授权（界面可正常打开、
+  采集/上报门禁拦截）；开发调试用 Debug 构建，联调/交付用发布链生成的 `artifacts\RFIDPostPro-<版本>-win-x64`（自带清单）。
+
+### 验证
+
+- `tests/RFIDPostPro.Tests`：Debug 375/0；发布链混淆 + ConfuserEx + ReleaseGuard native 后 golden 375/0（`artifacts\tests-obf.log`，0 条运行环境校验异常）。
+- `tests/LicenseNativeTests`：47/0；新 ReleaseGuard native 提前对照 `release-conf` 重签清单实测 golden 375/0（整段 `.text` 比对 + 全导出/关键内部函数入口检查无误报）。
+- 托管 `IntegrityGuard` Release 语义自测（临时控制台直连 `Kaleidoscope.Security.IntegrityGuard`）：正常清单 Full/Fast=True；篡改 `KxSecurityNative.dll` 一字节 Full/Fast=False（哈希不匹配）；篡改 `RFIDPostPro.Business.dll` Full=False、Fast=True（Fast 按设计只查 native）；改清单 `VERSION` 行 Full/Fast=False（签名校验失败）。
+- `scripts\build-release.ps1` 自签全链 EXIT=0：zip `artifacts\RFIDPostPro-0.0.77-win-x64.zip`（7,264,936 字节，SHA256 `1e7328be0da7af684f28d5f22fbe6e08d749ff949fc1fe9366fcf97255e61991`）；`SHA256SUMS-0.0.77.txt` 30 行全匹配；`integrity.dat` = `VERSION 0.0.77` + 10 文件 + SIG；解压冒烟通过。发布包 `Kaleidoscope.dll` 中 `KxSecurityNative.dll` / `RFIDPOSTPRO-INTEGRITY-V1` / `integrity.dat` / `IntegrityGuard` / 公钥前缀均无明文。
+- 真机验证（stage 副本）：正常副本启动窗体存活、日志无「托管完整性校验未通过」；篡改 native 副本日志 `[License] 托管完整性校验未通过：完整性清单文件哈希不匹配：KxSecurityNative.dll` 且协议调用 `运行环境校验未通过`（界面仍可开、采集被拒）；篡改清单 `VERSION` 行日志 `完整性清单签名校验失败`。
+- 性能实测（热缓存，发布链产物）：native `CheckFeature` 缓存命中 4.07 µs/次；native 全量 `SelfCheck` 中位 9.20 ms（15~60s 一次）；托管 `VerifyFull` 中位 61.34 ms（仅 `Refresh`）；托管 `VerifyFast` 冷缓存中位 3.05 ms（每秒最多一次），缓存命中 0.07 µs；不改轮询周期/超时/协议，对正常产线 RFID 读值与 MES 上传无感。
+
 ## [0.0.76] — 2026-12-25 防反编译逆向 P0+P1 加固（协议核心 native + 令牌真消费 + 自校验/反调试/密钥分离/ConfuserEx）
 
 ### 变更

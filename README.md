@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.76-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.77-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -121,11 +121,14 @@ cd 00_ExeBuild
 `appsettings.json` 与 `data/` 跟 exe 放在一起；运行还需要 `System.Data.SQLite.dll` 与
 `x64\SQLite.Interop.dll` / `x86\SQLite.Interop.dll`（构建会自动复制到运行目录）。发布包（`scripts\build-release.ps1`）额外带 `integrity.dat` 完整性清单。
 
+> **Release 本地运行注意**：托管 `IntegrityGuard` 在 Release 构建下要求同目录有合法 `integrity.dat`；直接跑 `00_ExeBuild`（`dotnet build -c Release` 产物，无清单）会被判未授权（界面能开，采集/上报被门禁拦截）。开发调试用 Debug 构建（无清单跳过校验），联调/交付用 `scripts\build-release.ps1` 产出的发布包（自带清单）。
+
 **发布加固工具链**：原生授权核、混淆/签名/清单脚本统一收在子模块 `ThirdParty/Kaleidoscope/Tools`（宿主不再保留副本）；
 本仓库只维护工程根目录的 `obfuscar.xml`（模块清单与 Skip 规则，按库模板约定；ViewModels 保留属性名、方法字段参与改名），
 发布链 = Obfuscar 改名/字符串加密（`obfuscate-host.ps1`，`-ProjectDir` 约定模式）→ ConfuserEx 1.6.0 第二层加固
 （`confuse-host.ps1`：anti tamper + constants + ctrl flow + anti ildasm，工具缓存 `Tools/ConfuserEx/` 不入库）→
-ReleaseGuard native（协议核心 + 令牌真消费 + 独立完整性公钥）→ 签名 → `integrity.dat`（10 文件 + VERSION 行）→ 打包。
+ReleaseGuard native（24 个导出入口内联 `KX_GUARD_CHECK` + 协议核心 + 令牌真消费 + 独立完整性公钥 + 整段 `.text` 磁盘/内存比对）→ 签名 → `integrity.dat`（10 文件 + VERSION 行）→ 打包。
+托管 `LicenseGate` 经 `Kaleidoscope.Security.IntegrityGuard` 用内置完整性公钥独立验签 `integrity.dat`（`Refresh` 全量 15~60s 缓存；`CheckFeature` / `IsProductionAllowed` / `TryActivate` 轻量 1s 缓存；Release 缺清单直接失败，Debug 无清单跳过）。
 完整性签发密钥独立存放在 `tools\IntegrityKey\`（`integrity-signing.key` 不入库，换机用 `IntegritySigner keygen <路径>` 生成），
 与激活码签发私钥 `tools\LicenseIssuer\` 分开；换项目接入时脚本无需重写。
 协议核心（MES 组帧/应答判定、读写器帧拆装、校验算法、标签解析）实现全部在 `KxSecurityNative.dll`，
@@ -179,7 +182,7 @@ graph LR
 
 依赖单向向下：`App → Business → Infrastructure → Domain`，上层可以调下层，下层不反向依赖。
 
-- `Domain`：帧格式与命令模板、六种校验、流式分帧、标签应答解析、载体号解析、MES 报文编解码、配置模型，零第三方依赖。
+- `Domain`：帧格式与命令模板、六种校验、流式分帧、标签应答解析、载体号解析、MES 报文编解码的配置模型与托管 API（校验/分帧/应答/组帧核心算法在 `KxSecurityNative.dll`，Domain 只做封送与本地化文案），零第三方依赖。
 - `Infrastructure`：TCP 客户端 / 服务端 / 串口三种字节链路、读写器客户端（读线程 + 帧队列 + 心跳 + 初始化命令）、MES 五种传输、去重存储、待发队列、读取记录仓储（SQLite，`ReadRecordStore`）、按天日志（不分等级，统一写 `RunLog.txt`），以及通信体检（优先复用生产客户端事务，`ReaderProbe` 仅作回退探针）。
 - `Business`：标签管道（过滤 → 解析 → 路线 → 上报策略）、在场状态机、三种采集方式、退避重连、单消费者上报与重发、现场反馈。
 - `App`：只做展示，开窗统一走 `DialogService`，ViewModel 不直接创建 Window。
@@ -220,8 +223,8 @@ RFIDPostPro/
 | 全断线只加顶部横幅 | 现场未接设备是常态，遮屏会让配置入口一起消失 |
 | 只实例化当前页 | 避免无障碍树重复节点，也让不可见页面的订阅与动画不空转 |
 | 弹窗圆角交给通讯库 | WPF 的 `Border.CornerRadius` 不裁子元素，库基类已内置圆角 Clip 开关，一处设置全部弹窗生效 |
-| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希（10 文件，含 SQLite interop）+ 反调试 + 自身代码页比对 + 多点 `CheckFeature`，把绕过成本抬到逆向级别（离线，不依赖网络） |
-| 协议核心下沉 + 令牌真消费 | MES 组帧/应答判定、帧拆装、校验算法、标签解析全部在 native 实现（托管只做封送），每个入口过 GuardOk；上报组帧必须带 `CheckFeature(3)` 一次性令牌并由 native 校验消费，patch 托管 bool 拿不到合法令牌也拼不出报文 |
+| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希（10 文件，含 SQLite interop）+ 托管 `IntegrityGuard` 独立验签 + 反调试 + 整段 `.text` 磁盘/内存比对 + 24 导出全守卫 + 多点 `CheckFeature`，把绕过成本抬到逆向级别（离线，不依赖网络） |
+| 协议核心下沉 + 令牌真消费 | MES 组帧/应答判定、帧拆装、校验算法、标签解析全部在 native 实现（托管只做封送），每个导出入口内联 `KX_GUARD_CHECK`（不透明谓词 + 反调试 + 自校验）；上报组帧必须带 `CheckFeature(3)` 一次性令牌并由 native 校验消费，patch 托管 bool 拿不到合法令牌也拼不出报文 |
 
 ## 文档
 
