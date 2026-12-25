@@ -37,7 +37,7 @@
 - `tests/RFIDPostPro.Tests`：Debug 375/0；发布链混淆 + ConfuserEx + ReleaseGuard native 后 golden 375/0（`artifacts\tests-obf.log`，0 条运行环境校验异常）。
 - `tests/LicenseNativeTests`：47/0；新 ReleaseGuard native 提前对照 `release-conf` 重签清单实测 golden 375/0（整段 `.text` 比对 + 全导出/关键内部函数入口检查无误报）。
 - 托管 `IntegrityGuard` Release 语义自测（临时控制台直连 `Kaleidoscope.Security.IntegrityGuard`）：正常清单 Full/Fast=True；篡改 `KxSecurityNative.dll` 一字节 Full/Fast=False（哈希不匹配）；篡改 `RFIDPostPro.Business.dll` Full=False、Fast=True（Fast 按设计只查 native）；改清单 `VERSION` 行 Full/Fast=False（签名校验失败）。
-- `scripts\build-release.ps1` 自签全链 EXIT=0：zip `artifacts\RFIDPostPro-0.0.77-win-x64.zip`（7,264,936 字节，SHA256 `1e7328be0da7af684f28d5f22fbe6e08d749ff949fc1fe9366fcf97255e61991`）；`SHA256SUMS-0.0.77.txt` 30 行全匹配；`integrity.dat` = `VERSION 0.0.77` + 10 文件 + SIG；解压冒烟通过。发布包 `Kaleidoscope.dll` 中 `KxSecurityNative.dll` / `RFIDPOSTPRO-INTEGRITY-V1` / `integrity.dat` / `IntegrityGuard` / 公钥前缀均无明文。
+- `scripts\build-release.ps1` 自签全链 EXIT=0：zip `artifacts\RFIDPostPro-0.0.77-win-x64.zip`（7,262,990 字节，SHA256 `a3c52e68feb9cf94bb80ea2646e0dfe6638c0430bf6f13836ea44de0311cdfd1`）；`SHA256SUMS-0.0.77.txt` 30 行全匹配；`integrity.dat` = `VERSION 0.0.77` + 10 文件 + SIG；解压冒烟通过。发布包 `Kaleidoscope.dll` 中 `KxSecurityNative.dll` / `RFIDPOSTPRO-INTEGRITY-V1` / `integrity.dat` / `IntegrityGuard` / 公钥前缀均无明文。
 - 真机验证（stage 副本）：正常副本启动窗体存活、日志无「托管完整性校验未通过」；篡改 native 副本日志 `[License] 托管完整性校验未通过：完整性清单文件哈希不匹配：KxSecurityNative.dll` 且协议调用 `运行环境校验未通过`（界面仍可开、采集被拒）；篡改清单 `VERSION` 行日志 `完整性清单签名校验失败`。
 - 性能实测（热缓存，发布链产物）：native `CheckFeature` 缓存命中 4.07 µs/次；native 全量 `SelfCheck` 中位 9.20 ms（15~60s 一次）；托管 `VerifyFull` 中位 61.34 ms（仅 `Refresh`）；托管 `VerifyFast` 冷缓存中位 3.05 ms（每秒最多一次），缓存命中 0.07 µs；不改轮询周期/超时/协议，对正常产线 RFID 读值与 MES 上传无感。
 
