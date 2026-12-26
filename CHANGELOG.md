@@ -6,6 +6,68 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.78] — 2026-12-26 库升级 V2.11.8 + 完整性校验按项目隔离（专属密钥/注入）+ 放行票据主判定令牌化
+
+### 变更
+
+- **通讯库子模块升级到 V2.11.8**（`ThirdParty/Kaleidoscope` 指针 `78f5a35 → cf1bb82`，含 V2.11.6/V2.11.7/V2.11.8）：
+  - V2.11.6：PLC 协议语义层下沉 native（导出序号 25~30）+ `IntegrityProbe`（本项目未使用；注：主库
+    `Kaleidoscope.csproj` 的显式 Compile 清单未包含 `PlcProtocolNative.cs`/`IntegrityProbe.cs`，仅
+    `Kaleidoscope.Security.csproj` 链接，不影响授权主链）；
+  - V2.11.7：**完整性校验按项目隔离**——库 csproj 支持宿主构建期注入清单首行 header 与验签公钥
+    （`KxIntegrityHeader`/`KxIntegrityPubKeyB64`/`KxIntegrityInjected=true` → 生成 `KxIntegrityConfig.cs`
+    编进本程序集；native 侧 `build-native.ps1 -IntegrityHeader` + `harden-release.ps1` 同源传递）；
+  - V2.11.8：**放行票据（主判定令牌化）**——`KxLicIssueGrant`(序号 31) 签发一次性 16 字节 HMAC 票据 +
+    `KxLicVerifyGrant`(序号 32) 回传核销，`LicenseGate.IsProductionAllowed()` 两步都过才放行（独立密钥域
+    `kGrantKeySecret`/独立账本；旧 native 无 31/32 从严判不放行）；反调试补 Dr7 使能位、发布态
+    `KxLicInit` 调 `NtSetInformationThread(ThreadHideFromDebugger)`。
+- **宿主适配：完整性校验按项目隔离（专属密钥 + 构建期注入）**：
+  - `tools\IntegrityKey\` 用 `IntegritySigner keygen` 重新生成 **RFIDPostPro 专属完整性密钥对**覆盖旧共用密钥
+    （新公钥写入 `integrity-pubkey.txt` 入库；私钥 `integrity-signing.key` 仍 gitignore 不入库）。
+  - 仓库根 `Directory.Build.props` 新增 `KxIntegrityInjected=true` / `KxIntegrityHeader=RFIDPOSTPRO-INTEGRITY-V1` /
+    `KxIntegrityPubKeyB64`（从 `tools\IntegrityKey\integrity-pubkey.txt` 读取），全局对仓库内所有工程生效：
+    `Kaleidoscope.csproj` 的 `GenerateKxIntegrityConfig` 生成 `obj\<配置>\KxIntegrityConfig.cs` 并编进
+    `Kaleidoscope.dll`，`IntegrityGuard.Header/PubKeyB64` 直接读注入值（不再依赖源码回落常量）。
+  - 五个 csproj（App / UiShot / LocSwitchTest / LicenseNativeTests / RFIDPostPro.Tests）的 `BuildNativeSecurity`
+    目标改为向 `build-native.ps1` 传 `-IntegrityPubKeyB64` 与 `-IntegrityHeader`，普通构建的 native 也注入同源公钥/header。
+  - `scripts\build-release.ps1`：从 `Directory.Build.props` 读 `KxIntegrityHeader`、从公钥文件读公钥，分别传
+    `build-native.ps1 -IntegrityHeader` 与 `harden-release.ps1 -Header`；新增**跨组件断言**——
+    `native\KxSecurityNative\obj\obj-Release-guard\kx_integrity_build.h` 里的 `KX_INTEGRITY_HEADER`/`KX_INTEGRITY_PUBKEY_B64`
+    必须与项目配置一致、`integrity.dat` 首行必须等于该 header（库 V2.11.7 实测踩坑：被注释吞掉传递导致
+    "清单写新 header、native 认旧 header"时 `make-integrity -Verify` 单侧仍 PASS）。
+- **`tests\LicenseNativeTests` 断言 47 → 56**（新增 9 项）：反射断言注入到 `IntegrityGuard` 的 `Header` 为项目专属
+  header、`PubKeyB64` 等于 `tools\IntegrityKey\integrity-pubkey.txt`；未激活 `TryIssueGrant` 被拒；激活后
+  `TryIssueGrant` 签发 16 字节票据 / `VerifyGrant` 回传核销成功 / 同一票据重复核销被拒（一次性） / 篡改票据被拒 /
+  空 nonce 被拒。
+- **版本号 0.0.78**：csproj / `MainViewModel` 兜底三处 / README 徽章；库版本 V2.11.8（库 `CHANGELOG.md`）；
+  文档同步 `AGENTS.md`、`README.md`、`Docs/01_反编译防护与授权加固方案.md`、`Docs/00_项目总纲.md`、
+  `tools/IntegrityKey/README.md`。
+
+### 注意
+
+- **换钥后必须整包替换**：新程序内嵌新公钥，验旧 `integrity.dat` 会报「完整性清单签名校验失败」；旧包自带旧程序自洽。
+  发布链重建 `artifacts\release-conf` / stage 后整目录交付，不要只替换 exe。
+- 本地 Debug 构建无 `integrity.dat` 时 `IntegrityGuard` 跳过校验（开发便利）；Release 语义与交付包仍必须带清单。
+
+### 验证
+
+- `dotnet build RFIDPostPro.sln` 0 error；反射读回 `IntegrityGuard.Header=RFIDPOSTPRO-INTEGRITY-V1`、
+  `PubKeyB64 == tools\IntegrityKey\integrity-pubkey.txt`；`KxIntegrityConfig.cs` 与 `kx_integrity_build.h` 均含新公钥/header。
+- `tests/LicenseNativeTests`：**56 通过 / 0 失败**（含放行票据闭环/一次性/篡改/空 nonce 断言）。
+- `tests/RFIDPostPro.Tests`：**375 通过 / 0 失败**（Debug）。
+- `scripts\build-release.ps1` 自签全链 EXIT=0：Release 构建 → Obfuscar 6 模块（断言 PASS）→ ConfuserEx 5 模块 PASS →
+  ReleaseGuard native（`native 注入断言 PASS`：header=RFIDPOSTPRO-INTEGRITY-V1、公钥已注入 96 字符）→ 签名 7 文件 →
+  `harden-release.ps1`（native 明文扫描 PASS + 库混淆指纹 PASS + `integrity.dat` 10 文件签名/复核 PASS，首行断言通过）→
+  混淆+第二层加固后 golden **375 通过 / 0 失败** → 组装 29 文件 → zip
+  `artifacts\RFIDPostPro-0.0.78-win-x64.zip`（7,269,288 字节，SHA256 `41993f5aa73aed0d7a9d288b8a2bcf85e5a056959a07aea0d4a11c3bdfb96efe`）
+  → 解压冒烟主窗口标题正常 → `SHA256SUMS-0.0.78.txt` 首行 zip 哈希一致。
+- 发布包明文扫描：7 个 DLL 中新公钥前 18 字符、`RFIDPOSTPRO-INTEGRITY-V1`、`KxIntegrityConfig`、
+  `KxIntegrityHeader`、`KxIntegrityPubKeyB64` 均 0 命中（库自身混淆 + 宿主 Obfuscar + ConfuserEx 生效）。
+- 真机 stage 副本三组验证：① 正常副本启动进程存活，日志仅「授权校验未通过（未激活），已拒绝启动采集」，无托管完整性错误；
+  ② 篡改 `KxSecurityNative.dll` 一字节 → 日志 `[License] 托管完整性校验未通过：完整性清单文件哈希不匹配：KxSecurityNative.dll`
+  + 协议层 `运行环境校验未通过`；③ 替换为 0.0.77 旧 `integrity.dat` → 日志 `[License] 托管完整性校验未通过：完整性清单签名校验失败`
+  （证明已与旧共用密钥分离）。
+
 ## [0.0.77] — 2026-12-25 防逆向 P0：托管侧独立验签 + 全导出守卫内联 + .text 全段比对
 
 ### 变更

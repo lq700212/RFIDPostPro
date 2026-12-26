@@ -27,4 +27,26 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
+  <!-- =========================================================================
+    完整性清单按项目隔离（库 V2.11.7 注入点）
+
+    【为什么】历史版本所有宿主共用同一把完整性签名私钥与同一个清单 header；任一项目
+    私钥泄露会连带全部项目，排障时看到别的项目名也容易误判。库 V2.11.7 起支持各宿主在
+    构建期注入本项目专属 header 与验签公钥：
+      · 托管侧：Kaleidoscope.csproj 的 GenerateKxIntegrityConfig 生成 KxIntegrityConfig.cs
+        （header + 公钥字面量）并编进 Kaleidoscope.dll，IntegrityGuard 直接读它；
+      · native 侧：各工程 BuildNativeSecurity / 发布链把这两个值传给 build-native.ps1，
+        编译进 KxSecurityNative.dll（KX_INTEGRITY_HEADER / KX_INTEGRITY_PUBKEY_B64）。
+    两侧同源取值，不会出现"托管认 A 公钥、native 认 B 公钥"的错配。
+    【放这里的原因】Directory.Build.props 被仓库内所有工程（含 ThirdParty/Kaleidoscope
+    的库工程与测试/工具工程）自动加载，取值天然一致，避免逐个 ProjectReference 重复传参。
+    【公钥从文件读】公钥非秘密（入库 tools\IntegrityKey\integrity-pubkey.txt，与脚本
+    scripts\build-release.ps1 读的是同一份）；私钥（integrity-signing.key）不入库。
+    ========================================================================= -->
+  <PropertyGroup>
+    <KxIntegrityInjected>true</KxIntegrityInjected>
+    <KxIntegrityHeader>RFIDPOSTPRO-INTEGRITY-V1</KxIntegrityHeader>
+    <KxIntegrityPubKeyB64>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)tools\IntegrityKey\integrity-pubkey.txt').Trim())</KxIntegrityPubKeyB64>
+  </PropertyGroup>
+
 </Project>

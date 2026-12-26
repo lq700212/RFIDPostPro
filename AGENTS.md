@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.5**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.8**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本。**v0.0.78 起库为 V2.11.8**：完整性校验按项目隔离（构建期注入清单 header 与验签公钥）、放行票据（主判定令牌化）+ 反调试补强、PLC 协议语义层下沉 native（序号 25~30，本项目未用）；宿主适配见「授权门禁与原生授权核」 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -58,7 +58,7 @@ Docs/                            调研与设计文档（唯一事实来源）
 obfuscar.xml                     宿主混淆配置（Obfuscar 2.2.50，置工程根目录，随仓库入库）
 scripts/                         build-release.ps1（发布加固链）
 tests/RFIDPostPro.Tests/         协议 golden 用例（控制台，dotnet run 即测）
-tests/LicenseNativeTests/        授权核 native 对照/回归（35 断言）
+tests/LicenseNativeTests/        授权核 native 对照/回归（56 断言）
 tools/MesSimulator/              MES 模拟器（无 MES 时联调）
 tools/UiShot/                    离屏截图（README 用）
 tools/make_icon.py               图标生成脚本
@@ -520,9 +520,11 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **AppHost 兜底门禁** | `AppHost.Start()` 锁内 `CheckFeature(1)`；失败写 `LocCore.F("授权校验未通过（{0}），已拒绝启动采集", ...)` + `RaiseNotice` + `RaiseLicenseBlocked` + `RaiseRunningChanged` 并返回（`_running` 保持 false）。`TryApplySettings` 自动重启同受保护 |
 | **激活成功入口** | 激活弹窗回调一律 `MainViewModel.OnActivated()`；仅 `_licenseBlocked && CheckFeature(1)` 才 `_host.Start()`；用户主动暂停（`ToggleCollecting` 清 `_licenseBlocked`）激活后不擅自拉起 |
 | **顶栏授权胶囊** | 状态区最前（采集状态之前），`ChipPresenter`：永久授权隐藏；Trial=Warn「试用中 · 剩余 {0} 天」；未激活 / 已过期 / 指纹异常=Ng；点击 `OpenActivateCommand` 开激活窗，必须 `sh:WindowChrome.IsHitTestVisibleInChrome="True"` + `AutomationProperties.Name` 绑胶囊文案。颜色只走 `Tone` 语义键，不取画刷快照 |
-| **Release 自校验** | 发布包 native 是 `KX_RELEASE_GUARD` 版：**全部 24 个导出入口**直接展开 `KX_GUARD_CHECK`（`OpaqueAlwaysTrue` + 反调试 + `EnsureIntegrity`，v0.0.77 起无集中式 `GuardOk` 单点；管理类导出失败返回 `KXLIC_ERR_INTEGRITY`，`IsAllowed` 返回 0），校验 exe 同目录 `integrity.dat`（**10 个受保护文件** SHA256 + ECDSA P-256 清单签名 + `VERSION` 行与当前入口 exe FileVersion 比对；缓存 15~60s **随机窗口**，短暂读盘失败允许下次重试）+ **整段 `.text` 磁盘/内存逐字节比对 + 24 导出/关键内部函数入口 32 字节比对**（防 inline hook/内存 patch）+ 反调试（`IsDebuggerPresent`/`CheckRemoteDebuggerPresent`/`NtQueryInformationProcess(7/30/31)`/`NtQuerySystemInformation(35)`/硬件断点/PEB `BeingDebugged`/`NtGlobalFlag` 0x70 调试堆位/已知注入模块 frida+SbieDll；软失败，200–800ms 限频延迟）。**v0.0.77 起托管侧另有一层独立信任根**：`LicenseGate` 经 `Kaleidoscope.Security.IntegrityGuard` 用内置完整性公钥自己验 `integrity.dat` 签名 + 清单哈希（`Refresh` 全量、`CheckFeature/IsProductionAllowed/TryActivate` 轻量查 native 哈希 1s 缓存；Release 缺清单直接失败，Debug 缺清单跳过），替换/伪造 native 或 patch native Guard 会在托管层被拒。失败返回 `KXLIC_ERR_INTEGRITY`（-6）；托管 `Refresh` 把状态落 `NotActivated`、`LastReason=授权校验未通过…`，采集/上报全被拒。**不要**让 guard 失效后在 Debug 下测试发布包 |
-| **开发 / 发布 native** | `ThirdParty\Kaleidoscope\Tools\build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-conf`，并传 `-IntegrityPubKeyB64 <tools\IntegrityKey\integrity-pubkey.txt>` + `-RequireIntegrityVersion`（脚本写构建期 `kx_integrity_build.h` 到 `obj\`，不传则回落激活公钥保持其他宿主兼容）。脚本用命名互斥量串行 + 源指纹与产物哈希**双行** stamp 增量（digest 含上面两个参数）；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests 构建前自动调用并把 DLL 拷到 `00_ExeBuild` |
-| **完整性清单** | `ThirdParty\Kaleidoscope\Tools\IntegritySigner`（由 `Tools\make-integrity.ps1` 调用、`harden-release.ps1` 串链）用**独立完整性私钥** `tools\IntegrityKey\integrity-signing.key` 签 `integrity.dat` 的 `SIG ` 行之前文本（与激活码签发私钥 `tools\LicenseIssuer` 分离；换机用 `IntegritySigner.exe keygen <路径>` 生成，公钥存 `integrity-pubkey.txt`）：首行 `RFIDPOSTPRO-INTEGRITY-V1`，可选 `VERSION <版本>` 行，每行 `<sha256 lowercase>  <相对路径>`（允许 `x64\SQLite.Interop.dll` 子目录），末行 `SIG <base64>\n`；受保护文件 **10 个**（7 个自家文件 + `System.Data.SQLite.dll` + `x64/x86\SQLite.Interop.dll`；后 3 个只进清单不签 Authenticode）。**顺序**：构建 → Obfuscar → 补依赖（供 ConfuserEx 解析）→ ConfuserEx（`artifacts\release-conf`）→ guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
+| **Release 自校验** | 发布包 native 是 `KX_RELEASE_GUARD` 版：**全部 32 个导出入口**直接展开 `KX_GUARD_CHECK`（`OpaqueAlwaysTrue` + 反调试 + `EnsureIntegrity`，v0.0.77 起无集中式 `GuardOk` 单点；管理类导出失败返回 `KXLIC_ERR_INTEGRITY`，`IsAllowed` 返回 0），校验 exe 同目录 `integrity.dat`（**10 个受保护文件** SHA256 + ECDSA P-256 清单签名 + `VERSION` 行与当前入口 exe FileVersion 比对；缓存 15~60s **随机窗口**，短暂读盘失败允许下次重试）+ **整段 `.text` 磁盘/内存逐字节比对 + 32 导出/关键内部函数入口 32 字节比对**（防 inline hook/内存 patch）+ 反调试（`IsDebuggerPresent`/`CheckRemoteDebuggerPresent`/`NtQueryInformationProcess(7/30/31)`/`NtQuerySystemInformation(35)`/硬件断点 Dr0~Dr3 **+ Dr7 使能位（L0~L3/G0~G3/LE/GE，v0.0.78）**/PEB `BeingDebugged`/`NtGlobalFlag` 0x70 调试堆位/已知注入模块 frida+SbieDll；发布态 `KxLicInit` 调 `NtSetInformationThread(ThreadHideFromDebugger)` 隐藏主线程；软失败，200–800ms 限频延迟）。**v0.0.77 起托管侧另有一层独立信任根**：`LicenseGate` 经 `Kaleidoscope.Security.IntegrityGuard` 用内置完整性公钥自己验 `integrity.dat` 签名 + 清单哈希（`Refresh` 全量、`CheckFeature/IsProductionAllowed/TryActivate` 轻量查 native 哈希 1s 缓存；Release 缺清单直接失败，Debug 缺清单跳过），替换/伪造 native 或 patch native Guard 会在托管层被拒。失败返回 `KXLIC_ERR_INTEGRITY`（-6）；托管 `Refresh` 把状态落 `NotActivated`、`LastReason=授权校验未通过…`，采集/上报全被拒。**不要**让 guard 失效后在 Debug 下测试发布包 |
+| **放行票据（v0.0.78 / 库 V2.11.8）** | 主判定 `LicenseGate.IsProductionAllowed()` 不再只信 native 裸 bool：改为 native `KxLicIssueGrant`（序号 31，校验授权态可用+完整性+无调试器后签发 16 字节 HMAC 票据并把 nonce 记账本）→ 托管回调 `KxLicVerifyGrant`（序号 32，重算 HMAC + 查账本 + 一次性消费），两步都过才 true。票据与 feature 令牌用独立密钥域（`kGrantKeySecret` ≠ `kTokenKeySecret`）/独立账本/独立域标签，互不冒充。旧 native 无序号 31/32 → 判不放行（从严）；公开 `LicenseGate.TryIssueGrant`/`VerifyGrant` 供宿主与测试驱动。`tests/LicenseNativeTests` 已覆盖签发/核销/重复核销被拒/篡改被拒/空 nonce/未激活被拒 |
+| **开发 / 发布 native** | `ThirdParty\Kaleidoscope\Tools\build-native.ps1 -Configuration Debug|Release` 默认**非 guard**（不拦调试器；Debug 另有 90 天自动授权兜底）；只有 `scripts/build-release.ps1` 才用 `-ReleaseGuard` 编译进 `artifacts\release-conf`，并传 `-IntegrityPubKeyB64 <tools\IntegrityKey\integrity-pubkey.txt>` + `-IntegrityHeader <Directory.Build.props 的 KxIntegrityHeader>` + `-RequireIntegrityVersion`（脚本写构建期 `kx_integrity_build.h` 到 `obj\`，不传则回落历史值保持其他宿主兼容）。脚本用命名互斥量串行 + 源指纹与产物哈希**双行** stamp 增量（digest 含公钥/header/版本要求参数）；`BuildNativeSecurity` 目标在 App/UiShot/LocSwitchTest/LicenseNativeTests/Tests 构建前自动调用（同样传这两个属性）并把 DLL 拷到 `00_ExeBuild` |
+| **完整性清单** | `ThirdParty\Kaleidoscope\Tools\IntegritySigner`（由 `Tools\make-integrity.ps1` 调用、`harden-release.ps1` 串链）用**RFIDPostPro 专属完整性私钥** `tools\IntegrityKey\integrity-signing.key` 签 `integrity.dat` 的 `SIG ` 行之前文本（与激活码签发私钥 `tools\LicenseIssuer` 分离、也与其他项目的完整性密钥分离；换密钥用 `IntegritySigner.exe keygen <路径>` 生成，公钥存 `integrity-pubkey.txt`）：首行 `RFIDPOSTPRO-INTEGRITY-V1`（**项目专属 header，构建期注入**），可选 `VERSION <版本>` 行，每行 `<sha256 lowercase>  <相对路径>`（允许 `x64\SQLite.Interop.dll` 子目录），末行 `SIG <base64>\n`；受保护文件 **10 个**（7 个自家文件 + `System.Data.SQLite.dll` + `x64/x86\SQLite.Interop.dll`；后 3 个只进清单不签 Authenticode）。**顺序**：构建 → Obfuscar → 补依赖（供 ConfuserEx 解析）→ ConfuserEx（`artifacts\release-conf`）→ guard native → signtool 签名 → 算哈希 → 签清单 → 打包；顺序反了自校验必挂 |
+| **项目专属完整性密钥注入（v0.0.78 / 库 V2.11.7）** | 单一事实源：仓库根 `Directory.Build.props` 定义 `KxIntegrityInjected=true` / `KxIntegrityHeader=RFIDPOSTPRO-INTEGRITY-V1` / `KxIntegrityPubKeyB64`（从 `tools\IntegrityKey\integrity-pubkey.txt` 读，公钥入库、私钥 *.key 不入库）。构建期效果：`Kaleidoscope.csproj` 的 `GenerateKxIntegrityConfig` 生成 `obj\<配置>\KxIntegrityConfig.cs` 并编进 `Kaleidoscope.dll`，`IntegrityGuard.Header/PubKeyB64` 直接读它（不再依赖源码常量回落）；各工程 `BuildNativeSecurity` 与发布链把同两个值传给 `build-native.ps1`。`scripts\build-release.ps1` 额外做**跨组件断言**：`kx_integrity_build.h` 里的 header/公钥 == 项目配置 == `integrity.dat` 首行（库 V2.11.7 实测踩坑：拼脚本时被注释吞掉导致清单写新 header、native 认旧 header，`make-integrity -Verify` 单侧仍 PASS）。**换钥/换 header 必须整体重跑发布链、现场整包替换**（新程序 + 旧清单/旧 native 会验签失败）；旧包自带旧程序自洽。**不要**把 `KxIntegrityConfig` 写成 `const` 或把注入值写进源码常量 |
 | **SQLite 发布文件** | `System.Data.SQLite.dll` 与 `x64\x86\SQLite.Interop.dll` 不加入 `$ownFiles`（**不自签 Authenticode、不参与混淆**），但**进 `integrity.dat` 完整性清单**（`$protectedFiles`，替换它们=进程内任意代码执行）；发布链把它们从 `00_ExeBuild` 补进 `release-obf`（ConfuserEx 解析依赖 + 最终打包）并拷 `x64/x86` 到 `release-conf` / `$stageDir`；文件数统计用 `-Recurse -File`，`SHA256SUMS` 递归输出相对路径（如 `x64/SQLite.Interop.dll`） |
 | **代码签名** | `build-release.ps1` 默认用自签开发证书 `%USERPROFILE%\.rfidpostpro\rfidpostpro-dev.pfx`（首次自动生成，密码默认 `rfidpostpro-dev`）；正式发布传 `-CertPfx/-CertPwd` 或环境变量 `RFID_SIGN_PFX`/`RFID_SIGN_PWD` 并加 `-TimestampUrl`；`-SkipSign` 可跳过。自签在客户机默认不受信任，当前仅打通流程 |
 | **Mock 开关** | 公开的 `LicenseBridges.IsMockLicensedProvider` / `IsMockLicensed` 已删除（v0.0.63）；**不要**以任何形式加回"运行时放行开关"或把判定搬回托管 |
@@ -530,7 +532,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | **协议核心下沉（v0.0.76）** | MES 组帧/行结束符/应答判定/回显解析、帧校验 5 算法、帧拆装、标签分类/解析全部在 `KxSecurityNative.dll`（序号 20~24 + 16~19）；托管 `Domain.Protocols` 只保留 API 与本地化文案，通过 `Domain/Protocols/ProtocolNative.cs` 的 `LoadLibraryEx(绝对路径)+GetProcAddress(序号)` 调用（**不要再在托管里补算法实现**；`Domain` 仍零第三方依赖，只多 kernel32 P/Invoke）。**所有引用 Domain 的工具/测试输出目录必须带 `KxSecurityNative.dll`**（现有 App/UiShot/LocSwitchTest/tests/LicenseNativeTests 的 csproj 已声明 Content + BuildNativeSecurity）；协议入口 Guard 失败返回 -6，托管侧返回空串/false/null 不抛异常（`FrameChecksum` 抛 `InvalidOperationException("运行环境校验未通过")`） |
 | **白名单式 Debug 兜底与令牌** | Debug 开发自动授权生效时 `TryCheckFeatureWithToken` 返回 true + null 令牌；`ResendScheduler` 在 `#if DEBUG` 下对 null 令牌退回普通 `BuildUpText`（Release 编译期剥除，Release 必走 `BuildUpTextForReport`）。不要用「token==null 就走普通组帧」的无条件分支，否则 patch 可绕过令牌消费 |
 | **Debug 兜底** | Debug 构建 `#if DEBUG` 内置 90 天试用（`ApplyDebugTrialLicense`，`KX_DEV_LICENSE=0` 关闭；`tests/LicenseNativeTests` 开头即设 0 按真实状态机断言）；Release 无该兜底，未激活即拦截。验证未激活锁采集用 Release 或在隔离目录设 `KX_DEV_LICENSE=0`，**不要动真实 `00_ExeBuild/data/LicenseState.ini`** |
-| **改 native 的红线** | 导出函数用 `.def` 序号（**1..24**）+ `NONAME`，序号是 `KxNative.cs` / `ProtocolNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；新增导出要同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、对应托管委托。改动后跑 `tests/LicenseNativeTests`（**47 断言**）+ `tests/RFIDPostPro.Tests`（375）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；激活算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效。令牌 key `kTokenKeySecret` 编译期 XOR 去明文（`KX_STR` 同款），改初始明文只影响令牌（不持久化） |
+| **改 native 的红线** | 导出函数用 `.def` 序号（**1..32**，1~24 为授权/自检/协议核心，25~30 为 V2.11.6 PLC 协议语义层（本项目未用），31/32 为 V2.11.8 放行票据）+ `NONAME`，序号是 `KxNative.cs` / `ProtocolNative.cs` 的硬契约：**只许尾部追加，不许插队/重排**；新增导出要同步改 `include/kx_license_api.h`、`kx_security.cpp`、`.def`、对应托管委托（注意主库 `Kaleidoscope.csproj` 的 `Security\*.cs` 是显式 Compile 清单，V2.11.6 新增的 `PlcProtocolNative.cs`/`IntegrityProbe.cs` 只在 `Kaleidoscope.Security.csproj` 里链接、主库未编译）。改动后跑 `tests/LicenseNativeTests`（**56 断言**）+ `tests/RFIDPostPro.Tests`（375）+ `scripts\build-release.ps1` 全流程 + guard 篡改/激活实测；激活算法口径（指纹/挑战/设备码/payload/状态机/水印）**必须逐字节保持旧版**，否则已发激活码/已激活机器失效。令牌 key `kTokenKeySecret` 与放行票据 key `kGrantKeySecret` 均编译期 XOR 去明文（`KX_STR` 同款），改初始明文只影响令牌/票据（不持久化） |
 | **反调试/自校验的坑** | 只做保守检测；命中走软失败不崩；远程桌面/杀软/VM 不应误报。**`NtGlobalFlag` 必须按调试堆位 `& 0x70` 判断，不能 `!= 0`**（开发机实测该字段为 `0x4000`，非调试器也会误报 → Guard 全线拒绝，协议 golden 大面积抛「运行环境校验未通过」）；`VERSION` 行只在**当前入口 exe 文件名出现在清单里**时才与 exe FileVersion 比对（否则 `RFIDPostPro.Tests.exe` 版本 1.0.0 跑守卫 native 必挂 golden）。`integrity.dat` 变更后必须重跑 `build-release` 重新签清单；`integrity.dat` 本身不要进仓库 |
 | **宿主混淆入口（库工具）** | 工程根目录 `obfuscar.xml`（占位符 `%IN_PATH%/%OUT_PATH%/%LOG_FILE%/%FRAMEWORK_PATH%`；**ViewModels 用 `SkipType skipProperties="true"` 部分混淆：保留类型名/属性名，方法/字段改名**，Views/Converters/Controls/Localization 仍 Skip）+ 库 `obfuscate-host.ps1`（`-ProjectDir <工程根>` 约定模式 + 显式 `-InPath/-OutPath/-LogFile`）→ 断言「敏感明文消失 / 契约名保留 / 禁止名不存在」。随后库 `confuse-host.ps1`（ConfuserEx 1.6.0，`-InDir artifacts\release-obf -OutDir artifacts\release-conf`，不改名）做第二层加固。**ConfuserEx 的 OutDir 必须为空目录**（先把输入文件拷进去会让 SaveModules 报 IOException）；依赖补进 `InDir` 后再跑（缺 GxIAPINET 等会 Failed to resolve dependency）；`confuse-host` 成功后才把非模块文件补进 OutDir。本项目把 `Kaleidoscope.dll` 一起全量改名，因此 `harden-release.ps1` 必须带 `-AllowRenamedPublicApi`；native 必须先在 `release-conf` 里产出并完成 signtool 签名，再带 `-SkipNative` 调 harden 生成清单（否则签完又被重编，哈希对不上）。**托管 `Security` 里需要隐藏的文件名/敏感字符串禁止写成 `const string`**（const 值进元数据 Constant 表，Obfuscar HideStrings 只加密方法体 ldstr → `obfuscate-release.ps1` 的明文断言会 FAIL；v0.0.77 实测 `const string NativeDllName = "KxSecurityNative" + ".dll"` 踩坑，用 `static readonly string` 解决） |
 
@@ -628,7 +630,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v0.0.77**，项目处于未发布阶段（`0.0.x`）。
+- 当前版本 **v0.0.78**，项目处于未发布阶段（`0.0.x`）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -769,7 +771,7 @@ cd 00_ExeBuild; Start-Process .\RFIDPostPro.exe; Start-Sleep 10
 # 协议 golden 用例（改协议/解析后必须先跑）
 dotnet run --project tests\RFIDPostPro.Tests\RFIDPostPro.Tests.csproj
 
-# 授权核 native 对照/回归（改授权核 / 薄封装后必须先跑；35 断言，含真实签发激活）
+# 授权核 native 对照/回归（改授权核 / 薄封装后必须先跑；56 断言，含真实签发激活 + 放行票据）
 dotnet build tests\LicenseNativeTests\LicenseNativeTests.csproj
 tests\LicenseNativeTests\bin\Debug\net472\LicenseNativeTests.exe
 
@@ -810,15 +812,16 @@ python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check
 - [x] **读取记录已落盘 SQLite（v0.0.70）**：`ReadRecordStore` 写 `data\read-records.db`（18 列 + 4 索引，单写线程队列 + 独立短连接读），
       重启不丢、数据查询页可按日期范围跨天查询与导出；保留天数跟随 `logging.retainDays`（默认 90）自动清理；
       总览「今日读取」仍只统计本次运行产生的记录，历史看数据查询页。
-- [x] **发布链补 SQLite 文件后已重跑 `scripts\build-release.ps1` 全链（v0.0.76，v0.0.77 复跑）**：`System.Data.SQLite.dll` 与
+- [x] **发布链补 SQLite 文件后已重跑 `scripts\build-release.ps1` 全链（v0.0.76，v0.0.77、v0.0.78 复跑）**：`System.Data.SQLite.dll` 与
       `x64/x86\SQLite.Interop.dll` 随包分发并纳入 `integrity.dat`（10 文件）；混淆 + ConfuserEx 第二层 + 签名后
       golden 375/0、smoke 正常、`SHA256SUMS` 递归清单正常；篡改 native/interop 任一字节托管完整性与 native 自校验均拒（-6）。
-- [x] **授权加固离线方案已落地（v0.0.63）并在 v0.0.76/v0.0.77 完成 P0/P1 加固**：授权核下沉 `KxSecurityNative.dll`
-      （指纹/验签/状态机/水位/激活 + 协议核心序号 16~24）、令牌真消费（feature 3 上报组帧一次性令牌）、
-      多点 `CheckFeature(1/2/3)`、Release 自校验（10 文件清单 + 随机窗口 + 整段 `.text` 磁盘/内存比对 + 24 导出/内部函数入口 32 字节比对 + 反调试 + 全部导出 `KX_GUARD_CHECK` 无单点）、
-      托管侧独立 `Kaleidoscope.Security.IntegrityGuard` 验签（Release 缺清单即拒）、完整性签发密钥独立（`tools\IntegrityKey\`）、Obfuscar + ConfuserEx 双重加固、ViewModels 部分混淆、
-      版本水位防降级；`LicenseNativeTests` 47 断言、发布链全链通过。
-- [ ] **Release 本地运行注意（v0.0.77）**：托管 `IntegrityGuard` 在 Release 构建下要求同目录有合法 `integrity.dat`，
+      0.0.78 起 `integrity.dat` 使用 RFIDPostPro 专属完整性密钥（`tools\IntegrityKey\`）与项目 header，发布链断言 native 实际编译公钥/header == 清单首行。
+- [x] **授权加固离线方案已落地（v0.0.63）并在 v0.0.76/v0.0.77/v0.0.78 完成 P0/P1/P2 加固**：授权核下沉 `KxSecurityNative.dll`
+      （指纹/验签/状态机/水位/激活 + 协议核心序号 16~24 + V2.11.8 放行票据序号 31/32）、令牌真消费（feature 3 上报组帧一次性令牌）、
+      放行票据双向核销（主判定 `IsProductionAllowed` 令牌化）、多点 `CheckFeature(1/2/3)`、Release 自校验（10 文件清单 + 随机窗口 + 整段 `.text` 磁盘/内存比对 + 32 导出/内部函数入口 32 字节比对 + 反调试含 Dr7 使能位 + 全部导出 `KX_GUARD_CHECK` 无单点）、
+      托管侧独立 `Kaleidoscope.Security.IntegrityGuard` 验签（Release 缺清单即拒；v0.0.78 起 header/公钥构建期注入、按项目隔离）、完整性专属密钥（`tools\IntegrityKey\`）、Obfuscar + ConfuserEx 双重加固、ViewModels 部分混淆、
+      版本水位防降级；`LicenseNativeTests` 56 断言、发布链全链通过（0.0.78 全链 EXIT=0，zip `RFIDPostPro-0.0.78-win-x64.zip`）。
+- [ ] **Release 本地运行注意（v0.0.78）**：托管 `IntegrityGuard` 在 Release 构建下要求同目录有合法 `integrity.dat`，
       直接跑 `00_ExeBuild`（`dotnet build -c Release` 产物，无清单）会被判未授权（界面能开、采集/上报被拦）；
       开发调试用 Debug 构建，联调/交付用 `scripts\build-release.ps1` 的 stage 包。
 - [ ] **在线激活 / 周期租约未做**（D1=B：工厂工控机常无外网，用户 2026-12-22 确认暂不做）；客户端无联网判定。

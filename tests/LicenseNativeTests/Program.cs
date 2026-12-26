@@ -128,6 +128,19 @@ namespace LicenseNativeTests
             string token = Guid.NewGuid().ToString("N");
             string tmpDir = Path.Combine(Path.GetTempPath(), "rfid-license-test-" + token);
             Directory.CreateDirectory(tmpDir);
+
+            // ---- 完整性注入（库 V2.11.7）：构建期注入到托管 IntegrityGuard 的 header/公钥
+            //      必须与仓库 tools\IntegrityKey\integrity-pubkey.txt 一致且非历史共用公钥 ----
+            string pubFilePath = Path.Combine(_repoRoot, "tools", "IntegrityKey", "integrity-pubkey.txt");
+            string expectedPub = File.Exists(pubFilePath) ? File.ReadAllText(pubFilePath, Encoding.ASCII).Trim() : "";
+            Type guardType = typeof(Gate).Assembly.GetType("Kaleidoscope.Security.IntegrityGuard");
+            BindingFlags staticNonPublic = BindingFlags.Static | BindingFlags.NonPublic;
+            string injectedHeader = guardType == null ? null : (string)guardType.GetField("Header", staticNonPublic).GetValue(null);
+            string injectedPub = guardType == null ? null : (string)guardType.GetField("PubKeyB64", staticNonPublic).GetValue(null);
+            Check(injectedHeader == "RFIDPOSTPRO-INTEGRITY-V1", "IntegrityGuard.Header 为项目专属 header", injectedHeader ?? "null");
+            Check(expectedPub.Length == 96 && injectedPub == expectedPub,
+                "IntegrityGuard.PubKeyB64 == tools\\IntegrityKey\\integrity-pubkey.txt（项目专属公钥）",
+                "injected=" + (injectedPub ?? "null") + " file=" + expectedPub);
             string ini1 = Path.Combine(tmpDir, "state1.ini");
             string ini2 = Path.Combine(tmpDir, "state2.ini");
             string regRoot = @"Software\RFIDPostPro\_LicenseNativeTests_" + token;
@@ -144,6 +157,8 @@ namespace LicenseNativeTests
                 Check(Gate.CurrentState == LicenseState.NotActivated, "空状态=NotActivated", Gate.CurrentState.ToString());
                 Check(!Gate.IsProductionAllowed(), "空状态 IsProductionAllowed=false");
                 Check(!Gate.CheckFeature(1), "空状态 CheckFeature(1)=false");
+                ulong noGrantNonce; byte[] noGrantToken;
+                Check(!Gate.TryIssueGrant(out noGrantNonce, out noGrantToken), "空状态 TryIssueGrant 被拒（无放行票据）");
 
                 // ---- 令牌消费口径：未激活时普通组帧（预览/试算）可用，带令牌的上报组帧被拒 ----
                 ReadRecord tokRec = new ReadRecord();
@@ -219,6 +234,20 @@ namespace LicenseNativeTests
                     Check(Gate.TrialExpiry.Date == DateTime.Today.AddDays(30), "试用到期日=今天+30", Gate.TrialExpiry.ToString("yyyy-MM-dd"));
                     Check(Gate.IsProductionAllowed(), "激活后 IsProductionAllowed=true");
                     Check(Gate.CheckFeature(1) && Gate.CheckFeature(2) && Gate.CheckFeature(3), "激活后多点 CheckFeature(1/2/3)=true");
+
+                    // ---- 放行票据（库 V2.11.8）：主判定令牌化 = 签发 + 回传核销双向闭环 ----
+                    ulong grantNonce; byte[] grantToken;
+                    Check(Gate.TryIssueGrant(out grantNonce, out grantToken) &&
+                          grantNonce != 0 && grantToken != null && grantToken.Length == 16,
+                        "激活后 TryIssueGrant 签发放行票据（16 字节）");
+                    Check(Gate.VerifyGrant(grantNonce, grantToken), "放行票据回传核销成功");
+                    Check(!Gate.VerifyGrant(grantNonce, grantToken), "同一放行票据重复核销被拒（一次性）");
+                    ulong g2Nonce; byte[] g2Token;
+                    Check(Gate.TryIssueGrant(out g2Nonce, out g2Token), "可再次签发新放行票据");
+                    byte[] badGrant = (byte[])(g2Token == null ? new byte[16] : g2Token.Clone());
+                    badGrant[0] ^= 0xFF;
+                    Check(!Gate.VerifyGrant(g2Nonce, badGrant), "篡改放行票据字节被拒");
+                    Check(!Gate.VerifyGrant(0, new byte[16]), "空 nonce 放行票据被拒");
 
                     // ---- 令牌真消费：上报组帧必须带合法令牌（HMAC + 一次性 nonce）----
                     ulong tokNonce; byte[] tok;

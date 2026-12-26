@@ -22,11 +22,15 @@
 #                           工具缓存 Tools\ConfuserEx\ 不入库；OutDir 必须为空，依赖先补进 InDir）
 #       obfuscar.xml        本项目的模块清单 / Skip 规则（工程根目录，随仓库入库；ViewModels 部分混淆）
 #       build-native.ps1    原生授权核三档构建（-ReleaseGuard = 反调试 + 完整性自校验；-IntegrityPubKeyB64 /
-#                           -RequireIntegrityVersion 注入独立完整性公钥并强制清单 VERSION 行）
+#                           -IntegrityHeader / -RequireIntegrityVersion 注入本项目专属完整性公钥与清单 header，
+#                           并强制清单 VERSION 行）
 #       harden-release.ps1  加固统一入口（native 明文扫描 + 库混淆指纹 + 签 integrity.dat）
-#       make-integrity.ps1  完整性清单生成/校验（-PubKeyB64 / -Version；支持子目录相对路径）
-#   - 完整性签发密钥独立：tools\IntegrityKey\integrity-signing.key（DPAPI，gitignore；与激活码私钥分开）
-#     + tools\IntegrityKey\integrity-pubkey.txt（公钥，入库）；缺失时用 IntegritySigner keygen 生成（见该目录 README）。
+#       make-integrity.ps1  完整性清单生成/校验（-Header / -PubKeyB64 / -Version；支持子目录相对路径）
+#   - 完整性按项目隔离（库 V2.11.7）：清单 header 取仓库根 Directory.Build.props 的 KxIntegrityHeader
+#     （构建期注入托管 IntegrityGuard 与 native 同源）；完整性签发密钥独立于激活码私钥
+#     （tools\IntegrityKey\integrity-signing.key 为 RFIDPostPro 专属 DPAPI 私钥，gitignore 不入库；
+#     与它配对的 integrity-pubkey.txt 入库，同时是 Directory.Build.props 注入与 native 公钥的来源）。
+#     换钥后必须整体重跑本脚本、现场整包替换（新程序 + 旧清单/旧 native 会验签失败）。
 #   - 本项目把 Kaleidoscope.dll 与自家程序集放进同一批 Obfuscar 全量改名，
 #     库内 KeepPublicApi 产物的公开名会被二次改名，因此 harden-release 必须带
 #     -AllowRenamedPublicApi（否则“LicenseGate 必须保留”断言会误杀发布链）。
@@ -125,6 +129,12 @@ if (-not (Test-Path $integrityPubKeyFile)) {
 }
 $integrityPubKey = (Get-Content -Raw -Encoding ASCII $integrityPubKeyFile).Trim()
 if (-not $integrityPubKey) { Fail "完整性验签公钥文件为空：$integrityPubKeyFile" }
+# 清单 header 单一事实源：仓库根 Directory.Build.props 的 KxIntegrityHeader（构建期同样注入托管 IntegrityGuard）
+[xml]$buildPropsXml = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'Directory.Build.props')
+$integrityHeader = (@($buildPropsXml.Project.PropertyGroup | ForEach-Object { $_.KxIntegrityHeader } |
+    Where-Object { $_ }) | Select-Object -First 1)
+if (-not $integrityHeader) { Fail '无法从 Directory.Build.props 读取 KxIntegrityHeader（完整性清单 header）' }
+$integrityHeader = $integrityHeader.Trim()
 
 $stageDir = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64"
 $zipPath = Join-Path $artifacts "RFIDPostPro-${Version}-win-x64.zip"
@@ -215,11 +225,24 @@ if ($LASTEXITCODE -ne 0) { Fail "confuse-host 失败（退出码 $LASTEXITCODE�
 $workDir = $confDir
 if (-not (Test-Path (Join-Path $workDir 'RFIDPostPro.exe'))) { Fail 'ConfuserEx 未产出 release-conf\RFIDPostPro.exe' }
 
-# ---- 5.0 库工具构建 ReleaseGuard native 授权核（自校验 + 反调试 + 独立完整性公钥/版本行要求） ----
+# ---- 5.0 库工具构建 ReleaseGuard native 授权核（自校验 + 反调试 + 项目专属完整性公钥/header/版本行要求） ----
 Step '构建 ReleaseGuard 版 KxSecurityNative.dll（库 Tools\build-native.ps1）'
 & powershell -NoProfile -ExecutionPolicy Bypass -File $buildNative -Configuration Release -ReleaseGuard -OutDir $workDir -Force `
-    -IntegrityPubKeyB64 $integrityPubKey -RequireIntegrityVersion
+    -IntegrityPubKeyB64 $integrityPubKey -IntegrityHeader $integrityHeader -RequireIntegrityVersion
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $workDir 'KxSecurityNative.dll'))) { Fail 'ReleaseGuard native 构建失败' }
+
+# 跨组件契约断言（库 V2.11.7 踩坑教训）：native 实际编译用的 header/公钥必须与项目公钥文件/清单一致，
+# 只验单侧会漏掉"清单写新 header、native 认旧 header"的错配（未篡改的包也会校验失败）。
+$nativeBuildHeader = Join-Path $root 'ThirdParty\Kaleidoscope\native\KxSecurityNative\obj\obj-Release-guard\kx_integrity_build.h'
+if (-not (Test-Path -LiteralPath $nativeBuildHeader)) { Fail "未找到 native 构建配置头：$nativeBuildHeader" }
+$nativeBuildHeaderText = Get-Content -Raw -Encoding ASCII $nativeBuildHeader
+if ($nativeBuildHeaderText -notmatch ('#define KX_INTEGRITY_HEADER "' + [regex]::Escape($integrityHeader) + '"')) {
+    Fail "native 期望的清单 header 与 Directory.Build.props 不一致（$nativeBuildHeader）"
+}
+if ($nativeBuildHeaderText -notmatch ('#define KX_INTEGRITY_PUBKEY_B64 "' + [regex]::Escape($integrityPubKey) + '"')) {
+    Fail "native 内嵌的完整性公钥与 tools\IntegrityKey\integrity-pubkey.txt 不一致（$nativeBuildHeader）"
+}
+Write-Host ("  native 注入断言 PASS：header={0} pubkey={1}..." -f $integrityHeader, $integrityPubKey.Substring(0, 12))
 
 # ---- 5.1 代码签名（签名后哈希才进完整性清单） ----
 if ($SkipSign) {
@@ -263,9 +286,14 @@ if (-not (Test-Path -LiteralPath $integrityKeyFile)) { Fail "找不到完整性�
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File $hardenScript `
     -TargetDir $workDir -Files ($protectedFiles -join ',') -KeyFile $integrityKeyFile `
-    -SkipNative -AllowRenamedPublicApi -PubKeyB64 $integrityPubKey -Version $Version
+    -SkipNative -AllowRenamedPublicApi -Header $integrityHeader -PubKeyB64 $integrityPubKey -Version $Version
 if ($LASTEXITCODE -ne 0) { Fail "harden-release 失败（退出码 $LASTEXITCODE）" }
 if (-not (Test-Path (Join-Path $workDir 'integrity.dat'))) { Fail '未产出 integrity.dat' }
+# 清单首行必须是项目专属 header（与托管 IntegrityGuard / native 期望值同源）
+$manifestHeaderLine = (Get-Content -LiteralPath (Join-Path $workDir 'integrity.dat') -TotalCount 1 -Encoding ASCII).Trim()
+if ($manifestHeaderLine -ne $integrityHeader) {
+    Fail ("integrity.dat 首行 header 与项目配置不一致：实际 '{0}'，期望 '{1}'" -f $manifestHeaderLine, $integrityHeader)
+}
 
 # ---- 5.3 混淆后 golden 用例回归（mock MES / 假服务器全在本机跑） ----
 Step '运行混淆后的 golden 用例'
