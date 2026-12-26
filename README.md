@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-0.0.78-A78BFA)
+![Version](https://img.shields.io/badge/version-0.0.79-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -127,7 +127,8 @@ cd 00_ExeBuild
 本仓库只维护工程根目录的 `obfuscar.xml`（模块清单与 Skip 规则，按库模板约定；ViewModels 保留属性名、方法字段参与改名），
 发布链 = Obfuscar 改名/字符串加密（`obfuscate-host.ps1`，`-ProjectDir` 约定模式）→ ConfuserEx 1.6.0 第二层加固
 （`confuse-host.ps1`：anti tamper + constants + ctrl flow + anti ildasm，工具缓存 `Tools/ConfuserEx/` 不入库）→
-ReleaseGuard native（32 个导出入口内联 `KX_GUARD_CHECK` + 协议核心 + 令牌真消费 + 放行票据双向核销 + 项目专属完整性公钥/清单 header + 整段 `.text` 磁盘/内存比对）→ 签名 → `integrity.dat`（10 文件 + VERSION 行）→ 打包。
+ReleaseGuard native（32 个导出入口内联 `KX_GUARD_CHECK` + 协议核心 + 令牌真消费 + 放行票据双向核销 + 项目专属完整性公钥/清单 header + 整段 `.text` 磁盘/内存比对）→ 签名 → `integrity.dat`（27 文件 + VERSION 行，清单覆盖断言校验全部 `.exe/.dll/.config`）→ 打包。
+启动配置守卫在自定义入口 `Program.Main`（纯 BCL，早于 `App` 构造与 `App.xaml` 加载）：拒绝 `<codeBase>`、越界 `<probing>` 与 `<appDomainManager*>`，`exe.config` 缺失/损坏/过大同样 fail-closed。
 托管 `LicenseGate` 经 `Kaleidoscope.Security.IntegrityGuard` 用**构建期注入的项目专属完整性公钥与 header**（`Directory.Build.props`：`KxIntegrityInjected=true` / `KxIntegrityHeader` / `KxIntegrityPubKeyB64` 取自 `tools\IntegrityKey\integrity-pubkey.txt`，库 V2.11.7 起不在源码里写死）独立验签 `integrity.dat`（`Refresh` 全量 15~60s 缓存；`CheckFeature` / `IsProductionAllowed` / `TryActivate` 轻量 1s 缓存；Release 缺清单直接失败，Debug 无清单跳过）；主判定 `IsProductionAllowed` 走放行票据（native 签发 + 回传核销，库 V2.11.8）。
 完整性签发密钥按项目隔离存放在 `tools\IntegrityKey\`（`integrity-signing.key` 专属密钥不入库，换机用 `IntegritySigner keygen <路径>` 生成），
 与激活码签发私钥 `tools\LicenseIssuer\` 分开、也与其他项目的完整性密钥分开；换钥必须整体重跑发布链、现场整包替换；换项目接入时脚本无需重写。
@@ -223,7 +224,7 @@ RFIDPostPro/
 | 全断线只加顶部横幅 | 现场未接设备是常态，遮屏会让配置入口一起消失 |
 | 只实例化当前页 | 避免无障碍树重复节点，也让不可见页面的订阅与动画不空转 |
 | 弹窗圆角交给通讯库 | WPF 的 `Border.CornerRadius` 不裁子元素，库基类已内置圆角 Clip 开关，一处设置全部弹窗生效 |
-| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希（10 文件，含 SQLite interop）+ 托管 `IntegrityGuard` 用**构建期注入的项目专属公钥/header** 独立验签 + 反调试（含 Dr7 使能位/线程隐藏）+ 整段 `.text` 磁盘/内存比对 + 32 导出全守卫 + 多点 `CheckFeature` + 主判定放行票据双向核销，把绕过成本抬到逆向级别（离线，不依赖网络；密钥按项目隔离，换钥整包替换） |
+| 授权核下沉 native C++ DLL | 托管 IL 可被反编译改一行绕过；native 无符号无 PDB、序号导出，配合 Release `integrity.dat` 清单签名/文件哈希（27 文件：自家文件 + SQLite/interop + 16 个第三方 DLL + `exe.config`）+ 启动配置守卫（拒 `<codeBase>`/越界 `<probing>`）+ 托管 `IntegrityGuard` 用**构建期注入的项目专属公钥/header** 独立验签 + 反调试（含 Dr7 使能位/线程隐藏）+ 整段 `.text` 磁盘/内存比对 + 32 导出全守卫 + 多点 `CheckFeature` + 主判定放行票据双向核销，把绕过成本抬到逆向级别（离线，不依赖网络；密钥按项目隔离，换钥整包替换） |
 | 协议核心下沉 + 令牌真消费 | MES 组帧/应答判定、帧拆装、校验算法、标签解析全部在 native 实现（托管只做封送），每个导出入口内联 `KX_GUARD_CHECK`（不透明谓词 + 反调试 + 自校验）；上报组帧必须带 `CheckFeature(3)` 一次性令牌并由 native 校验消费，patch 托管 bool 拿不到合法令牌也拼不出报文 |
 
 ## 文档

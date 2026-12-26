@@ -18,6 +18,8 @@ namespace RFIDPostPro.App
     ///
     /// <para>
     /// 【启动顺序为什么是这个顺序】<br/>
+    /// ⓪ 进程配置守卫在 <see cref="Program.Main"/> 里先跑（纯 BCL 检查 exe.config 的
+    ///    &lt;codeBase&gt;/越界 &lt;probing&gt;/appDomainManager，早于 App 构造与 App.xaml 资源加载）<br/>
     /// ① 异常兜底先装（后面任何一步出错都要能弹框而不是静默退出）<br/>
     /// ② 授权身份先定（产品 ID + 授权文件路径，晚于第一次 LicenseGate 调用就晚了）<br/>
     /// ③ AppHost 初始化（读配置 + 建日志器 + 装配设备）<br/>
@@ -49,6 +51,8 @@ namespace RFIDPostPro.App
             DispatcherUnhandledException += OnDispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             System.Threading.Tasks.TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
+            // ⓪ 进程配置守卫（P0）在 Program.Main 里已先执行（早于 App 构造与 App.xaml 加载）。
 
             // ② 授权产品身份（必须在任何 LicenseGate 调用之前）
             //    · HostProductId 决定设备码前缀与验签时的产品比对，默认是 HJVision(0xFFFF)，

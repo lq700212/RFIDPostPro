@@ -1,7 +1,7 @@
 ﻿# =============================================================================
 # RFIDPostPro Release 打包脚本（v0.0.67 起改用库内加固工具链；v0.0.76 加 ConfuserEx + 独立完整性密钥）
 #   Release 构建 -> Obfuscar 混淆 -> 补依赖 -> ConfuserEx 第二层加固 -> guard native
-#   -> 代码签名 -> 完整性清单（独立密钥 + VERSION 行 + 10 文件）-> 加固后 golden 回归
+#   -> 代码签名 -> 完整性清单（独立密钥 + VERSION 行 + 27 文件）-> 加固后 golden 回归
 #   -> 组装 -> zip -> 冒烟 -> SHA256SUMS
 #
 # 用法：
@@ -82,10 +82,31 @@ $ownFiles = @(
 )
 # 完整性清单额外覆盖的第三方运行文件（替换它们=进程内任意代码执行，必须一起校验）；
 # 只进清单不进 $ownFiles（不自签 Authenticode、不参与混淆）。
+# v0.0.79 起把发布目录内全部第三方 DLL 与 RFIDPostPro.exe.config 一并纳入（P0 缺口封堵）：
+#   · 第三方 DLL：System.Text.Json 等被替换后可在进程内执行任意代码，清单外等于没设防；
+#   · RFIDPostPro.exe.config：CLR 启动阶段就读取，<codeBase>/<probing> 可把程序集加载重定向到
+#     发布目录之外（Program.Main 的 ConfigGuard 启动守卫另拒绝这类配置，v0.0.79）。
 $protectedFiles = $ownFiles + @(
     'System.Data.SQLite.dll',
     'x64\SQLite.Interop.dll',
-    'x86\SQLite.Interop.dll'
+    'x86\SQLite.Interop.dll',
+    'GxIAPINET.dll',
+    'HslCommunication.dll',
+    'Microsoft.Bcl.AsyncInterfaces.dll',
+    'Mv3dLpNet.dll',
+    'MvCameraControl.Net.dll',
+    'NModbus.Serial.dll',
+    'NModbus.dll',
+    'NModbus4.dll',
+    'System.Buffers.dll',
+    'System.Memory.dll',
+    'System.Numerics.Vectors.dll',
+    'System.Runtime.CompilerServices.Unsafe.dll',
+    'System.Text.Encodings.Web.dll',
+    'System.Text.Json.dll',
+    'System.Threading.Tasks.Extensions.dll',
+    'System.ValueTuple.dll',
+    'RFIDPostPro.exe.config'
 )
 
 function Step([string]$msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
@@ -340,6 +361,40 @@ if ($forbidden.Count -gt 0) {
     Fail ('发布目录含禁止分发的文件：' + (($forbidden | ForEach-Object { $_.Name }) -join ', '))
 }
 Write-Host ("发布目录文件数：{0}" -f (Get-ChildItem $stageDir -Recurse -File).Count)
+
+# 完整性清单覆盖断言（v0.0.79）：发布目录内所有 .exe/.dll/.config 必须都在 integrity.dat 清单里，
+# 清单每一项也必须在发布目录存在，条目数必须等于 $protectedFiles.Count。
+# 目的：将来新增第三方依赖时忘了加清单会在这里直接失败，而不是悄悄留下"清单外可替换 DLL"缺口。
+$manifestEntries = @{}
+$manifestCount = 0
+foreach ($line in (Get-Content -LiteralPath (Join-Path $stageDir 'integrity.dat') -Encoding ASCII)) {
+    if ($line -match '^[0-9a-fA-F]{64}  (.+)$') {
+        $rel = $Matches[1].Trim()
+        $manifestEntries[$rel] = $true
+        $manifestCount++
+    }
+}
+$stageRootForCheck = (Resolve-Path $stageDir).Path.TrimEnd('\') + '\'
+$unprotected = New-Object System.Collections.Generic.List[string]
+Get-ChildItem $stageDir -Recurse -File | Where-Object {
+    $rawExt -contains $_.Extension.ToLowerInvariant()
+} | ForEach-Object {
+    $rel = $_.FullName.Substring($stageRootForCheck.Length)
+    if (-not $manifestEntries.ContainsKey($rel)) { $unprotected.Add($rel) }
+}
+if ($unprotected.Count -gt 0) {
+    Fail ('发布目录存在未纳入完整性清单的运行文件：' + ($unprotected -join ', '))
+}
+$missingInStage = @($manifestEntries.Keys | Where-Object {
+    -not (Test-Path -LiteralPath (Join-Path $stageDir $_) -PathType Leaf)
+})
+if ($missingInStage.Count -gt 0) {
+    Fail ('完整性清单条目在发布目录不存在：' + ($missingInStage -join ', '))
+}
+if ($manifestCount -ne $protectedFiles.Count) {
+    Fail ("完整性清单条目数（$manifestCount）与受保护文件清单（$($protectedFiles.Count)）不一致")
+}
+Write-Host ("完整性清单覆盖断言 PASS：{0} 个受保护文件，发布目录全部运行文件均已覆盖" -f $manifestCount)
 
 # ---- 7. 打 zip（根目录直接放文件） ----
 Step '打包 zip'

@@ -6,6 +6,64 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [0.0.79] — 2026-12-26 P0：第三方 DLL 与 exe.config 纳入完整性清单 + 启动配置守卫拒绝 codeBase 重定向
+
+### 变更
+
+- **完整性清单 10 → 27 个受保护文件**（`scripts/build-release.ps1`）：
+  - 原 10 项（7 个自家文件 + `System.Data.SQLite.dll` + `x64/x86\SQLite.Interop.dll`）不变；
+  - 新增 16 个随包分发的第三方 DLL：`GxIAPINET.dll`、`HslCommunication.dll`、`Microsoft.Bcl.AsyncInterfaces.dll`、
+    `Mv3dLpNet.dll`、`MvCameraControl.Net.dll`、`NModbus.Serial.dll`、`NModbus.dll`、`NModbus4.dll`、
+    `System.Buffers.dll`、`System.Memory.dll`、`System.Numerics.Vectors.dll`、
+    `System.Runtime.CompilerServices.Unsafe.dll`、`System.Text.Encodings.Web.dll`、`System.Text.Json.dll`、
+    `System.Threading.Tasks.Extensions.dll`、`System.ValueTuple.dll`；
+  - 新增 `RFIDPostPro.exe.config`（含 `System.Runtime.CompilerServices.Unsafe` bindingRedirect）；
+  - 新增文件只进清单（SHA-256 校验），仍不签 Authenticode、不参与混淆；
+  - 发布链 Step 6 组装 stage 后新增**清单覆盖断言**：stage 内所有 `.exe/.dll/.config` 必须在清单、清单每项必须存在于 stage、
+    条目数 == `$protectedFiles.Count`（27），漏一个/多一个直接失败。
+- **启动配置守卫（P0，`src/RFIDPostPro.App/Program.cs`）**：
+  - 新增自定义入口 `Program.Main`（csproj `<StartupObject>RFIDPostPro.App.Program</StartupObject>`），替代 WPF 自动生成的
+    `App.Main`；守卫通过后才经 `[MethodImpl(NoInlining)] StartApp()` 触碰 `App` 类型（`new App()` + `InitializeComponent()` + `Run()`）。
+  - 守卫只依赖 BCL（`System.Xml` / `mscorlib` / `user32!MessageBoxW`），**不引用 Loc/Domain 或任何第三方 DLL**：
+    WPF 自动 Main 在 `App.InitializeComponent()` 时就会加载 `Kaleidoscope.UI`，早于 `App.OnStartup`；而 `LocCore` 在
+    `RFIDPostPro.Domain.dll` 里，同样可能正是被 `<codeBase>` 重定向的对象。
+  - 检查 `AppDomain.CurrentDomain.SetupInformation.ConfigurationFile`（`XmlDocument` + `XmlResolver=null` + `DtdProcessing.Prohibit`，
+    元素/属性名忽略大小写，1MB 上限）：拒绝任何 `<codeBase>`（含无 href）、越界 `<probing privatePath>`（`..`、盘符/冒号、
+    以 `\`/`/` 开头、`Path.IsPathRooted`）、`<appDomainManagerAssembly>` / `<appDomainManagerType>`；合法子目录 probing
+    （如 `plugins`）与 `bindingRedirect` 放行。
+  - 失败策略 fail-closed：config 缺失、为空、无法解析、过大均拒绝；拒绝时写 `data\logs\yyyy-MM-ddRunLog.txt`
+    （UTF-8 无 BOM，`启动守卫拒绝 / Startup guard refused: ...`）+ 弹系统错误框（内置中英双语）+ 退出码 1。
+  - 守卫文案硬编码中英文、不走 `Loc.T`（原因见上）；`_keys.json` 维持 1818 条，7 个语言包无需新增。
+- **版本号 0.0.79**：csproj / `MainViewModel` 兜底三处 / README 徽章；文档同步 `AGENTS.md`、`README.md`、
+  `Docs/01_反编译防护与授权加固方案.md`、`Docs/00_项目总纲.md`。
+
+### 注意
+
+- 官方发布包必须带 `RFIDPostPro.exe.config`（缺了会被启动守卫拒绝，且缺 bindingRedirect 本身也起不来）。
+- `<appDomainManagerAssembly>` 由 CLR 在进入 `Main` 之前实例化，Main 内检查只能作为纵深（若同时放了恶意程序集，
+  它可能在 Main 前执行；能写发布目录的攻击者本就能替换 exe）。`<codeBase>` 是惰性加载，Main 守卫能可靠拦截。
+- 新增第三方 DLL 进清单后，替换其中任一字节都会在 `Refresh`（启动/激活/每小时）与 native 自校验时被判
+  `完整性清单文件哈希不匹配：<文件名>`；`VerifyFast` 仍只查 native 哈希（1s 缓存），全量在 `Refresh`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error（自定义 `StartupObject` 与 WPF 生成 Main 无冲突）。
+- `tests\LicenseNativeTests`：**56 通过 / 0 失败**；`tests\RFIDPostPro.Tests`：**375 通过 / 0 失败**。
+- 启动守卫实测（Debug 副本）：正常 config / 合法 `probing privatePath="plugins"` / 注释里的 `<codeBase>` 正常进主窗；
+  `<codeBase href="...">`、大小写变体 `<CODEBASE HREF=...>`、`probing privatePath="..\evil"` / `"libs;../evil"` / `"C:\evil"`、
+  缺失 config 均弹「启动错误 / Startup error」、退出码 1、日志含 `启动守卫拒绝 / Startup guard refused: ...`。
+- 发布链 `scripts\build-release.ps1` 自签全链 EXIT=0：Obfuscar 6 模块断言 PASS → ConfuserEx PASS →
+  ReleaseGuard native（注入断言 PASS）→ 签名 7 文件 → `harden-release.ps1`（native 明文扫描 PASS + 库混淆指纹 PASS +
+  `integrity.dat` **27 个受保护文件**签名/复核 PASS）→ 混淆+第二层加固后 golden **375 通过 / 0 失败** →
+  组装 29 文件 → **完整性清单覆盖断言 PASS：27 个受保护文件，发布目录全部运行文件均已覆盖** → zip
+  `artifacts\RFIDPostPro-0.0.79-win-x64.zip`（7,277,957 字节，SHA256 `50c9f4ef5577dea52f132c46d55576d615b77f8cfb9c37ba3b38ee96b4f0ccb6`）
+  → 解压冒烟主窗口标题正常 → `SHA256SUMS-0.0.79.txt` 首行 zip 哈希一致。
+- 发布包 stage 副本实测：① 正常启动主窗口正常、仅「授权校验未通过（未激活），已拒绝启动采集」、无完整性错误；
+  ② 篡改 `System.Text.Json.dll` / `HslCommunication.dll` / `RFIDPostPro.exe.config` 各一字节 → 日志
+  `[License] 托管完整性校验未通过：完整性清单文件哈希不匹配：<文件名>`；③ 伪造 `<codeBase href="file:///C:/evil/Kaleidoscope.UI.dll">`
+  与越界 `<probing privatePath="..\evil">` → 启动守卫弹「启动错误 / Startup error」、退出码 1、日志
+  `启动守卫拒绝 / Startup guard refused: ...`。
+
 ## [0.0.78] — 2026-12-26 库升级 V2.11.8 + 完整性校验按项目隔离（专属密钥/注入）+ 放行票据主判定令牌化
 
 ### 变更

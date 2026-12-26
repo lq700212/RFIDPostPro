@@ -29,10 +29,14 @@
     <Prefer32Bit>false</Prefer32Bit>
     <RootNamespace>RFIDPostPro.App</RootNamespace>
     <AssemblyName>RFIDPostPro</AssemblyName>
+    <!-- 自定义入口 Program.Main（v0.0.79 P0）：在 new App()/App.xaml 加载任何依赖程序集之前先做
+         exe.config 启动配置守卫（拒绝 <codeBase>/越界 <probing>/appDomainManager），
+         不依赖 WPF 自动生成的 App.Main。 -->
+    <StartupObject>RFIDPostPro.App.Program</StartupObject>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>RFID 产线数据采集上位机</AssemblyTitle>
     <Product>RFIDPostPro</Product>
-    <Version>0.0.78</Version>
+    <Version>0.0.79</Version>
     <Company>华际光电</Company>
     <!-- 输出到仓库根的 00_ExeBuild（唯一运行目录，便于现场直接拷走） -->
     <OutputPath>..\..\00_ExeBuild\</OutputPath>
