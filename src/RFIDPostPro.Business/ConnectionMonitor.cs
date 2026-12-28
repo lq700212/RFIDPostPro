@@ -53,6 +53,14 @@ namespace RFIDPostPro.Business
         /// <summary>MES 退避上限（毫秒），来自 <c>mes.reconnectMaxBackoffMs</c>。</summary>
         private readonly int _mesBackoffMaxMs;
 
+        /// <summary>
+        /// 重连失败日志的节流间隔（毫秒）。
+        /// 首次失败立即记一条；同一原因之后每 10 分钟最多记一条，原因变化立即记。
+        /// 退避封顶 30 秒后重试仍在继续，但长期断网（MES 或未接线的设备）时
+        /// 按固定轮次重复写会持续刷满实时日志，节流后只保留"开始失败 / 原因变化 / 阶段提醒"。
+        /// </summary>
+        private const int FailNoticeIntervalMs = 10 * 60 * 1000;
+
         private readonly object _lock = new object();
         private readonly List<IReaderClient> _readers = new List<IReaderClient>();
         private IMesClient _mes;
@@ -78,6 +86,12 @@ namespace RFIDPostPro.Business
         /// </remarks>
         private readonly Dictionary<string, long> _connectedAt = new Dictionary<string, long>();
 
+        /// <summary>每台设备上次输出"重连失败"日志的时刻（Environment.TickCount），用于节流。</summary>
+        private readonly Dictionary<string, long> _failNoticeAt = new Dictionary<string, long>();
+
+        /// <summary>每台设备上次输出"重连失败"日志时的原因（原因变化时立即重新提示）。</summary>
+        private readonly Dictionary<string, string> _failNoticeReason = new Dictionary<string, string>();
+
         /// <summary>
         /// 正在后台连接中的设备 Id。
         /// <para>
@@ -101,6 +115,12 @@ namespace RFIDPostPro.Business
 
         private long _mesNextAttempt;
         private int _mesFailCount;
+
+        /// <summary>MES 上次输出"重连失败"日志的时刻（Environment.TickCount），用于节流。</summary>
+        private long _mesFailNoticeAt;
+
+        /// <summary>MES 上次输出"重连失败"日志时的原因（原因变化时立即重新提示）。</summary>
+        private string _mesFailNoticeReason;
 
         /// <summary>连接状态变化（设备 Id + 是否已连接）。在后台线程触发。</summary>
         public event EventHandler<ConnectionStateEventArgs> ReaderStateChanged;
@@ -163,6 +183,7 @@ namespace RFIDPostPro.Business
                 {
                     _mesFailCount = 0;
                     _mesNextAttempt = 0;
+                    _mesFailNoticeReason = null;
                 }
             }
         }
@@ -302,6 +323,7 @@ namespace RFIDPostPro.Business
                     _failCount.TryGetValue(id, out prev);
                     _failCount[id] = 0;
                     _nextAttempt[id] = 0;
+                    _failNoticeReason.Remove(id);
                     // 只在"之前失败过"时提示恢复（边沿，不刷屏）
                     if (prev > 0) RaiseNotice(LocCore.F("设备[{0}]（{1}）重连成功。", reader.Config.Name, reader.Config.AddressText));
                 }
@@ -315,13 +337,28 @@ namespace RFIDPostPro.Business
                     int backoff = ComputeBackoff(fails, BackoffMaxMs);
                     _nextAttempt[id] = unchecked(Environment.TickCount + backoff);
 
-                    // 首次失败与每 5 次失败各记一条（防刷屏，但保证工程师能看到）。
+                    // 首次失败 / 原因变化 / 距上次提示满 10 分钟才记一条：
+                    // 长期断线（退避封顶 30 秒）不再按轮次反复刷日志。
                     // 带地址：现场"设备三"到底是哪台、是不是 IP 配错/没接线，看这一行就能判断。
-                    if (fails == 1 || fails % 5 == 0)
+                    string reason = error ?? LocCore.T("未知原因");
+                    long lastAt = 0;
+                    string lastReason = null;
+                    bool shouldNotice = fails == 1;
+                    if (!shouldNotice)
                     {
+                        _failNoticeAt.TryGetValue(id, out lastAt);
+                        _failNoticeReason.TryGetValue(id, out lastReason);
+                        shouldNotice = !string.Equals(lastReason, reason, StringComparison.Ordinal)
+                            || unchecked(Environment.TickCount - lastAt) >= FailNoticeIntervalMs;
+                    }
+
+                    if (shouldNotice)
+                    {
+                        _failNoticeAt[id] = unchecked(Environment.TickCount);
+                        _failNoticeReason[id] = reason;
                         RaiseNotice(LocCore.F("设备[{0}]（{1}）重连失败，第 {2} 次，{3} 秒后重试（{4}）",
                             reader.Config.Name, reader.Config.AddressText, fails,
-                            backoff / 1000, error ?? LocCore.T("未知原因")));
+                            backoff / 1000, reason));
                     }
                 }
             }
@@ -362,6 +399,7 @@ namespace RFIDPostPro.Business
                         int prev = _mesFailCount;
                         _mesFailCount = 0;
                         _mesNextAttempt = 0;
+                        _mesFailNoticeReason = null;
                         if (prev > 0) RaiseNotice(LocCore.T("MES 服务器重连成功。"));
                     }
                     else
@@ -370,10 +408,18 @@ namespace RFIDPostPro.Business
                         int backoff = ComputeBackoff(_mesFailCount, _mesBackoffMaxMs);
                         _mesNextAttempt = unchecked(Environment.TickCount + backoff);
 
-                        if (_mesFailCount == 1 || _mesFailCount % 5 == 0)
+                        // 与设备同一口径：首次失败 / 原因变化 / 满 10 分钟才记一条，避免长期断线刷屏。
+                        string reason = error ?? LocCore.T("未知原因");
+                        bool shouldNotice = _mesFailCount == 1
+                            || !string.Equals(_mesFailNoticeReason, reason, StringComparison.Ordinal)
+                            || unchecked(Environment.TickCount - _mesFailNoticeAt) >= FailNoticeIntervalMs;
+
+                        if (shouldNotice)
                         {
+                            _mesFailNoticeAt = unchecked(Environment.TickCount);
+                            _mesFailNoticeReason = reason;
                             RaiseNotice(LocCore.F("MES 服务器重连失败，第 {0} 次，{1} 秒后重试（{2}）",
-                                _mesFailCount, backoff / 1000, error ?? LocCore.T("未知原因")));
+                                _mesFailCount, backoff / 1000, reason));
                         }
                     }
                 }

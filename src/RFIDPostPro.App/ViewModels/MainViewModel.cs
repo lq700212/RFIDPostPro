@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v0.0.79";
+        private string _footVersionText = "v1.0.0";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -173,7 +173,6 @@ namespace RFIDPostPro.App.ViewModels
             host.MesStateChanged += (s, e) => UiInvoke(RefreshTopBar);
             host.RecordProduced += (s, r) => UiInvoke(RefreshFoot);
             host.RecordUpdated += (s, r) => UiInvoke(RefreshFoot);
-            host.Notice += OnHostNotice;
 
             // 授权门禁事件：Start 被拒 → 标记拦截态并刷新顶栏胶囊；
             // 运行状态变化 → 顶栏重算（成功启动即清掉拦截标记）
@@ -538,7 +537,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v0.0.79";
+                    return "v1.0.0";
                 }
             }
         }
@@ -873,7 +872,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v0.0.79";
+                FootVersionText = "v1.0.0";
             }
         }
 
@@ -1296,10 +1295,5 @@ namespace RFIDPostPro.App.ViewModels
             Raise(nameof(ThemeToolTip));
         }
 
-        private void OnHostNotice(object sender, string message)
-        {
-            // 通知统一进日志页（已在 Logger 里），这里只做 UI 侧不需要额外动作
-            UiInvoke(() => Logs?.AppendNotice(message));
-        }
     }
 }

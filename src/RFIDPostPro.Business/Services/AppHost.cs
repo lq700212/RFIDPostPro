@@ -230,9 +230,6 @@ namespace RFIDPostPro.Business
         /// <summary>MES 连接状态变化。</summary>
         public event EventHandler<bool> MesStateChanged;
 
-        /// <summary>需要提示给用户的消息（重连、告警等，界面写日志 + 可选提示）。</summary>
-        public event EventHandler<string> Notice;
-
         /// <summary>采集运行状态变化（Start 成功 / Stop 成功 / Start 被授权门禁拒绝）。</summary>
         public event EventHandler RunningChanged;
 
@@ -393,7 +390,9 @@ namespace RFIDPostPro.Business
                 _logger.Write(_pipeline.ParserError);
 
             _pipeline.RecordProduced += OnRecordProduced;
-            _pipeline.PipelineWarning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
+            // 日志只走 Logger 一条路：Write 会同时落盘并通过 EntryWritten 推给界面实时日志。
+            // 不要再额外 RaiseNotice 一份，否则界面同一秒会出现两条一模一样的行（v1.0.0 修）。
+            _pipeline.PipelineWarning += (s, msg) => _logger.Write(msg);
             _pipeline.TagSkipped += (s, e) => RaiseTagSkipped(e);
 
             // —— MES 客户端（传输方式决定实现：TCP 客户端/服务端、串口、HTTP、不上报） ——
@@ -436,7 +435,7 @@ namespace RFIDPostPro.Business
                 };
                 poller.TagObserved += (s, e) => RaiseTagObserved(e);
                 poller.AntennaPolled += (s, e) => RaiseAntennaPolled(e);
-                poller.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
+                poller.Warning += (s, msg) => _logger.Write(msg);
                 client.Notice += OnReaderNotice;
 
                 _readerClients.Add(client);
@@ -450,13 +449,13 @@ namespace RFIDPostPro.Business
             _monitor.SetMesClient(_mesClient);
             _monitor.ReaderStateChanged += (s, e) => RaiseReaderState(e);
             _monitor.MesStateChanged += (s, connected) => RaiseMesState(connected);
-            _monitor.ReconnectNotice += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
+            _monitor.ReconnectNotice += (s, msg) => _logger.Write(msg);
 
             // —— 上报调度 ——
             _resend = new ResendScheduler(_mesClient, _pending, _settings.Business, _settings.Mes, NextSequence);
             _resend.EnforceLicense = true; // 生产装配启用上报前多点授权校验（测试直建默认关闭）
             _resend.RecordUpdated += OnRecordUpdated;
-            _resend.Warning += (s, msg) => { _logger.Write(msg); RaiseNotice(msg); };
+            _resend.Warning += (s, msg) => _logger.Write(msg);
             _resend.Trace += (s, e) =>
             {
                 if (e == null) return;
@@ -474,7 +473,7 @@ namespace RFIDPostPro.Business
 
             // —— 现场反馈（没配任何动作就不订阅，零开销） ——
             _feedback = new FeedbackService(_settings.Feedback, _settings.Reader,
-                FindReaderClient, msg => { _logger.Write(msg); RaiseNotice(msg); });
+                FindReaderClient, msg => _logger.Write(msg));
         }
 
         /// <summary>
@@ -497,7 +496,6 @@ namespace RFIDPostPro.Business
                 {
                     string message = LocCore.F("授权校验未通过（{0}），已拒绝启动采集", DescribeLicenseState());
                     _logger.Write(message);
-                    RaiseNotice(message);
                     RaiseLicenseBlocked();
                     RaiseRunningChanged();
                     return;
@@ -572,7 +570,6 @@ namespace RFIDPostPro.Business
                 {
                     string message = LocCore.F("配置未生效：{0}", error);
                     _logger.Write(message);
-                    RaiseNotice(message);
                     return error;
                 }
 
@@ -591,8 +588,7 @@ namespace RFIDPostPro.Business
                     }
                     catch (Exception ex)
                     {
-                        _logger.Write(LocCore.T("配置保存失败"), ex);
-                        RaiseNotice(LocCore.F("配置保存失败：{0}", ex.Message));
+                        _logger.Write(LocCore.F("配置保存失败：{0}", ex.Message), ex);
                     }
                 }
 
@@ -608,7 +604,7 @@ namespace RFIDPostPro.Business
             }
         }
 
-        /// <summary><see cref="TryApplySettings"/> 的无返回值版本（旧调用点用）。未生效的原因通过 <see cref="Notice"/> 发出。</summary>
+        /// <summary><see cref="TryApplySettings"/> 的无返回值版本（旧调用点用）。未生效的原因写入运行日志。</summary>
         public void ApplySettings(AppSettings newSettings, bool persist)
         {
             TryApplySettings(newSettings, persist);
@@ -773,8 +769,7 @@ namespace RFIDPostPro.Business
                 }
                 catch (Exception ex)
                 {
-                    if (_logger != null) _logger.Write(LocCore.T("配置保存失败"), ex);
-                    RaiseNotice(LocCore.F("配置保存失败：{0}", ex.Message));
+                    if (_logger != null) _logger.Write(LocCore.F("配置保存失败：{0}", ex.Message), ex);
                 }
             }
         }
@@ -912,7 +907,6 @@ namespace RFIDPostPro.Business
         private void OnReaderNotice(object sender, string message)
         {
             if (_logger != null) _logger.Write(message);
-            RaiseNotice(message);
         }
 
         private void OnSweepTick(object state)
@@ -1070,14 +1064,6 @@ namespace RFIDPostPro.Business
             EventHandler<bool> handler = MesStateChanged;
             if (handler == null) return;
             try { handler(this, connected); }
-            catch { }
-        }
-
-        private void RaiseNotice(string message)
-        {
-            EventHandler<string> handler = Notice;
-            if (handler == null) return;
-            try { handler(this, message); }
             catch { }
         }
 

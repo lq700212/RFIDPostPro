@@ -6,6 +6,53 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.0] — 2026-12-28 首个正式版：修复实时日志重复打印 + 重连失败日志节流 + 轮询启用天线动态生效 + MES 网络排查脚本
+
+### 修复
+
+- **实时日志同一条消息打印两次**（现场截图：同一秒两条「MES 服务器重连失败，第 1 次，5 秒后重试（…）」）：
+  - 根因是 `AppHost` 双通道双写：`_logger.Write(msg)` 写文件并通过 `DailyFileLogger.EntryWritten` →
+    `LogsViewModel.OnLogEntry` 追加到实时日志；同时 `RaiseNotice(msg)` → `MainViewModel.OnHostNotice` →
+    `Logs.AppendNotice(message)` 又追加一行。日志文件里只有一条，界面实时日志重复两行。
+  - 修复：**日志只保留 Logger 一条路**。删除 `AppHost.Notice` 事件、`RaiseNotice` 方法与
+    `MainViewModel.OnHostNotice` 订阅/方法；所有业务消息统一只 `_logger.Write(msg)`（落盘 + `EntryWritten` 推界面）。
+    涉及 `_pipeline.PipelineWarning`、`poller.Warning`、`_monitor.ReconnectNotice`、`_resend.Warning`、
+    `_feedback` 回调、`OnReaderNotice`、授权拒绝启动、配置未生效/配置保存失败等全部调用点。
+  - 配置保存失败原先分两条写（`配置保存失败` + 异常、`配置保存失败：<原因>`），合并为一条
+    `_logger.Write(LocCore.F("配置保存失败：{0}", ex.Message), ex)`。
+  - 界面侧操作提示仍走 `Logs.AppendNotice`（只显示不落盘），行为不变。
+- **重连失败日志节流**（`ConnectionMonitor`）：
+  - 触发条件由「第 1 次 + 每 5 次失败」（30 秒退避封顶后每 2.5 分钟一条）改为
+    **「首次失败立即记录 + 失败原因变化立即记录 + 同一原因每 10 分钟最多一条」**
+    （`FailNoticeIntervalMs = 10 * 60 * 1000`），设备与 MES 同口径；
+  - 重连成功时清除原因记录，下次失败重新从首次提示开始；文案模板与 7 个语言包键不变。
+- **运行中保存工位映射 / 批量建线 / 改设备非连接参数后，新启用的天线口永远不参与轮询（现场第 6 站读不到码的根因）**：
+  - 现场报文流（`报文流_20261228_101854.log`）实证：设备二只轮询 `{0,1,4,6,7}`（每轮 6 次，天线 6 重复），从未出现 6 号站的两个口 `2/3`（`4106` / `4106_1`）；设备三只轮询 `{2,4,5,6,7}`（天线 4 重复），从未出现 9 号站的 `0/1`（`4109` / `4109_1`）；灯墙对应显示「等待轮询」。
+  - 根因：`ReaderPoller` 构造时把 `_activeAntennas` 算成只读 `HashSet<int>` 固化下来；工位映射保存 / 批量建线 / 设备非连接参数保存都走 `SaveConfigOnly`（只原地改内存里的同一个 `ReaderConfig`，不重建 poller），轮询线程一直按启动时的旧启用集合轮询，直到彻底重启程序。
+  - 修复：`ReaderPoller` 每轮轮询前 `RefreshActiveAntennas()` 按当前 `ReaderConfig` 的 `EffectiveAntennaCount` + `ShouldPollAntenna(a)` 重算启用集合；内容变化时整体替换成新 `HashSet<int>` 快照并调用 `BuildFrames()` 重建逐口 / 快速盘存帧（快速轮询的 `antN` 变量随集合实时更新）；本轮统一使用同一份集合快照（`PollAllAntennas` / `PollOneAntenna` / `FastInventory` / `RaiseAntennaPolledAll`）。口数变化时 `_nextAntenna` 越界归零。
+  - `StationsViewModel.ApplyBatchBuild` 改为先建完整的新 `Antennas` 列表再一次性替换引用，避免轮询线程看到「刚清空、还没填完」的中间态。
+- **逐口轮询环形步进错乱：每轮重复部分口、漏掉部分口**：
+  - `PollAllAntennas` 旧实现一边累加 `step` 一边在循环内更新 `_nextAntenna`，`antenna = (_nextAntenna + step) % antennaCount` 导致起点每口漂移：现场 6 台设备报文流全部出现一轮只轮 6 个口且 2 个口重复（设备二 `7 1 4 0 6 6`、设备一 `2 6 3 1 0 0 1 3 6 2 7 5 4 4 5 7` 等）。
+  - 修复：本轮起点固定为 `start = _nextAntenna`，`antenna = (start + step) % antennaCount`，循环内不再改 `_nextAntenna`（每口每轮恰好轮到一次）；结束后 `_nextAntenna` 自然停在最后轮到的口，跨轮仍环形衔接。
+
+### 版本号 1.0.0
+
+- 按用户指示从 0.0.79 直接定位到 **1.0.0**（首个正式版）；csproj / `MainViewModel` 兜底三处 / README 徽章 / AGENTS 当前版本 / Docs 01 宿主版本同步。
+- 新增 `scripts/test-mes-network.ps1`：现场 MES 网络一键排查脚本（本机 IP/网关/DHCP/路由 → 网关 ping → MES ping → tracert → TCP 6001 端口探测 → ARP）。
+
+### 发布包
+
+- `artifacts\RFIDPostPro-1.0.0-win-x64.zip`（7,280,402 字节，SHA256 `21f811a33737971d54628b8a47bc393b149835fd16efcceae2ddc125e46f0364`），
+  校验清单 `artifacts\SHA256SUMS-1.0.0.txt`；GitHub Release + tag `v1.0.0`（轮询修复与首个正式版合并为同一笔提交、同一 tag / Release 重新发布）。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error。
+- `tests\RFIDPostPro.Tests`：**383 通过 / 0 失败**（新增「读写器轮询（启用天线动态生效 / 环形不重复）」分组 8 条断言，`FakeReaderClient` 假客户端：逐口首轮每口恰好一次、运行中启用天线 2/3 后下一轮即参与轮询且 7 口不重复、快速轮询启用集合变化后 `ant2` 从 255 变 2）。
+- `scripts\build-release.ps1` 全链 EXIT=0：Obfuscar 断言 PASS、ConfuserEx PASS、ReleaseGuard native 注入断言 PASS、
+  `integrity.dat` 27 文件签名/复核 PASS、混淆后 golden 383/0、组装 29 文件、完整性清单覆盖断言 PASS、
+  解压冒烟主窗口正常、SHA256SUMS 生成完成。
+
 ## [0.0.79] — 2026-12-26 P0：第三方 DLL 与 exe.config 纳入完整性清单 + 启动配置守卫拒绝 codeBase 重定向
 
 ### 变更

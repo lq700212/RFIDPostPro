@@ -277,7 +277,8 @@ namespace RFIDPostPro.App.ViewModels
         /// </para>
         ///
         /// <para>映射变化不影响 socket 连接，用 SaveConfigOnly 而不是 SaveAndApply
-        /// （不重启轮询、不重连 6 台设备，轮询器每次取天线时读的是同一份配置）。</para>
+        /// （不重启轮询、不重连 6 台设备）：<see cref="RFIDPostPro.Business.ReaderPoller"/> 每轮
+        /// 都会按同一份 ReaderConfig 重算启用天线集合并重建命令帧，保存后下一轮即按新映射轮询。</para>
         /// </summary>
         private void Save()
         {
@@ -453,9 +454,10 @@ namespace RFIDPostPro.App.ViewModels
             for (int d = 0; d < o.DeviceCount; d++)
             {
                 ReaderConfig r = readers[d];
-                r.AntennaCount = o.AntennasPerDevice;
-                r.AntennaMask = mask;
-                r.Antennas = new List<AntennaMapping>();
+
+                // 先建完整的新映射表再一次性替换引用：轮询线程每轮会读 r.Antennas，
+                // 不能让它看到「刚清空、还没填完」的半成品列表（否则有一轮会漏轮询）。
+                List<AntennaMapping> mappings = new List<AntennaMapping>(o.AntennasPerDevice);
 
                 for (int a = 0; a < o.AntennasPerDevice; a++)
                 {
@@ -479,8 +481,12 @@ namespace RFIDPostPro.App.ViewModels
                         m.ReportEnabled = true;
                     }
 
-                    r.Antennas.Add(m);
+                    mappings.Add(m);
                 }
+
+                r.AntennaCount = o.AntennasPerDevice;
+                r.AntennaMask = mask;
+                r.Antennas = mappings;
             }
 
             // 未被重建的设备若引用了工位表里没有的工位号，补一条站级记录，

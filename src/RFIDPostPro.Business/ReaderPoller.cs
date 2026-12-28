@@ -57,17 +57,23 @@ namespace RFIDPostPro.Business
         private readonly int _inventoryCommand = -1;
         private readonly int _fastInventoryCommand = -1;
 
-        /// <summary>逐口盘存帧（不随天线变，构造时渲染一次）。</summary>
+        /// <summary>逐口盘存帧（启用集合/口数变化时重建）。</summary>
         private byte[] _inventoryFrame;
 
-        /// <summary>快速轮询帧（启用的天线集合固定后不变）。</summary>
+        /// <summary>快速轮询帧（启用集合/口数变化时重建）。</summary>
         private byte[] _fastInventoryFrame;
 
         /// <summary>命令模板无效时的原因（非空则这台设备不轮询，只记警告）。</summary>
         private readonly string _buildError;
 
-        /// <summary>参与轮询的天线口（掩码开 + 映射启用 + 已配工位）。</summary>
-        private readonly HashSet<int> _activeAntennas = new HashSet<int>();
+        /// <summary>
+        /// 参与轮询的天线口（掩码开 + 映射启用 + 已配工位）。
+        /// 【必须整体替换，不能原地改】工位映射保存 / 批量建线 / 设备非连接参数保存走
+        /// SaveConfigOnly（只改内存里的同一个 ReaderConfig，不重建 poller）；若集合只在构造时
+        /// 算一次，运行中启用的天线口永远轮不到轮询（现场第 6 站天线 2/3 读不到码的根因）。
+        /// 轮询线程每轮调 <see cref="RefreshActiveAntennas"/> 重算并替换引用。
+        /// </summary>
+        private volatile HashSet<int> _activeAntennas;
 
         private Thread _thread;
         private volatile bool _running;
@@ -133,10 +139,7 @@ namespace RFIDPostPro.Business
             _inventoryCommand = _commands.GetCommandCode(_commands.Inventory);
             _fastInventoryCommand = _commands.GetCommandCode(_commands.FastInventory);
 
-            for (int a = 0; a < _cfg.EffectiveAntennaCount; a++)
-            {
-                if (_cfg.ShouldPollAntenna(a)) _activeAntennas.Add(a);
-            }
+            _activeAntennas = ComputeActiveAntennas();
 
             // 帧级异常（校验失败 / 结构不合法）在客户端内部检测，这里统一转成诊断页的异常行
             _client.FrameIssue += OnFrameIssue;
@@ -147,13 +150,52 @@ namespace RFIDPostPro.Business
                 _client.FrameArrived += OnFrameArrived;
         }
 
-        /// <summary>渲染各命令帧；返回错误原因（null = 全部可用）。</summary>
+        /// <summary>按当前配置计算应轮询的天线口集合（返回新集合实例，不修改旧快照）。</summary>
+        private HashSet<int> ComputeActiveAntennas()
+        {
+            HashSet<int> active = new HashSet<int>();
+            int count = _cfg.EffectiveAntennaCount;
+            for (int a = 0; a < count; a++)
+            {
+                if (_cfg.ShouldPollAntenna(a)) active.Add(a);
+            }
+            return active;
+        }
+
+        /// <summary>
+        /// 每轮轮询前重读配置里的启用天线集合：内容变化时整体替换快照并重建命令帧，
+        /// 让工位映射保存 / 批量建线 / 设备非连接参数保存（SaveConfigOnly）无需重启采集即可生效。
+        /// 返回本轮统一使用的集合快照（快速轮询帧与集合一一对应）。
+        /// </summary>
+        private HashSet<int> RefreshActiveAntennas()
+        {
+            HashSet<int> current = _activeAntennas;
+            HashSet<int> next = ComputeActiveAntennas();
+            if (next.SetEquals(current)) return current;
+
+            // 先替换集合再重建帧（同一轮询线程串行执行，界面线程只改配置不改这里）
+            _activeAntennas = next;
+            string error = BuildFrames();
+            if (error != null)
+            {
+                // 模板在构造期已校验通过；理论上重建不会失败。失败时保留旧帧并记一次警告。
+                RaiseWarning(LocCore.F("设备[{0}] 重建轮询帧失败：{1}", _cfg.Name, error));
+            }
+
+            // 口数变化时最后一轮的天线号可能越界，归零后下一轮从 1 号位开始环走
+            if (_nextAntenna >= Math.Max(1, _cfg.EffectiveAntennaCount)) _nextAntenna = 0;
+            return next;
+        }
+
+        /// <summary>渲染各命令帧；返回错误原因（null = 全部可用）。渲染失败保留旧帧。</summary>
         private string BuildFrames()
         {
             string error = _commands.Validate();
             if (error != null) return error;
 
-            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas, _cfg.EffectiveAntennaCount);
+            HashSet<int> active = _activeAntennas;
+            int count = Math.Max(1, _cfg.EffectiveAntennaCount);
+            Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, active, count);
 
             switch (Mode)
             {
@@ -163,14 +205,24 @@ namespace RFIDPostPro.Business
                     return null;
 
                 case InventoryMode.FastRoundRobin:
+                {
                     if (_fastInventoryCommand < 0)
                         return LocCore.T("快速轮询模式需要配置快速轮询命令模板");
-                    return Build(_commands.FastInventory, vars, out _fastInventoryFrame);
+                    byte[] frame;
+                    string err = Build(_commands.FastInventory, vars, out frame);
+                    if (err == null) _fastInventoryFrame = frame;
+                    return err;
+                }
 
                 default:
+                {
                     if (_inventoryCommand < 0)
                         return LocCore.T("逐口轮询模式需要配置盘存命令模板");
-                    return Build(_commands.Inventory, vars, out _inventoryFrame);
+                    byte[] frame;
+                    string err = Build(_commands.Inventory, vars, out frame);
+                    if (err == null) _inventoryFrame = frame;
+                    return err;
+                }
             }
         }
 
@@ -240,8 +292,12 @@ namespace RFIDPostPro.Business
                         continue;
                     }
 
+                    // 每轮按当前配置刷新启用天线集合（映射/口数改了不用重启采集）
+                    HashSet<int> active = RefreshActiveAntennas();
+                    int antennaCount = Math.Max(1, _cfg.EffectiveAntennaCount);
+
                     // 这台设备一个可轮询的天线都没有：歇久一点，别空转烧 CPU
-                    if (_activeAntennas.Count == 0)
+                    if (active.Count == 0)
                     {
                         Thread.Sleep(Math.Max(500, _pollIntervalMs));
                         continue;
@@ -249,11 +305,11 @@ namespace RFIDPostPro.Business
 
                     if (mode == InventoryMode.FastRoundRobin)
                     {
-                        FastInventory();
+                        FastInventory(active);
                     }
                     else
                     {
-                        PollAllAntennas();
+                        PollAllAntennas(active, antennaCount);
                     }
 
                     // 轮询间隔 = 两轮之间的停顿（整圈轮完才歇）：
@@ -279,19 +335,26 @@ namespace RFIDPostPro.Business
 
         /// <summary>
         /// 逐口轮询：把全部启用天线按环形顺序轮一遍（口数按设备 EffectiveAntennaCount，不写死 8）。
+        /// <para>
+        /// 【环形起点必须固定】旧实现每轮询完一口就更新 <c>_nextAntenna</c>，又拿累加的 step 去算
+        /// <c>(_nextAntenna + step) % count</c>，导致同一轮里跳着走、重复某些口并漏掉另一些口
+        /// （现场报文流：8 口设备一轮只走 6 个口且 2 个口各重复一次）。改成以本轮起点固定计算，
+        /// 每口每轮恰好轮到一次。
+        /// </para>
         /// </summary>
-        private void PollAllAntennas()
+        private void PollAllAntennas(HashSet<int> active, int antennaCount)
         {
-            int antennaCount = Math.Max(1, _cfg.EffectiveAntennaCount);
+            if (antennaCount < 1) antennaCount = 1;
+            int start = ((_nextAntenna % antennaCount) + antennaCount) % antennaCount;
             try
             {
                 for (int step = 1; step <= antennaCount && _running && !_disposed; step++)
                 {
-                    int antenna = (_nextAntenna + step) % antennaCount;
-                    if (!_activeAntennas.Contains(antenna)) continue;
+                    int antenna = (start + step) % antennaCount;
+                    if (!active.Contains(antenna)) continue;
 
                     _currentAntenna = antenna;
-                    PollOneAntenna(antenna);
+                    PollOneAntenna(antenna, active, antennaCount);
                     _nextAntenna = antenna;
                 }
             }
@@ -304,12 +367,12 @@ namespace RFIDPostPro.Business
         /// <summary>
         /// 轮询单个天线：设天线 → 盘存 → 交管道。
         /// </summary>
-        private void PollOneAntenna(int antenna)
+        private void PollOneAntenna(int antenna, HashSet<int> active, int antennaCount)
         {
             // ① 设天线（命令模板留空 = 跳过，单口读写器或快速轮询都用不着）
             if (_setAntennaCommand >= 0)
             {
-                Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, _activeAntennas, _cfg.EffectiveAntennaCount);
+                Dictionary<string, int> vars = ReaderCommandSet.BaseVariables(_address, _settings, active, antennaCount);
                 vars["ant"] = antenna;
 
                 string error;
@@ -435,7 +498,7 @@ namespace RFIDPostPro.Business
         }
 
         /// <summary>快速轮询：一条命令让读写器轮转全部启用的天线。</summary>
-        private void FastInventory()
+        private void FastInventory(HashSet<int> active)
         {
             RaiseAttempt(true, _fastInventoryFrame, LocCore.T("快速盘存"), false);
 
@@ -457,7 +520,7 @@ namespace RFIDPostPro.Business
             if (frames.Count == 0)
             {
                 string reason = LocCore.F("快速轮询无应答：{0}", SafeLastError());
-                RaiseAntennaPolledAll(false, reason);
+                RaiseAntennaPolledAll(active, false, reason);
                 Fail(reason);
                 return;
             }
@@ -465,7 +528,7 @@ namespace RFIDPostPro.Business
             _consecutiveFails = 0;
 
             // 快速轮询一条命令轮转全部启用天线：有应答即视为本轮所有启用口都已轮询过
-            RaiseAntennaPolledAll(true, null);
+            RaiseAntennaPolledAll(active, true, null);
 
             if (!streaming)
             {
@@ -594,12 +657,9 @@ namespace RFIDPostPro.Business
             catch { }
         }
 
-        private void RaiseAntennaPolledAll(bool ok, string error)
+        private void RaiseAntennaPolledAll(HashSet<int> active, bool ok, string error)
         {
-            for (int a = 0; a < _cfg.EffectiveAntennaCount; a++)
-            {
-                if (_activeAntennas.Contains(a)) RaiseAntennaPolled(a, ok, error);
-            }
+            foreach (int a in active) RaiseAntennaPolled(a, ok, error);
         }
 
         private void RaiseAntennaPolled(int antenna, bool ok, string error)

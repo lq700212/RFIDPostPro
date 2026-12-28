@@ -44,6 +44,7 @@ namespace RFIDPostPro.Tests
             Section("在场跟踪与上报策略", PresenceTests);
             Section("新口径工位号（41 前缀 / 出站 _1）", StationIdSchemeTests);
             Section("读取记录持久化（SQLite）", ReadRecordStoreTests);
+            Section("读写器轮询（启用天线动态生效 / 环形不重复）", ReaderPollerTests);
 
             Console.WriteLine();
             Console.WriteLine("通过 " + _passed + "，失败 " + _failed);
@@ -1922,6 +1923,207 @@ namespace RFIDPostPro.Tests
                     idle = 0;
                 }
                 Thread.Sleep(20);
+            }
+        }
+
+        // ==================== 读写器轮询 ====================
+
+        /// <summary>
+        /// 回归：轮询器不能在构造时固化启用天线集合（现场第 6 站天线 2/3 读不到码的根因），
+        /// 且逐口轮询每轮每口恰好一次（旧环形算法会重复某些口、漏掉另一些口）。
+        /// </summary>
+        private static void ReaderPollerTests()
+        {
+            // 1) 逐口轮询：启动后启用集合变化 → 下一轮即生效；每轮每口恰好一次
+            ReaderSettings reader = new ReaderSettings();
+            reader.PollIntervalMs = 20;
+            reader.InventoryTimeoutMs = 200;
+            reader.ReadTimeoutMs = 100;
+
+            ReaderConfig cfg = new ReaderConfig();
+            cfg.Id = "R2";
+            cfg.Name = "测试设备";
+            cfg.AntennaCount = 8;
+            cfg.AntennaMask = 0xFF;
+            for (int i = 0; i < 8; i++)
+            {
+                // 模拟现场：启动时只启用 0/1/4/6/7，2/3（第 6 站）与 5（空口）停用
+                AntennaMapping m = new AntennaMapping("R2", i, "410" + (i + 1),
+                    i != 2 && i != 3 && i != 5);
+                cfg.Antennas.Add(m);
+            }
+
+            using (FakeReaderClient client = new FakeReaderClient(cfg, reader.Frame))
+            using (ReaderPoller poller = new ReaderPoller(client, reader, null))
+            {
+                poller.Start();
+                True("逐口轮询启动并完成首轮",
+                    WaitFor(() => client.AntennaSnapshot().Length >= 5, 3000));
+                poller.Stop();
+
+                int[] first = client.AntennaSnapshot();
+                HashSet<int> firstSet = new HashSet<int>();
+                for (int i = 0; i < 5 && i < first.Length; i++) firstSet.Add(first[i]);
+                True("首轮每口恰好一次（5 口无重复）",
+                    first.Length >= 5 && firstSet.Count == 5 && firstSet.SetEquals(new[] { 0, 1, 4, 6, 7 }));
+
+                // 运行中启用第 6 站两个口（等价映射页保存 / 批量建线：只改同一份 ReaderConfig 对象）
+                cfg.FindAntenna(2).Enabled = true;
+                cfg.FindAntenna(3).Enabled = true;
+
+                client.ClearAntennas();
+                poller.Start();
+                bool got7 = WaitFor(() => client.AntennaSnapshot().Length >= 7, 3000);
+                poller.Stop();
+                True("运行中启用天线 2/3 后下一轮即参与轮询", got7);
+
+                int[] second = client.AntennaSnapshot();
+                HashSet<int> secondSet = new HashSet<int>();
+                for (int i = 0; i < 7 && i < second.Length; i++) secondSet.Add(second[i]);
+                True("新启用集合每口恰好一次（7 口含 2/3）",
+                    second.Length >= 7 && secondSet.Count == 7
+                    && secondSet.SetEquals(new[] { 0, 1, 2, 3, 4, 6, 7 }));
+            }
+
+            // 2) 快速轮询：启用集合变化后快速盘存帧随之重建（antN 从 255 变成实际口号）
+            ReaderSettings fast = new ReaderSettings();
+            fast.PollIntervalMs = 20;
+            fast.InventoryTimeoutMs = 200;
+            fast.ReadTimeoutMs = 100;
+            fast.InventoryMode = InventoryMode.FastRoundRobin.ToString();
+
+            ReaderConfig fastCfg = new ReaderConfig();
+            fastCfg.Id = "R1";
+            fastCfg.Name = "测试设备";
+            fastCfg.AntennaCount = 8;
+            fastCfg.AntennaMask = 0xFF;
+            for (int i = 0; i < 8; i++)
+            {
+                AntennaMapping m = new AntennaMapping("R1", i, "410" + (i + 1), i == 0 || i == 1);
+                fastCfg.Antennas.Add(m);
+            }
+
+            using (FakeReaderClient client = new FakeReaderClient(fastCfg, fast.Frame))
+            using (ReaderPoller poller = new ReaderPoller(client, fast, null))
+            {
+                List<byte[]> fastFrames = new List<byte[]>();
+                object gate = new object();
+                poller.ReadAttempt += delegate (object s, ReadAttemptEventArgs e)
+                {
+                    if (e == null || !e.IsSend || e.Raw == null || e.Raw.Length < 5) return;
+                    ReaderFrame f = ReaderFrame.Parse(e.Raw, fast.Frame);
+                    if (f == null || f.Command != 0x8A) return;
+                    lock (gate) fastFrames.Add(e.Raw);
+                };
+
+                poller.Start();
+                True("快速轮询启动并发出首帧",
+                    WaitFor(() =>
+                    {
+                        lock (gate) return fastFrames.Count >= 1;
+                    }, 3000));
+
+                fastCfg.FindAntenna(2).Enabled = true;
+
+                bool rebuilt = WaitFor(() =>
+                {
+                    lock (gate)
+                    {
+                        if (fastFrames.Count < 2) return false;
+                        return !SameBytes(fastFrames[0], fastFrames[fastFrames.Count - 1]);
+                    }
+                }, 3000);
+                poller.Stop();
+                True("运行中启用天线 2 后快速盘存帧重建", rebuilt);
+
+                if (rebuilt)
+                {
+                    ReaderFrame firstFrame, lastFrame;
+                    lock (gate)
+                    {
+                        firstFrame = ReaderFrame.Parse(fastFrames[0], fast.Frame);
+                        lastFrame = ReaderFrame.Parse(fastFrames[fastFrames.Count - 1], fast.Frame);
+                    }
+
+                    // 默认快速盘存模板：8A {ant0} {stay} {ant1} {stay} {ant2} ...
+                    // Data[0]=ant0, Data[2]=ant1, Data[4]=ant2（每口后跟一个 stay 字节）
+                    True("首帧 ant0=0 / ant1=1 / ant2=255",
+                        firstFrame != null && firstFrame.Data.Length > 4
+                        && firstFrame.Data[0] == 0 && firstFrame.Data[2] == 1 && firstFrame.Data[4] == 255);
+                    True("重建后 ant0=0 / ant1=1 / ant2=2",
+                        lastFrame != null && lastFrame.Data.Length > 4
+                        && lastFrame.Data[0] == 0 && lastFrame.Data[2] == 1 && lastFrame.Data[4] == 2);
+                }
+            }
+        }
+
+        private static bool WaitFor(Func<bool> condition, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (condition()) return true;
+                Thread.Sleep(5);
+            }
+            return condition();
+        }
+
+        /// <summary>测试用假读写器客户端：设天线一律成功应答，盘存返回结束帧，记录每次设的天线号。</summary>
+        private sealed class FakeReaderClient : IReaderClient
+        {
+            private readonly ReaderConfig _config;
+            private readonly FrameFormatSettings _format;
+            private readonly ReaderFrame _ack;
+            private readonly ReaderFrame _end;
+            private readonly object _gate = new object();
+            private readonly List<int> _antennas = new List<int>();
+
+            public FakeReaderClient(ReaderConfig config, FrameFormatSettings format)
+            {
+                _config = config;
+                _format = format;
+                _ack = ReaderFrame.Parse(Hex("A0 04 01 74 10 D7"), format);
+                _end = ReaderFrame.Parse(Hex("A0 0A 01 8B 00 00 00 00 00 00 00 CA"), format);
+            }
+
+            public ReaderConfig Config { get { return _config; } }
+            public bool IsConnected { get { return true; } }
+            public event EventHandler<bool> ConnectionChanged { add { } remove { } }
+            public event EventHandler<ReaderFrameIssueEventArgs> FrameIssue { add { } remove { } }
+            public event EventHandler<ReaderFrameEventArgs> FrameArrived { add { } remove { } }
+            public event EventHandler<string> Notice { add { } remove { } }
+
+            public bool EnsureConnected() { return true; }
+
+            public ReaderFrame Transact(byte[] frame, byte command, int timeoutMs)
+            {
+                ReaderFrame parsed = ReaderFrame.Parse(frame, _format);
+                if (parsed != null && parsed.Command == 0x74 && parsed.Data != null && parsed.Data.Length > 0)
+                {
+                    lock (_gate) _antennas.Add(parsed.Data[0]);
+                }
+                return _ack;
+            }
+
+            public List<ReaderFrame> TransactMulti(byte[] frame, byte command, int timeoutMs,
+                Func<ReaderFrame, bool> endPredicate, Action<ReaderFrame> onFrame = null)
+            {
+                return new List<ReaderFrame> { _end };
+            }
+
+            public bool SendOnly(byte[] frame) { return true; }
+            public void Disconnect() { }
+            public string LastError { get { return null; } }
+            public void Dispose() { }
+
+            public int[] AntennaSnapshot()
+            {
+                lock (_gate) return _antennas.ToArray();
+            }
+
+            public void ClearAntennas()
+            {
+                lock (_gate) _antennas.Clear();
             }
         }
 
