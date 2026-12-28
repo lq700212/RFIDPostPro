@@ -458,11 +458,12 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 发布包启动报 `Unable to load DLL 'SQLite.Interop.dll'` / 混淆包启动失败 | Obfuscar 只处理顶层文件，不会复制子目录的 `x64\x86` interop；发布链打包 / 校验 / 哈希清单也只扫顶层 | `scripts\build-release.ps1` Step 5 混淆后复制 `x64/x86\SQLite.Interop.dll` 到 `$obfDir`（缺少即失败，混淆后 golden 会跑仓储测试）、Step 6 复制到 `$stageDir` 并校验存在；文件数统计 `-Recurse -File`；Step 9 `SHA256SUMS` 递归输出相对路径（如 `x64/SQLite.Interop.dll`）；interop 不签名、不进 `integrity.dat` |
 | 跨天 / 终点那分钟的记录查不到，或 `0028` 查不出来 | 时间字段是文本，终点若直接 `ReadAt <= To` 会把终点整分钟排除；载体输入带 `X` 前缀或前后空格会匹配失败 | 时间统一 `yyyy-MM-dd HH:mm:ss.fff` 文本（InvariantCulture 本地时间，字典序=时间序）；范围终点用 `To + 1min - 1tick`（`DateTime.MaxValue` 加保护）；载体先 `Trim()`、去前导 `X/x`，用 `instr(CarrierId,@carrier) > 0`（区分大小写） |
 | 多线程同时写 / 读 `read-records.db` 抛 `database is locked` | SQLite 单文件，多连接并发写会锁表 | 写全部走 `KxSqliteStore` 单写线程队列（`EnqueueInsert/EnqueueUpdate` 非阻塞）；读走只读短连接（BusyTimeout=5000ms）；`CleanupBefore` 走 Solo 独占事务；库未就绪/入队失败返回 false 安全降级，不抛异常 |
-| 现场说读写器没指示灯、读码读不到时分不清天线有没有感应 | 业务日志只在"去重后生成记录"时写一行，读到了但被映射/过滤/去重丢弃时现场什么都看不到；抓包要手动开开关且 240 帧/秒噪声大 | 齿轮菜单「排障 → 天线感应」的灯墙页：订阅轮询层语义事件 `AppHost.TagObserved`（在进入 `TagPipeline` **之前**发出，被丢弃的标签也亮）/ `AppHost.AntennaPolled`（成功与失败都报，失败带 `Ok/Error`），**不订阅抓包事件**。状态用英文枚举 `State`（Lit/Polled/Fault/Idle/Offline/Disabled）驱动 `DynamicResource` 配色，状态文案由 VM 属性按 `Loc.T` 现算；事件只入 `ConcurrentQueue`、UI 200ms 批量刷新，离页退订停表（v0.0.71） |
+| 现场说读写器没指示灯、读码读不到时分不清天线有没有感应 | 业务日志只在"去重后生成记录"时写一行，读到了但被映射/过滤/去重丢弃时现场什么都看不到；抓包要手动开开关且 240 帧/秒噪声大 | 齿轮菜单「排障 → 天线感应」的灯墙页：订阅轮询层语义事件 `AppHost.TagObserved`（在进入 `TagPipeline` **之前**发出，被丢弃的标签也亮）/ `AppHost.AntennaPolled`（成功与失败都报，失败带 `Ok/Error`），**不订阅抓包事件**。状态用英文枚举 `State`（Lit/NonCarrier/Polled/Fault/Idle/Offline/Disabled）驱动 `DynamicResource` 配色，状态文案由 VM 属性按 `Loc.T` 现算；事件只入 `ConcurrentQueue`、UI 200ms 批量刷新，离页退订停表（v0.0.71）。v1.0.1 起按 `CarrierParser.TryParse` 区分有效载体（绿 `Lit`，「有效 X0028」）与其他（非载体，橙 `NonCarrier`，「其他（非载体）」） |
 | 灯墙设备筛选成单台后顶部统计仍显示全部设备、最近感应混着别的设备 | 汇总/明细最初一直遍历 `_allGroups` 与全局列表 | 统计遍历筛选后的 `Groups`；最近感应保留 `_allRecentHits` 全量历史，`ApplyFilter` 按当前设备重建可见 `RecentHits`（最多各 100/200 条），累计感应按可见灯格 `HitCount` 累加（v0.0.71） |
 | 灯墙「等待轮询」在被动接收模式永远不变成「待感应」 | 被动接收没有轮询命令，永远没有 `AntennaPolled` 成功事件 | 配置重建时把 `InventoryModeValue == Passive` 带给灯格，采集运行中且无轮询记录时显示 `Polled`（待感应）；详见 `SenseLampViewModel.Refresh`（v0.0.71） |
 | `tools/UiShot` 一启动就抛「未找到字段 RecordsViewModel._all」 | v0.0.70 记录改为 SQLite 后 `DemoSeeder.SeedRecords` 仍在写已删除的内存 `_all` | `SeedRecords` 改走 `host.ReadRecords.EnqueueInsert` 写 harness 自己的 `data\read-records.db`（启动前删除旧库、写后等 `Query().TotalCount >= 280`）再调真实 `DoQuery`；不要再去反射旧字段（v0.0.71） |
 | 工位映射表保存后天线感应灯墙仍显示旧工位号 / 读点名 / 启用状态，离开重进也不变 | 灯墙只在 `_host.Settings` 对象引用变化时重建；映射 / 设备 / 通用配置保存都是原地改字段再 `SaveConfigOnly`，引用不变 | `AppHost.ConfigRevision`（`SaveConfigOnly` 与成功 `TryApplySettings` 递增）；`AntennaSenseViewModel.NeedsRebuild()` 同时比 `Settings` 引用与修订号，`OnNavigatedTo` / `OnTick` 共用该判据重建；以后"快照配置"的页面判变更不要只比引用（v0.0.72） |
+| 灯墙把非本线标签（ASCII `CUX…` 等）也亮成绿色并显示 EPC 短写，现场误以为该站有货 | `TagObserved` 在 `TagPipeline` 之前发出（只代表物理层读到）；灯格没按载体号口径区分，`CarrierText` 解析失败还回落到 EPC 短写 | `AntennaSenseViewModel.HandleObserved` 用 `CarrierParser.TryParse` 判定：成功且 `carrierId` 非空 = 有效载体（`Lit` 绿，`有效 X0028`）；失败/超限/空 = 其他（非载体）（`NonCarrier` 橙，「其他（非载体）」，不生成记录也不上报）；灯格正文不再显示 EPC 短写（原始 EPC 留在悬停与最近感应列表），汇总另计橙色「其他（非载体）N 口」；`Refresh` 中 `lit` 分支按 `_lastIsCarrier` 输出 `Lit`/`NonCarrier`，切语言由 `RefreshLanguage` 逐层重算（v1.0.1） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -635,7 +636,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v1.0.0**（首个正式版，2026-12-28 起，含轮询启用集合动态化与环形步进修复）。
+- 当前版本 **v1.0.1**（2026-12-28 起，基于首个正式版 v1.0.0；灯墙区分有效载体 / 其他（非载体））。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

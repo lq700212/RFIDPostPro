@@ -52,8 +52,9 @@ namespace UiShot
 
         /// <summary>
         /// 给灯墙喂一组真实事件形态的演示数据（走 VM 自己的事件入口 + OnTick，不直接改显示字段）：
-        /// 启用口先全部"轮询成功"（待感应），再让 3~4 个口读到标签（其中一口连续读到 3 次验证合并），
-        /// 1~2 个口模拟"轮询失败"（红色），未启用/未映射的空口保持暗色。
+        /// 启用口先全部"轮询成功"（待感应），再让 3~4 个口读到有效载体标签（其中一口连续读到 3 次验证合并）、
+        /// 1 个口读到非本线标签（橙色「其他（非载体）」），1~2 个口模拟"轮询失败"（红色），
+        /// 未启用/未映射的空口保持暗色。
         /// </summary>
         public static void SeedSense(MainViewModel vm, DateTime now)
         {
@@ -114,6 +115,31 @@ namespace UiShot
                     }
 
                     if (perGroup >= 2) break;
+                }
+            }
+
+            // 2b) 给第一台设备再喂一张非本线标签（ASCII 文本 "CUX_PMES041M" + Impinj TID）：
+            // 按 HexToDecimal 会解出超长数（超过 CarrierMaxLength=8）判为「其他（非载体）」，
+            // 灯格应亮橙色并在最近感应列出「其他（非载体）」，不生成记录、不上报。
+            {
+                const string nonCarrierEpc = "4355585F504D4553303431E280680000000000000085";
+                for (int g = 0; g < groups.Count; g++)
+                {
+                    bool fed = false;
+                    for (int a = 0; a < groups[g].Lamps.Count; a++)
+                    {
+                        SenseLampViewModel lamp = groups[g].Lamps[a];
+                        if (!lamp.Enabled) continue;
+                        string lampKey = groups[g].ReaderId + "|" + lamp.Antenna;
+                        if (tagged.Contains(lampKey)) continue;
+
+                        FeedTag(sense, groups[g].ReaderId, lamp.Antenna, nonCarrierEpc, -71,
+                            now.AddMilliseconds(-450));
+                        tagged.Add(lampKey);
+                        fed = true;
+                        break;
+                    }
+                    if (fed) break;
                 }
             }
 

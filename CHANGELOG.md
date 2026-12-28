@@ -6,6 +6,29 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.1] — 2026-12-28 天线感应灯墙区分有效载体 / 其他（非载体）
+
+### 变更
+
+- **灯墙按业务口径区分有效载体与其他（非载体）标签**（客户后续也要用灯墙；原实现非本线标签如 ASCII `CUX…` 也亮绿并显示 EPC 短写，容易误判成该站有货）：
+  - 判定在 `AntennaSenseViewModel.HandleObserved`：`CarrierParser.TryParse` 成功且 `carrierId` 非空 = 有效载体；解析失败、超限或为空 = 其他（非载体）。`TagObserved` 仍在 `TagPipeline` 之前发出，语义不变。
+  - 灯格新增 `State = "NonCarrier"`（橙色警告），有效载体仍为 `Lit`（绿）；亮灯优先于 Disabled/Offline。徽标「有效」/「非载体」；底部文案「有效 X0028」/「其他（非载体）」；灯格正文不再显示 EPC 短写（原始 EPC 留在悬停提示与最近感应列表）；非载体提示补「其他（非载体）标签不会生成读取记录，也不会向 MES 上报」。`Polled`/`Idle` 也保留最后一次标签的类别显示。
+  - 汇总保留「亮灯 N / 启用 M 口」统计全部亮灯，新增橙色「其他（非载体）N 口」（仅存在非载体亮灯时显示）；「累计感应」仍为物理累计次数。
+  - 「最近感应」行：有效载体显示「有效 X0028」，非载体橙色显示「其他（非载体）」；合并计数不变。
+  - 副标题 / 空态提示更新为「绿色=有效载体，橙色=其他（非载体）」；`RefreshLanguage` 同步刷新分组/灯格/最近感应行及汇总。
+  - 视觉微调：灯格 `LampDetail` 字号 10.5→10、Padding 5,4→3,4；最近感应载体列 96→104，保证「其他（非载体）」不截断。
+- **截图种子**（`tools/UiShot/DemoSeeder.cs`）：`SeedSense` 增加一张 ASCII 非载体标签（`CUX_PMES041M` + Impinj TID），用于截图展示橙色灯格与最近感应非载体行。
+
+### 国际化
+
+- `build_keys.py` 重建 `_keys.json`：1823 键（+10 条新文案，清理 5 条废弃键），7 个语言包补齐（各 1823 条），`verify_packs.py` 七包全 PASS；`tools/i18n/GLOSSARY.md` 补「有效载体 / 其他（非载体）」术语行。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 0 error。
+- `tools/UiShot` 重新生成 `Docs/images/desktop/10_sense.png` / `10b_sense_light.png`，深 / 浅色目检通过：橙色灯格与「其他（非载体）」、汇总橙色「其他（非载体）1 口」、最近感应非载体行均完整无截断。
+- 版本号 1.0.0 → 1.0.1（csproj / `MainViewModel` 兜底三处 / README 徽章 / AGENTS / Docs 本总纲）。
+
 ## [1.0.0] — 2026-12-28 首个正式版：修复实时日志重复打印 + 重连失败日志节流 + 轮询启用天线动态生效 + MES 网络排查脚本
 
 ### 修复

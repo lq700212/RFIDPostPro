@@ -224,6 +224,14 @@ namespace RFIDPostPro.App.ViewModels
             get { return Loc.F("亮灯 {0} / 启用 {1} 口", _litCount, _enabledLampCount); }
         }
 
+        /// <summary>其中「其他（非载体）」亮灯口数（橙色提示；为 0 时不显示）。</summary>
+        public string NonCarrierSummaryText
+        {
+            get { return Loc.F("其他（非载体）{0} 口", _nonCarrierLitCount); }
+        }
+
+        public bool HasNonCarrierLit { get { return _nonCarrierLitCount > 0; } }
+
         public string OnlineSummaryText
         {
             get { return Loc.F("在线设备 {0} / {1} 台", _onlineDeviceCount, _enabledDeviceTotal); }
@@ -244,6 +252,7 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         private int _litCount;
+        private int _nonCarrierLitCount;
         private int _enabledLampCount;
         private int _onlineDeviceCount;
         private int _enabledDeviceTotal;
@@ -255,8 +264,11 @@ namespace RFIDPostPro.App.ViewModels
         {
             LocalizedOptions.RefreshAll(DeviceOptions);
             LocalizedOptions.RefreshAll(HoldOptions);
+            for (int i = 0; i < _allGroups.Count; i++) _allGroups[i].RefreshLanguage();
+            for (int i = 0; i < _allRecentHits.Count; i++) _allRecentHits[i].RefreshLanguage();
             RaiseAll(nameof(SelectedDeviceFilter), nameof(SelectedHoldOption),
-                     nameof(LitSummaryText), nameof(OnlineSummaryText), nameof(HitSummaryText));
+                     nameof(LitSummaryText), nameof(NonCarrierSummaryText), nameof(HasNonCarrierLit),
+                     nameof(OnlineSummaryText), nameof(HitSummaryText));
             if (_active) RefreshNow();
         }
 
@@ -401,7 +413,10 @@ namespace RFIDPostPro.App.ViewModels
             DateTime t = e.Time == DateTime.MinValue ? now : e.Time;
             string epc = e.Epc ?? "";
 
-            // 载体号解析：成功显示 X0028；解析不了/超限则显示原始 EPC 的短写，绝不吞掉"感应到了"这个事实
+            // 载体号解析：成功且非空 = 有效载体（显示 X0028）；解析不了/超限 = 其他（非载体），
+            // 仍保留原始 EPC 短写用于提示，绝不吞掉"感应到了"这个事实。
+            // 判定与业务管道 TagPipeline 同一入口 CarrierParser.TryParse，避免灯墙与落库口径不一致。
+            bool isCarrier = false;
             string carrierText = "";
             if (_carrierParser != null && epc.Length > 0)
             {
@@ -411,12 +426,13 @@ namespace RFIDPostPro.App.ViewModels
                     && !string.IsNullOrEmpty(carrierId))
                 {
                     carrierText = "X" + carrierId;
+                    isCarrier = true;
                 }
             }
             if (string.IsNullOrEmpty(carrierText)) carrierText = ShortEpc(epc);
 
-            lamp.ApplyObserved(t, epc, carrierText, e.RssiDbm);
-            AddOrMergeHit(group, lamp, e, epc, carrierText, t);
+            lamp.ApplyObserved(t, epc, carrierText, isCarrier, e.RssiDbm);
+            AddOrMergeHit(group, lamp, e, epc, carrierText, isCarrier, t);
         }
 
         private bool TryFindLamp(string readerId, int antenna,
@@ -446,7 +462,7 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         private void AddOrMergeHit(ReaderSenseGroupViewModel group, SenseLampViewModel lamp,
-            TagObservedEventArgs e, string epc, string carrierText, DateTime time)
+            TagObservedEventArgs e, string epc, string carrierText, bool isCarrier, DateTime time)
         {
             string key = (e.ReaderId ?? "") + "|" + e.Antenna + "|" + epc;
             SenseHitRowViewModel row;
@@ -464,7 +480,7 @@ namespace RFIDPostPro.App.ViewModels
             }
 
             row = new SenseHitRowViewModel(group.ReaderId, group.Name, e.Antenna, lamp.StationId,
-                epc, carrierText, e.RssiDbm, time, key);
+                epc, carrierText, isCarrier, e.RssiDbm, time, key);
             _recentByKey[key] = row;
             _allRecentHits.Insert(0, row);
 
@@ -515,7 +531,7 @@ namespace RFIDPostPro.App.ViewModels
 
         private void RefreshSummaries()
         {
-            int lit = 0, enabled = 0;
+            int lit = 0, nonCarrierLit = 0, enabled = 0;
             int onlineDevices = 0, enabledDevices = 0;
 
             // 统计口径跟随当前筛选（只看"设备一"时，亮灯/启用/在线都只算设备一）
@@ -531,16 +547,22 @@ namespace RFIDPostPro.App.ViewModels
                 {
                     SenseLampViewModel l = g.Lamps[k];
                     if (l.Enabled) enabled++;
-                    if (l.IsLit) lit++;
+                    if (l.IsLit)
+                    {
+                        lit++;
+                        if (!l.LastIsCarrier) nonCarrierLit++;
+                    }
                 }
             }
 
             _litCount = lit;
+            _nonCarrierLitCount = nonCarrierLit;
             _enabledLampCount = enabled;
             _onlineDeviceCount = onlineDevices;
             _enabledDeviceTotal = enabledDevices;
 
-            RaiseAll(nameof(LitSummaryText), nameof(OnlineSummaryText), nameof(HitSummaryText));
+            RaiseAll(nameof(LitSummaryText), nameof(NonCarrierSummaryText), nameof(HasNonCarrierLit),
+                     nameof(OnlineSummaryText), nameof(HitSummaryText));
         }
 
         // ==================== 配置 → 灯格 ====================
@@ -650,7 +672,8 @@ namespace RFIDPostPro.App.ViewModels
 
             RaiseAll(nameof(HasGroups), nameof(HasNoGroups), nameof(GroupColumns),
                      nameof(HasRecentHits), nameof(IsRecentEmpty),
-                     nameof(LitSummaryText), nameof(OnlineSummaryText), nameof(HitSummaryText));
+                     nameof(LitSummaryText), nameof(NonCarrierSummaryText), nameof(HasNonCarrierLit),
+                     nameof(OnlineSummaryText), nameof(HitSummaryText));
         }
 
         private Dictionary<string, LampSnapshot> CaptureSnapshots()
@@ -675,6 +698,7 @@ namespace RFIDPostPro.App.ViewModels
         public DateTime? LastTagAt;
         public string LastEpc;
         public string LastCarrier;
+        public bool LastIsCarrier;
         public int LastRssi;
         public long HitCount;
         public DateTime? LastPollAt;
@@ -773,6 +797,13 @@ namespace RFIDPostPro.App.ViewModels
             for (int i = 0; i < Lamps.Count; i++)
                 Lamps[i].Refresh(now, holdMs, collecting, _isOnline, ReaderEnabled);
         }
+
+        /// <summary>语言切换：设备名等数据不译，只刷新本地化计算属性（状态/摘要/提示）。</summary>
+        public void RefreshLanguage()
+        {
+            RaiseAll(nameof(StatusText), nameof(StatusTone), nameof(EnabledSummaryText), nameof(HeaderToolTip));
+            for (int i = 0; i < Lamps.Count; i++) Lamps[i].RefreshLanguage();
+        }
     }
 
     /// <summary>单个天线口（灯格）。</summary>
@@ -796,6 +827,7 @@ namespace RFIDPostPro.App.ViewModels
         private DateTime? _lastTagAt;
         private string _lastEpc = "";
         private string _lastCarrier = "";
+        private bool _lastIsCarrier;
         private int _lastRssi = TagReply.RssiUnknown;
         private long _hitCount;
         private DateTime? _lastPollAt;
@@ -828,11 +860,17 @@ namespace RFIDPostPro.App.ViewModels
 
         // ==================== 灯格显示属性 ====================
 
-        /// <summary>状态枚举：Lit / Polled / Fault / Idle / Offline / Disabled（XAML DataTrigger 比较用，永不用中文）。</summary>
+        /// <summary>
+        /// 状态枚举：Lit（有效载体亮灯）/ NonCarrier（其他非载体亮灯）/ Polled / Fault / Idle / Offline / Disabled
+        /// （XAML DataTrigger 比较用，永不用中文）。
+        /// </summary>
         public string State { get { return _state; } }
 
         /// <summary>当前是否在"感应亮灯"保持窗口内。</summary>
         public bool IsLit { get { return _isLit; } }
+
+        /// <summary>最近一次感应到的是否有效载体（由 CarrierParser 判定，与业务管道落库口径一致）。</summary>
+        public bool LastIsCarrier { get { return _lastIsCarrier; } }
 
         public string AntennaLabel { get { return Loc.F("天线 {0}", Antenna); } }
 
@@ -853,7 +891,8 @@ namespace RFIDPostPro.App.ViewModels
             {
                 switch (_state)
                 {
-                    case "Lit": return Loc.T("已感应");
+                    case "Lit": return Loc.T("有效");
+                    case "NonCarrier": return Loc.T("非载体");
                     case "Polled": return Loc.T("待感应");
                     case "Fault": return Loc.T("轮询异常");
                     case "Offline": return _readerEnabledUi ? Loc.T("设备离线") : Loc.T("设备停用");
@@ -886,10 +925,19 @@ namespace RFIDPostPro.App.ViewModels
             }
         }
 
-        /// <summary>最近一次感应到的载体号（X0028 或 EPC 短写），无则空串。</summary>
+        /// <summary>
+        /// 最近一次感应的标签显示文案：有效载体为「有效 X0028」，其他非载体为「其他（非载体）」；
+        /// 从未感应过为空串。原始 EPC 仍保留在 <see cref="TooltipText"/> 与最近感应列表里。
+        /// </summary>
         public string CarrierText
         {
-            get { return _lastCarrier ?? ""; }
+            get
+            {
+                if (!_lastTagAt.HasValue) return "";
+                return _lastIsCarrier
+                    ? Loc.F("有效 {0}", _lastCarrier ?? "")
+                    : Loc.T("其他（非载体）");
+            }
         }
 
         public string RssiText
@@ -914,13 +962,17 @@ namespace RFIDPostPro.App.ViewModels
         /// <summary>累计感应次数（汇总口径：按当前筛选的灯格累加）。</summary>
         public long HitCount { get { return _hitCount; } }
 
-        /// <summary>灯格底部一行：感应到（或曾感应到）显示载体号；轮询失败显示失败原因；其它为空。</summary>
+        /// <summary>
+        /// 灯格底部一行：感应到（或曾感应到）显示「有效 X0028」/「其他（非载体）」；
+        /// 轮询失败显示失败原因；其它为空。
+        /// </summary>
         public string DetailText
         {
             get
             {
                 if (_state == "Fault") return _lastPollError ?? "";
-                if (_state == "Lit" || _state == "Polled" || _state == "Idle") return _lastCarrier ?? "";
+                if (_state == "Lit" || _state == "NonCarrier" || _state == "Polled" || _state == "Idle")
+                    return CarrierText;
                 return "";
             }
         }
@@ -945,6 +997,8 @@ namespace RFIDPostPro.App.ViewModels
                     string rssi = string.IsNullOrEmpty(RssiText) ? "" : " · " + RssiText;
                     sb.AppendLine(Loc.F("最近感应：{0}", LastSeenText + " · " + CarrierText + rssi));
                     sb.AppendLine(Loc.F("原始 EPC：{0}", _lastEpc ?? ""));
+                    if (!_lastIsCarrier)
+                        sb.AppendLine(Loc.T("其他（非载体）标签不会生成读取记录，也不会向 MES 上报"));
                     sb.AppendLine(Loc.F("累计感应：{0} 次", _hitCount));
                 }
                 else
@@ -981,11 +1035,12 @@ namespace RFIDPostPro.App.ViewModels
             _dirty = true;
         }
 
-        public void ApplyObserved(DateTime time, string epc, string carrierText, int rssiDbm)
+        public void ApplyObserved(DateTime time, string epc, string carrierText, bool isCarrier, int rssiDbm)
         {
             _lastTagAt = time;
             _lastEpc = epc ?? "";
             _lastCarrier = carrierText ?? "";
+            _lastIsCarrier = isCarrier;
             _lastRssi = rssiDbm;
             _hitCount++;
             _dirty = true;
@@ -996,6 +1051,7 @@ namespace RFIDPostPro.App.ViewModels
             _lastTagAt = null;
             _lastEpc = "";
             _lastCarrier = "";
+            _lastIsCarrier = false;
             _lastRssi = TagReply.RssiUnknown;
             _hitCount = 0;
             _lastPollAt = null;
@@ -1010,6 +1066,7 @@ namespace RFIDPostPro.App.ViewModels
             s.LastTagAt = _lastTagAt;
             s.LastEpc = _lastEpc;
             s.LastCarrier = _lastCarrier;
+            s.LastIsCarrier = _lastIsCarrier;
             s.LastRssi = _lastRssi;
             s.HitCount = _hitCount;
             s.LastPollAt = _lastPollAt;
@@ -1024,6 +1081,7 @@ namespace RFIDPostPro.App.ViewModels
             _lastTagAt = s.LastTagAt;
             _lastEpc = s.LastEpc ?? "";
             _lastCarrier = s.LastCarrier ?? "";
+            _lastIsCarrier = s.LastIsCarrier;
             _lastRssi = s.LastRssi;
             _hitCount = s.HitCount;
             _lastPollAt = s.LastPollAt;
@@ -1047,8 +1105,9 @@ namespace RFIDPostPro.App.ViewModels
             string state;
             if (lit)
             {
-                // 物理感应到了就亮：即使该口未启用/未映射（如固件轮转读到的）也如实亮灯
-                state = "Lit";
+                // 物理感应到了就亮：即使该口未启用/未映射（如固件轮转读到的）也如实亮灯。
+                // 有效载体 = 绿色 Lit；其他（非载体）= 橙色 NonCarrier，避免客户把杂标签误判成本线有货。
+                state = _lastIsCarrier ? "Lit" : "NonCarrier";
             }
             else if (!Enabled)
             {
@@ -1100,6 +1159,13 @@ namespace RFIDPostPro.App.ViewModels
                          nameof(StateText));
             }
         }
+
+        /// <summary>语言切换：重算本地化文案属性（状态/详情/悬停/载体显示）。</summary>
+        public void RefreshLanguage()
+        {
+            RaiseAll(nameof(AntennaLabel), nameof(StateText), nameof(DetailText),
+                     nameof(TooltipText), nameof(CarrierText), nameof(HitCountText));
+        }
     }
 
     /// <summary>「最近感应」列表的一行（同一标签连续感应合并为一条并累计次数）。</summary>
@@ -1114,11 +1180,12 @@ namespace RFIDPostPro.App.ViewModels
         private DateTime _lastEventAt;
         private string _epc;
         private string _carrier;
+        private bool _isCarrier;
         private int _rssi;
         private int _count;
 
         public SenseHitRowViewModel(string readerId, string readerName, int antenna, string stationId,
-            string epc, string carrier, int rssi, DateTime time, string key)
+            string epc, string carrier, bool isCarrier, int rssi, DateTime time, string key)
         {
             ReaderId = readerId ?? "";
             ReaderName = readerName ?? "";
@@ -1126,6 +1193,7 @@ namespace RFIDPostPro.App.ViewModels
             StationId = stationId ?? "";
             _epc = epc ?? "";
             _carrier = carrier ?? "";
+            _isCarrier = isCarrier;
             _rssi = rssi;
             _lastEventAt = time;
             _count = 1;
@@ -1133,6 +1201,9 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         public DateTime LastEventAt { get { return _lastEventAt; } }
+
+        /// <summary>是否为有效载体（false = 其他非载体标签，列表用警告色显示并附说明）。</summary>
+        public bool IsCarrier { get { return _isCarrier; } }
 
         public string TimeText
         {
@@ -1146,7 +1217,16 @@ namespace RFIDPostPro.App.ViewModels
             get { return string.IsNullOrEmpty(StationId) ? "—" : StationId; }
         }
 
-        public string CarrierText { get { return _carrier ?? ""; } }
+        /// <summary>列表显示文案：有效载体「有效 X0028」，其他「其他（非载体）」。</summary>
+        public string CarrierText
+        {
+            get
+            {
+                return _isCarrier
+                    ? Loc.F("有效 {0}", _carrier ?? "")
+                    : Loc.T("其他（非载体）");
+            }
+        }
 
         public string RssiText
         {
@@ -1171,11 +1251,14 @@ namespace RFIDPostPro.App.ViewModels
         {
             get
             {
-                return ReaderName + " · " + Loc.F("天线 {0}", Antenna) + " · "
+                string text = ReaderName + " · " + Loc.F("天线 {0}", Antenna) + " · "
                     + (string.IsNullOrEmpty(StationId) ? "—" : StationId) + "\n"
-                    + Loc.F("载体号：{0}", CarrierText) + "\n"
+                    + Loc.F("标签：{0}", CarrierText) + "\n"
                     + Loc.F("原始 EPC：{0}", _epc ?? "") + "\n"
                     + Loc.F("统计次数：{0}", _count);
+                if (!_isCarrier)
+                    text += "\n" + Loc.T("其他（非载体）标签不会生成读取记录，也不会向 MES 上报");
+                return text;
             }
         }
 
@@ -1185,6 +1268,12 @@ namespace RFIDPostPro.App.ViewModels
             _rssi = rssi;
             _count++;
             RaiseAll(nameof(TimeText), nameof(RssiText), nameof(CountText), nameof(ToolTipText));
+        }
+
+        /// <summary>语言切换：重算列表里的本地化计算属性。</summary>
+        public void RefreshLanguage()
+        {
+            RaiseAll(nameof(AntennaText), nameof(CarrierText), nameof(ToolTipText));
         }
     }
 }

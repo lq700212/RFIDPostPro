@@ -17,7 +17,8 @@
     【它解决什么】现场读写器没有指示灯，读码读不到时分不清是"天线根本没感应到标签"
     还是"感应到了但没过业务（映射/过滤/去重/上报）"。这一页把生产轮询的真实结果
     画成一台设备一组、一个天线口一格：
-      · 绿色 = 刚读到标签（保持几秒，可调）
+      · 绿色 = 刚读到有效载体标签（保持几秒，可调）
+      · 橙色 = 刚读到其他（非载体）标签（保持几秒，可调；不生成记录、不上报）
       · 灰色 = 轮询正常但空读（待感应）
       · 红色 = 轮询异常（设天线被拒/无应答、盘存无应答）
       · 暗色 = 该口未参与轮询（未映射/未启用/未通电）
@@ -46,7 +47,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="Padding" Value="5,4" />
+      <Setter Property="Padding" Value="3,4" />
       <Setter Property="Margin" Value="2" />
       <Setter Property="MinHeight" Value="92" />
       <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -54,6 +55,10 @@
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Background" Value="{DynamicResource OkDimBrush}" />
           <Setter Property="BorderBrush" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Background" Value="{DynamicResource WarnDimBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
         </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Fault">
           <Setter Property="BorderBrush" Value="{DynamicResource NgBrush}" />
@@ -79,6 +84,9 @@
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Offline">
           <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         </DataTrigger>
@@ -97,6 +105,9 @@
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Fill" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Fill" Value="{DynamicResource WarnBrush}" />
         </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Polled">
           <Setter Property="Fill" Value="{DynamicResource InfoBrush}" />
@@ -123,6 +134,9 @@
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Background" Value="{DynamicResource OkBrush}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Background" Value="{DynamicResource WarnBrush}" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Fault">
           <Setter Property="Background" Value="{DynamicResource NgBrush}" />
         </DataTrigger>
@@ -144,6 +158,9 @@
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Foreground" Value="{DynamicResource OnColorBrush}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Foreground" Value="{DynamicResource OnColorBrush}" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Fault">
           <Setter Property="Foreground" Value="{DynamicResource OnColorBrush}" />
         </DataTrigger>
@@ -156,9 +173,9 @@
       </Style.Triggers>
     </Style>
 
-    <!-- 灯格底部一行（载体号 / 失败原因） -->
+    <!-- 灯格底部一行（有效 X0028 / 其他（非载体） / 失败原因） -->
     <Style x:Key="LampDetail" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontSize" Value="10" />
       <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -167,6 +184,9 @@
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="Lit">
           <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="NonCarrier">
+          <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
         </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="Fault">
           <Setter Property="Foreground" Value="{DynamicResource NgBrush}" />
@@ -199,7 +219,7 @@
               </Border>
               <TextBlock Grid.Column="1" Text="{loc:Loc '天线感应灯墙'}"
                          Style="{StaticResource CardTitle}" Margin="9,0,0,0" />
-              <TextBlock Grid.Column="2" Text="{loc:Loc '拿标签靠近天线，对应口会亮灯；只反映天线是否读到标签，不依赖抓包'}"
+              <TextBlock Grid.Column="2" Text="{loc:Loc '拿标签靠近天线，对应口会亮灯；绿色=有效载体，橙色=其他（非载体），不依赖抓包'}"
                          Style="{StaticResource CardSubtitle}" Margin="12,0,0,0" />
             </Grid>
           </Border>
@@ -258,6 +278,14 @@
                 <TextBlock Text="{Binding LitSummaryText}" FontSize="12.5"
                            Foreground="{DynamicResource OkBrush}" FontWeight="SemiBold"
                            VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding HasNonCarrierLit, Converter={StaticResource BoolToVis}}">
+                  <TextBlock Text="·" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
+                             Margin="8,0" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding NonCarrierSummaryText}" FontSize="12.5"
+                             Foreground="{DynamicResource WarnBrush}" FontWeight="SemiBold"
+                             VerticalAlignment="Center" />
+                </StackPanel>
                 <TextBlock Text="·" FontSize="12.5" Foreground="{DynamicResource MutedBrush}"
                            Margin="8,0" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding OnlineSummaryText}" FontSize="12.5"
@@ -487,7 +515,7 @@
                       <ColumnDefinition Width="86" />
                       <ColumnDefinition Width="62" />
                       <ColumnDefinition Width="66" />
-                      <ColumnDefinition Width="96" />
+                      <ColumnDefinition Width="104" />
                       <ColumnDefinition Width="64" />
                       <ColumnDefinition Width="34" />
                       <ColumnDefinition Width="*" />
@@ -505,9 +533,21 @@
                                FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="4" Text="{Binding CarrierText}"
-                               FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12.5"
-                               FontWeight="SemiBold" Foreground="{DynamicResource CodeFgBrush}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="FontFamily" Value="{DynamicResource Fn.MonoFont}" />
+                          <Setter Property="FontSize" Value="12.5" />
+                          <Setter Property="FontWeight" Value="SemiBold" />
+                          <Setter Property="Foreground" Value="{DynamicResource CodeFgBrush}" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCarrier}" Value="False">
+                              <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Grid.Column="5" Text="{Binding RssiText}"
                                FontFamily="{DynamicResource Fn.MonoFont}" FontSize="12"
                                Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
@@ -528,7 +568,7 @@
               <TextBlock Text="{loc:Loc '还没有感应到标签'}"
                          FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource FgBrush}"
                          HorizontalAlignment="Center" />
-              <TextBlock Text="{loc:Loc '拿标签靠近天线；灯亮表示该天线口读到了标签'}"
+              <TextBlock Text="{loc:Loc '拿标签靠近天线；绿色=有效载体，橙色=其他（非载体）'}"
                          FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
                          HorizontalAlignment="Center" Margin="0,3,0,0" />
             </StackPanel>
