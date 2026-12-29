@@ -464,6 +464,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `tools/UiShot` 一启动就抛「未找到字段 RecordsViewModel._all」 | v0.0.70 记录改为 SQLite 后 `DemoSeeder.SeedRecords` 仍在写已删除的内存 `_all` | `SeedRecords` 改走 `host.ReadRecords.EnqueueInsert` 写 harness 自己的 `data\read-records.db`（启动前删除旧库、写后等 `Query().TotalCount >= 280`）再调真实 `DoQuery`；不要再去反射旧字段（v0.0.71） |
 | 工位映射表保存后天线感应灯墙仍显示旧工位号 / 读点名 / 启用状态，离开重进也不变 | 灯墙只在 `_host.Settings` 对象引用变化时重建；映射 / 设备 / 通用配置保存都是原地改字段再 `SaveConfigOnly`，引用不变 | `AppHost.ConfigRevision`（`SaveConfigOnly` 与成功 `TryApplySettings` 递增）；`AntennaSenseViewModel.NeedsRebuild()` 同时比 `Settings` 引用与修订号，`OnNavigatedTo` / `OnTick` 共用该判据重建；以后"快照配置"的页面判变更不要只比引用（v0.0.72） |
 | 灯墙把非本线标签（ASCII `CUX…` 等）也亮成绿色并显示 EPC 短写，现场误以为该站有货 | `TagObserved` 在 `TagPipeline` 之前发出（只代表物理层读到）；灯格没按载体号口径区分，`CarrierText` 解析失败还回落到 EPC 短写 | `AntennaSenseViewModel.HandleObserved` 用 `CarrierParser.TryParse` 判定：成功且 `carrierId` 非空 = 有效载体（`Lit` 绿，`有效 X0028`）；失败/超限/空 = 其他（非载体）（`NonCarrier` 橙，「其他（非载体）」，不生成记录也不上报）；灯格正文不再显示 EPC 短写（原始 EPC 留在悬停与最近感应列表），汇总另计橙色「其他（非载体）N 口」；`Refresh` 中 `lit` 分支按 `_lastIsCarrier` 输出 `Lit`/`NonCarrier`，切语言由 `RefreshLanguage` 逐层重算（v1.0.1） |
+| 点顶栏主题按钮要"从按钮扩散"换色，且不能卡顿 / 闪帧 / 留残影 | 瞬间换字典生硬；自写揭示易拍错捕获源、用 `DropShadowEffect` 拖慢动画、连续点击叠层或旧回调误删新层、离屏截图拍到半截动画 | 统一用库 `Kaleidoscope.UI.Views.KxThemeRevealTransition`（V2.11.6）：宿主只传换肤回调 `TryPlayForApplication(() => ApplyCore(dark), ResolveRevealAccentColor)`（库自动找可见 `KxThemeSwitchButton` 做圆心、不依赖 x:Name，库内不碰宿主键；光晕色宿主经可选参数传 `BtnPrimaryBrush`→`PrimaryBrush`→`#7C3AED`）；捕获源拍 `Window.Content`（含底色 Border，不拍内部透明 Grid）；光晕用三层 `Ellipse` 描边**禁用 `DropShadowEffect`**（会全窗位图化）；连续点击自动先清上一轮 + 代际号防误删；`MainWindow.OnClosed` 与 `tools/UiShot` 离屏截图前调 `CancelCurrent()`；主窗未显示/最小化/捕获失败返回 false 直接换肤不播动画；`ApplyCore` 只换字典，配置落盘保持 `Task.Run` 异步（v1.0.2） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -636,7 +637,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v1.0.1**（2026-12-28 起，基于首个正式版 v1.0.0；灯墙区分有效载体 / 其他（非载体））。
+- 当前版本 **v1.0.2**（2026-12-29 起；主题切换圆形揭示过渡下沉到库 `Kaleidoscope.UI.Views.KxThemeRevealTransition`，库 WPF 线 V2.11.6）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

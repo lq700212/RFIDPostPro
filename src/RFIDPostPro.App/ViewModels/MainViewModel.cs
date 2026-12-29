@@ -72,7 +72,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v1.0.1";
+        private string _footVersionText = "v1.0.2";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -537,7 +537,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v1.0.1";
+                    return "v1.0.2";
                 }
             }
         }
@@ -872,7 +872,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v1.0.1";
+                FootVersionText = "v1.0.2";
             }
         }
 

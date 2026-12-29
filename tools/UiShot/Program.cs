@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Kaleidoscope.UI.Converters;
+using Kaleidoscope.UI.Views;
 using RFIDPostPro.App.Converters;
 using RFIDPostPro.App.Services;
 using RFIDPostPro.App.Services.Localization;
@@ -534,6 +535,9 @@ namespace UiShot
 
         private static void Shot(Window win, string dir, string fileName)
         {
+            // 主题揭示过渡会在主窗最上层盖旧主题快照 + 光晕，离屏截图必须先把过渡取消，
+            // 否则 RenderTargetBitmap 会把半截动画拍进文档图片（--live 不经过这里，保留动画）。
+            CancelThemeReveal();
             win.UpdateLayout();
 
             FrameworkElement root = win.Content as FrameworkElement;
@@ -562,6 +566,16 @@ namespace UiShot
                 encoder.Save(fs);
 
             Console.WriteLine("shot " + fileName + " " + w + "x" + h);
+        }
+
+        /// <summary>
+        /// 取消当前正在播放的主题揭示过渡（库内公开 API）。
+        /// 离屏截图只关心最终静态画面，不需要过渡动画。
+        /// </summary>
+        private static void CancelThemeReveal()
+        {
+            try { KxThemeRevealTransition.CancelCurrent(); }
+            catch { }
         }
 
         /// <summary>从 exe 所在目录向上找 RFIDPostPro.sln（不依赖调用者的当前目录）。</summary>

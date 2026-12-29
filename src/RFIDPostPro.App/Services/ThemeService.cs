@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Media;
+using Kaleidoscope.UI.Views;
 using RFIDPostPro.Domain.Configuration;
 
 namespace RFIDPostPro.App.Services
@@ -53,65 +54,19 @@ namespace RFIDPostPro.App.Services
 
             try
             {
-                ResourceDictionary dict = new ResourceDictionary();
-                dict.Source = new Uri(dark ? DarkUri : LightUri);
-
-                ResourceDictionary shell = new ResourceDictionary();
-                shell.Source = new Uri(dark ? ShellDarkUri : ShellLightUri);
-
-                System.Collections.ObjectModel.Collection<ResourceDictionary> merged =
-                    app.Resources.MergedDictionaries;
-
-                if (merged.Count == 0)
+                // 真正切换主题时，如果主窗可见就先播"从按钮扩散"的揭示过渡（库 KxThemeRevealTransition）：
+                // 旧主题快照盖住新界面、遮罩从顶栏主题按钮中心把旧图推开。
+                // 启动阶段主窗尚未构造 / 最小化 / 找不到合适窗口时 TryPlayForApplication 返回 false，
+                // 直接换字典（启动不能有动画）。
+                if (dark != IsDark
+                    && KxThemeRevealTransition.TryPlayForApplication(
+                        () => ApplyCore(dark),
+                        ResolveRevealAccentColor))
                 {
-                    merged.Add(dict);
-                    merged.Add(shell);
-                }
-                else
-                {
-                    // 索引 0 = 主题色板（约定位置），索引 2 = 弹窗外壳语义键
-                    merged[0] = dict;
-
-                    // 外壳字典按文件名定位：App.xaml 里它的位置是索引 2，
-                    // 但用文件名匹配更稳（以后调整合并顺序也不会错位）。
-                    // 注意两点：
-                    // ① 要同时匹配深/浅两个文件（DialogShell.xaml / DialogShellLight.xaml），
-                    //    所以判据是"路径里含 DialogShell"，不是等于某个固定文件名；
-                    // ② App.xaml 里写的是相对路径 "Themes/DialogShell.xaml"，
-                    //    OriginalString 没有前导斜杠——早期写成 "/DialogShell" 永远匹配不到，
-                    //    结果弹窗外壳字典一直停在深色版（浅色主题下标题栏变白、白字看不见）。
-                    int shellIndex = -1;
-                    for (int i = 0; i < merged.Count; i++)
-                    {
-                        Uri src = merged[i].Source;
-                        if (src == null) continue;
-                        string s = src.OriginalString;
-                        if (s.IndexOf("DialogShell", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            shellIndex = i;
-                            break;
-                        }
-                    }
-
-                    if (shellIndex >= 0) merged[shellIndex] = shell;
-                    else merged.Add(shell);
+                    return;
                 }
 
-                IsDark = dark;
-
-                // 诊断（默认关闭）：换肤问题靠肉眼无法定位（WPF 缺键是静默回退），
-                // 现场排障时把下面这行打开，每次切主题会把关键键的实际取值写一行到
-                // 运行目录 theme-diag.txt。平时关闭，避免给运行目录添垃圾文件。
-                // System.IO.File.AppendAllText(
-                //     System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "theme-diag.txt"),
-                //     DateTime.Now.ToString("HH:mm:ss") + " " + DescribeKeys() + Environment.NewLine);
-
-                EventHandler handler = Changed;
-                if (handler != null)
-                {
-                    try { handler(null, EventArgs.Empty); }
-                    catch { }
-                }
+                ApplyCore(dark);
             }
             catch (Exception ex)
             {
@@ -123,6 +78,94 @@ namespace RFIDPostPro.App.Services
                 }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// 只做资源字典替换与状态通知（不含揭示过渡的编排）。
+        /// 供 <see cref="Apply"/> 直接调用，或作为 <see cref="KxThemeRevealTransition"/> 的换肤回调。
+        /// 异常由 <see cref="Apply"/> 统一捕获记录。
+        /// </summary>
+        private static void ApplyCore(bool dark)
+        {
+            ResourceDictionary dict = new ResourceDictionary();
+            dict.Source = new Uri(dark ? DarkUri : LightUri);
+
+            ResourceDictionary shell = new ResourceDictionary();
+            shell.Source = new Uri(dark ? ShellDarkUri : ShellLightUri);
+
+            System.Collections.ObjectModel.Collection<ResourceDictionary> merged =
+                Application.Current.Resources.MergedDictionaries;
+
+            if (merged.Count == 0)
+            {
+                merged.Add(dict);
+                merged.Add(shell);
+            }
+            else
+            {
+                // 索引 0 = 主题色板（约定位置），索引 2 = 弹窗外壳语义键
+                merged[0] = dict;
+
+                // 外壳字典按文件名定位：App.xaml 里它的位置是索引 2，
+                // 但用文件名匹配更稳（以后调整合并顺序也不会错位）。
+                // 注意两点：
+                // ① 要同时匹配深/浅两个文件（DialogShell.xaml / DialogShellLight.xaml），
+                //    所以判据是"路径里含 DialogShell"，不是等于某个固定文件名；
+                // ② App.xaml 里写的是相对路径 "Themes/DialogShell.xaml"，
+                //    OriginalString 没有前导斜杠——早期写成 "/DialogShell" 永远匹配不到，
+                //    结果弹窗外壳字典一直停在深色版（浅色主题下标题栏变白、白字看不见）。
+                int shellIndex = -1;
+                for (int i = 0; i < merged.Count; i++)
+                {
+                    Uri src = merged[i].Source;
+                    if (src == null) continue;
+                    string s = src.OriginalString;
+                    if (s.IndexOf("DialogShell", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        shellIndex = i;
+                        break;
+                    }
+                }
+
+                if (shellIndex >= 0) merged[shellIndex] = shell;
+                else merged.Add(shell);
+            }
+
+            IsDark = dark;
+
+            // 诊断（默认关闭）：换肤问题靠肉眼无法定位（WPF 缺键是静默回退），
+            // 现场排障时把下面这行打开，每次切主题会把关键键的实际取值写一行到
+            // 运行目录 theme-diag.txt。平时关闭，避免给运行目录添垃圾文件。
+            // System.IO.File.AppendAllText(
+            //     System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "theme-diag.txt"),
+            //     DateTime.Now.ToString("HH:mm:ss") + " " + DescribeKeys() + Environment.NewLine);
+
+            EventHandler handler = Changed;
+            if (handler != null)
+            {
+                try { handler(null, EventArgs.Empty); }
+                catch { }
+            }
+        }
+
+        /// <summary>
+        /// 揭示过渡的光晕主色：优先主题按钮主色键（浅色 #7C3AED / 深色 #8B5CF6，比 PrimaryBrush 更饱满），
+        /// 再回落 PrimaryBrush，最后回落 #7C3AED。在换肤之后调用（能取到新主题配色）。
+        /// </summary>
+        private static Color ResolveRevealAccentColor()
+        {
+            try
+            {
+                Application app = Application.Current;
+                if (app != null)
+                {
+                    SolidColorBrush brush = app.TryFindResource("BtnPrimaryBrush") as SolidColorBrush
+                        ?? app.TryFindResource("PrimaryBrush") as SolidColorBrush;
+                    if (brush != null) return brush.Color;
+                }
+            }
+            catch { }
+            return Color.FromRgb(0x7C, 0x3A, 0xED);
         }
 
         /// <summary>按配置应用主题。</summary>

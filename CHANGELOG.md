@@ -6,6 +6,32 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.2] — 2026-12-29 主题切换圆形揭示过渡（核心下沉到库 KxThemeRevealTransition）
+
+### 变更
+
+- **主题切换从"瞬间换色"改为圆形揭示过渡**（点击顶栏主题开关时，旧主题界面以按钮为圆心向外被径向遮罩推开，露出下方新主题；同时扩散三层同心描边光晕圆环；浅→深、深→浅双向通用）：
+  - 实现：点击时把当前界面旧主题快照（`Window.Content`，含底色 Border）盖在最上层 → 立刻调用换肤回调替换资源字典 → 以顶栏 `KxThemeSwitchButton` 圆心为原点的径向遮罩把旧图向外擦除（0~0.96 全透明柔边、560ms `CubicEase EaseOut`），露出下方新主题；光晕三层 `Ellipse` 描边同步放大渐隐，**不用 `DropShadowEffect`**（避免全窗位图化拖慢动画）。
+  - 连续点击自动先清上一轮，代际号防旧 `Completed` 回调误删新覆盖层；窗口关闭 / 离屏截图前调用 `CancelCurrent()` 清理；启动阶段主窗未可见或捕获失败返回 false 直接换肤（不播动画）；`applyTheme` 抛异常时撤掉覆盖层后原样抛出。
+  - 配置落盘仍保持 `Task.Run(() => _host.SaveConfigOnly())` 异步，不引入同步 IO，不回归"点主题按钮卡顿"。
+- **核心逻辑下沉到 Kaleidoscope.UI 库（WPF 线 V2.11.5 → V2.11.6）**：
+  - 新增 `Kaleidoscope.UI/WPF/Views/KxThemeRevealTransition.cs`（`Kaleidoscope.UI.Views.KxThemeRevealTransition`，静态助手）：
+    `TryPlayForApplication(Action applyTheme, Func<Color>? accentColorProvider = null)` / `TryPlay(FrameworkElement? captureSource, Panel host, Point origin, Action applyTheme, Func<Color>? accentColorProvider = null)` / `CancelCurrent()`。
+    自动找可见 `KxThemeSwitchButton` 作圆心（不依赖 x:Name）、自动取捕获源与覆盖宿主；库内不引用任何宿主专有资源键或 x:Name。
+  - 宿主删除 `src/RFIDPostPro.App/Services/ThemeRevealTransition.cs`；`ThemeService.Apply` 改调
+    `KxThemeRevealTransition.TryPlayForApplication(() => ApplyCore(dark), ResolveRevealAccentColor)`，
+    只保留自己的换肤回调 `ApplyCore` 与光晕主色 `ResolveRevealAccentColor()`（`BtnPrimaryBrush` → `PrimaryBrush` → `#7C3AED`，库不碰宿主键）；
+    `MainWindow.OnClosed` 与 `tools/UiShot/Program.cs` 改调 `KxThemeRevealTransition.CancelCurrent()`。
+  - 库文档 / 索引同步：`agent-index/overrides.json` 补条目并重建（类 67、别名覆盖 67/67）；`WPF/README.md` 新增段落、
+    `WPF/AGENT_UI_GUIDE.md` §4.4 补接线、`Kaleidoscope.UI/README.md` 控件计数 66→67（WPF 33→34）；库 `CHANGELOG.md` 记 `未发布（2026-12-29）`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 与 `dotnet build tools\UiShot\UiShot.csproj` 均 0 error。
+- 实机 `tools/UiShot --live` 真实主窗验证：鼠标点击顶栏主题按钮浅↔深双向揭示正常（100ms 径向遮罩+光晕、300ms 旧图推至边缘、900ms 稳定态无残留）；快速连点约 140ms 间隔正常打断收尾；离屏全量截图无半截动画残影。
+- `kx_ui_index.py --check` 67/67 PASS；`kx_ui_audit.py src --strict` 命中 0 PASS。
+- 版本号 1.0.1 → 1.0.2（csproj / `MainViewModel` 兜底三处 / README 徽章 / AGENTS / Docs 本总纲）。
+
 ## [1.0.1] — 2026-12-28 天线感应灯墙区分有效载体 / 其他（非载体）
 
 ### 变更

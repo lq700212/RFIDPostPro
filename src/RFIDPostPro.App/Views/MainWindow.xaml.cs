@@ -18,6 +18,15 @@ namespace RFIDPostPro.App.Views
         {
             InitializeComponent();
             Loaded += OnLoaded;
+            Closed += OnClosed;
+        }
+
+        /// <summary>
+        /// 窗口关闭时结束可能仍在播放的主题揭示动画，避免静态引用留住已关闭的视觉树。
+        /// </summary>
+        private void OnClosed(object sender, EventArgs e)
+        {
+            Kaleidoscope.UI.Views.KxThemeRevealTransition.CancelCurrent();
         }
 
         /// <summary>
