@@ -6,6 +6,61 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.5] — 2026-12-30 主题收缩不挖按钮孔：按钮保持旧浅色外观，收缩完才变深
+
+### 修复
+
+- **浅→深收缩方向不再挖按钮圆孔**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.8 → V2.11.9，`WPF/Views/KxThemeRevealTransition.cs`）：
+  - 覆盖层 `Image` 不再加 EvenOdd 复合 `Clip`（移除全屏矩形 − 按钮透明圆孔的挖空），旧主题快照完整覆盖整窗（含按钮本身）；
+    收缩全程按钮保持旧浅色月亮外观（不再提前变深），外圆半径收到按钮圆心（`ConvergeEndRadius = 0.5`）后移除覆盖层，
+    才露出新主题深色太阳。按钮月相形变仍在后台按 0.44s 同拍完成、被旧图遮挡。
+  - `CreateRadiusTrack` 的收缩分支终点由 `start × SolidEdgeStart` 改为 `ConvergeEndRadius`；径向遮罩/柔光带/节奏与 1.0.4 一致。
+  - 扩散方向（深→浅）不变：透明孔从按钮轮廓蓄力晕开后铺满、按钮形变全程可见；仍禁用 `DropShadowEffect`，
+    `ThemeService.Apply` 同步链与配置 `Task.Run` 异步落盘不变。
+- 库文档/索引同步：库 `CHANGELOG.md`（V2.11.10 整库条目归档 4af07f4 未发布条目 + 双向揭示/不挖孔）、
+  `WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、`KxThemeSwitchButton.cs` 注释、`agent-index` overrides + 重建索引。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 与 `dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 实机 `00_ExeBuild\RFIDPostPro.exe` 真机鼠标点击顶栏主题按钮抓帧（10~15ms 间隔裁按钮 120×120 区域 + 70ms 间隔整窗）：
+  - **浅→深（收缩）**：按钮中心亮度在 0~约 690ms 全程保持约 241（旧浅色月亮，无提前变深）；四周深色新主题向圆心收拢，
+    收缩结束覆盖层移除后露出深色太阳，界面完整。
+  - **深→浅（扩散）**：约 143ms 按钮区域亮起，光波边界外扩，约 560ms 铺满浅色；结束后配置回 `"light"`、无覆盖层残留。
+- 快速连点打断上一轮（代际号保护）正常；`kx_ui_index.py --check` PASS、`kx_ui_audit.py src --strict` 0 命中 PASS。
+- 版本号 1.0.4 → 1.0.5（csproj / `MainViewModel` 兜底 / README 徽章 / AGENTS / Docs 本总纲）。
+
+## [1.0.4] — 2026-12-30 主题切换双向揭示：浅→深反向收缩 + 深→浅正向扩散
+
+### 变更
+
+- **主题切换揭示过渡改为双向**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.7 → V2.11.8，`WPF/Views/KxThemeRevealTransition.cs`）：
+  - `TryPlayForApplication(Action applyTheme, Func<Color>? accentColorProvider = null, bool converge = false)` 与
+    `TryPlay(..., bool converge = false)` 新增可选第三参 `converge`：`false`（默认）= 正向扩散（深→浅，透明孔从按钮圆心向外推开旧图）；
+    `true` = 反向收缩（浅→深，旧图圆从窗口四周向按钮圆心收拢消失，露出新主题）。
+  - 宿主 `ThemeService.Apply` 按方向传 `converge: dark`：切深色（月亮→太阳）反向收缩、切浅色（太阳→月亮）正向扩散，
+    两个方向的揭示几何与按钮月相形变保持对称。
+  - **收缩模式实现**（v1.0.5 已改为不挖按钮孔，见顶部 1.0.5 节）：覆盖层 `Image` 加 EvenOdd 复合 `Clip`（全屏矩形 − 按钮透明圆孔 `clearRadius = start * SolidEdgeStart`），
+    按钮轮廓内始终可见新主题下的形变；径向遮罩渐变与扩散镜像（中心不透明 → `SolidEdgeStart` → 多档 alpha 衰减 → 外缘透明），
+    初始半径 = `endRadius`（全窗不透明旧图），缩至 `clearRadius` 时旧图不透明区全部落进按钮孔、彻底消失。
+  - **半径轨道倒放**：`CreateRadiusTrack` 新增 `converge` 分支——扩散 `start → leadInEnd`（前 140ms `QuadraticEase EaseOut`）`→ endRadius`（后 420ms `SineEase EaseInOut`）；
+    收缩倒放 `endRadius → leadInEnd`（前 420ms `SineEase EaseInOut`）`→ clearRadius`（最后 140ms `QuadraticEase EaseIn`）。
+    主色柔光带共用同一轨道、初始半径 `converge ? endRadius : start`；收缩时柔光透明度从 0 渐入后随尾段淡出（避免首帧四角突现紫光），
+    扩散保持原淡出。仍禁用 `DropShadowEffect`；`ThemeService.Apply` 同步链与配置 `Task.Run` 异步落盘不变。
+- 文档/索引同步：库 `CHANGELOG.md`、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、`KxThemeSwitchButton.cs` 头部接线示例、
+  `agent-index/cards/wpf/KxThemeRevealTransition.md`、`agent-index/overrides.json` + 重建索引；
+  宿主 `AGENTS.md`（版本号与主题揭示坑位行）、`README.md`（版本徽章与主题说明）、`Docs/00_项目总纲.md` 本节。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 与 `dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 实机 `00_ExeBuild\RFIDPostPro.exe` 真机点击顶栏主题按钮抓帧（`reveal_frames` / `reveal_back`）：
+  - **浅→深（收缩）**：约 267ms 四周先露深色新主题、中央旧浅色圆向按钮收拢；约 492ms 残留浅色圆环环绕按钮（按钮孔 Clip 挖空、太阳图标清晰可见）；
+    约 728ms 全深色、无旧图残留，最终界面完整。
+  - **深→浅（扩散）**：约 283ms 按钮外圈紫色柔光晕蓄力；约 471ms 径向光波外扩中段；约 664ms 基本满浅色 + 边界柔光带；结束后配置回 `"light"`、界面完整。
+- `kx_ui_index.py --check` 67/67 PASS，`kx_ui_audit.py src --strict` 0 命中 PASS。
+- 版本号 1.0.3 → 1.0.4（csproj / `MainViewModel` 兜底三处 / README 徽章 / AGENTS / Docs 本总纲）。
+
 ## [1.0.3] — 2026-12-30 主题切换揭示动效融合修复：从按钮轮廓起跳、与月相形变同拍
 
 ### 修复

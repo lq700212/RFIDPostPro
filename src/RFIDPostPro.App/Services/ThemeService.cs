@@ -54,14 +54,18 @@ namespace RFIDPostPro.App.Services
 
             try
             {
-                // 真正切换主题时，如果主窗可见就先播"从按钮扩散"的揭示过渡（库 KxThemeRevealTransition）：
-                // 旧主题快照盖住新界面、遮罩从顶栏主题按钮中心把旧图推开。
+                // 真正切换主题时，如果主窗可见就先播圆形揭示过渡（库 KxThemeRevealTransition）：
+                // · 浅→深（月亮→太阳，dark=true）：反向收缩——浅色旧图从四周收回主题按钮圆心，
+                //   深色新主题先从窗口四周露出；
+                // · 深→浅（太阳→月亮，dark=false）：正向扩散——旧图从按钮圆心向外推开，
+                //   浅色新主题从按钮处涌出。
                 // 启动阶段主窗尚未构造 / 最小化 / 找不到合适窗口时 TryPlayForApplication 返回 false，
                 // 直接换字典（启动不能有动画）。
                 if (dark != IsDark
                     && KxThemeRevealTransition.TryPlayForApplication(
                         () => ApplyCore(dark),
-                        ResolveRevealAccentColor))
+                        ResolveRevealAccentColor,
+                        converge: dark))
                 {
                     return;
                 }
