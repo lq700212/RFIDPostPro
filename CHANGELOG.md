@@ -6,6 +6,23 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.3] — 2026-12-30 主题切换揭示动效融合修复：从按钮轮廓起跳、与月相形变同拍
+
+### 修复
+
+- **主题切换圆形揭示"像从右上角拉窗帘、按钮自身被旧图盖住"的观感问题**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.6 → V2.11.7，`WPF/Views/KxThemeRevealTransition.cs`）：
+  - **起点改到按钮轮廓**：起始透明孔按 `KxThemeSwitchButton` 实际尺寸 + 1px 余量反推遮罩半径（`(按钮半径 + 1) / 0.86`，找不到按钮/公开 `TryPlay` 退回 `DefaultStartRadius=16`），圆心透明区全程覆盖按钮；旧主题快照不再盖住按钮，月亮↔太阳形变与涟漪在新主题下完整可见，成为扩散光波的起点。
+  - **总时长 560ms 两段式与按钮同拍**：前 140ms 贴按钮蓄力晕开（透明孔约 14 → 43px，`QuadraticEase EaseOut`，对应按钮"注墨/收光"阶段；旧版 560ms `CubicEase EaseOut` 起手一帧就掀开半屏，是"拉帘感"来源），随后 420ms `SineEase EaseInOut` 平缓加速铺满窗口并柔收。
+  - **取消硬边三层描边圆环，改为贴边主色柔光带**：铺满层 `Rectangle` + `RadialGradientBrush`（相对半径 78%~100%、峰值 alpha 110 的光带），半径与遮罩共用同一套关键帧轨道同步扩散、后段淡出；`SolidEdgeStart` 0.96 → 0.86（14% 宽柔边、多档 alpha 近似 S 曲线）。仍禁 `DropShadowEffect`；`ThemeService.Apply` 同步链与配置 `Task.Run` 异步落盘不变。
+- 库文档/索引同步：库 `CHANGELOG.md`、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、`agent-index/cards/wpf/KxThemeRevealTransition.md`、`agent-index/overrides.json` + 重建索引（类 67、别名覆盖 67/67）；宿主 `AGENTS.md` 坑位行、`Docs/00_项目总纲.md`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` / `dotnet build tools\UiShot\UiShot.csproj` 0 error；
+- `tools/UiShot --live` 真实鼠标点击顶栏主题按钮抓帧（30ms 间隔）：浅→深 / 深→浅双向，0~140ms 按钮轮廓内月相形变 + 小范围光晕蓄力，随后光波边界单调外扩，约 560ms 收尾，按钮全程在新主题透明孔内可见、无覆盖层残留；
+- `kx_ui_index.py --check` 67/67 PASS，`kx_ui_audit.py src --strict` 0 命中 PASS；
+- 版本号 1.0.2 → 1.0.3（csproj / `MainViewModel` 兜底三处 / README 徽章 / AGENTS / Docs 本总纲）。
+
 ## [1.0.2] — 2026-12-29 主题切换圆形揭示过渡（核心下沉到库 KxThemeRevealTransition）
 
 ### 变更

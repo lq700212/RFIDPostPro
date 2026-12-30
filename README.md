@@ -9,7 +9,7 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-1.0.2-A78BFA)
+![Version](https://img.shields.io/badge/version-1.0.3-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
@@ -30,7 +30,7 @@
 | ![](Docs/images/desktop/01_overview.png)<br><sub>运行总览（含首屏实时日志）</sub> | ![](Docs/images/desktop/02_devices.png)<br><sub>设备与通讯</sub> |
 | ![](Docs/images/desktop/03_stations.png)<br><sub>工位映射</sub> | ![](Docs/images/desktop/04_records.png)<br><sub>数据查询</sub> |
 | ![](Docs/images/desktop/05_diagnostics.png)<br><sub>调试助手（通信体检 + 报文抓包，dev / admin）</sub> | ![](Docs/images/desktop/05b_diagnostics_mes.png)<br><sub>调试助手 › MES 上报分段：手动上报并显示 MES 回复原文</sub> |
-| ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> | 深 / 浅双主题圆形扩散切换（核心在库 `KxThemeRevealTransition`），弹窗与卡片同步换肤，无需重启 |
+| ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> | 深 / 浅双主题切换：从顶栏主题按钮轮廓起跳的光波扩散揭示（核心在库 `KxThemeRevealTransition`），弹窗与卡片同步换肤，无需重启 |
 
 天线感应灯墙（现场测试，所有角色含未登录可用；不依赖抓包开关）：拿标签靠近天线，对应口亮灯并保持几秒；
 绿=有效载体（`有效 X0028`），橙=其他（非载体，不生成记录也不上报），灰=轮询正常但空读，红=轮询异常，暗=未启用/未映射，设备离线时整组标红。
