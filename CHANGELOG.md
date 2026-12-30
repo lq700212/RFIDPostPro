@@ -6,6 +6,41 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.10] — 2026-12-30 主题按钮深→浅改版：光芒向外扩散缩短 + 太阳圆同步放大成满月
+
+### 变更
+
+- **改版主题按钮深→浅（太阳→月亮）形变动画**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.13 → V2.11.14，
+  `WPF/Views/SunMoonGlyph.cs` / `KxThemeSwitchButton.cs` / `KxThemeRevealTransition.cs` / `Themes/Generic.xaml`）：
+  - 用户口径：光芒不再往回收，改为向外发射；太阳圆同时放大，光芒外扩时越来越短、圆越来越大，
+    圆达到满月大小时光芒刚好短到消失，随后圆再变为月牙。
+  - `SunMoonGlyph.OnRender` 删除旧 `RaySwell` 中段外冲包络：`RayProgress` 改「光芒外扩进度」，
+    `spread = 1 - rays`，内端 `inner = (9 + 4*spread)*scale`、外端 `outer = (11 + 2*spread)*scale`
+    （`progress=1` 严格 r9~r11 静态太阳不变；`progress→0` 内端 r9→r13、外端 r11→r13，长度 2→0 线性缩短，
+    在 `RayFadeRadius = 13` 归零不画）。
+  - `PlayToMoonAsync`（深→浅）改两段：① `RayProgress 1→0` 与 `Radius 4→9` 同段并行 0.46s
+    （同用 `SineEase InOut`，圆到满月 R9 时 RayProgress 同步归零、光芒刚好消失）→
+    ② `Phase 0→1` 0.46~0.64s 0.18s `SineEase InOut`。
+  - `PlayToSunAsync`（浅→深）为严格时间倒放：① `Phase 1→0` 0.00~0.18s →
+    ② `Radius 9→4` 与 `RayProgress 0→1` 同段并行 0.18~0.64s（光芒从 r13 由零长出并向内聚拢恢复 r9~r11）。
+  - `SwitchDurationSeconds = RaySegmentSeconds(0.46) + ShapeSegmentSeconds(0.18) = 0.64`（原 0.82s）。
+  - `KxThemeRevealTransition`（揭示仍 560ms）与 `KxThemeSwitchButton` 注释同步为按钮总形变 0.64s / 连续形变；
+    `Themes/Generic.xaml` 注释同步；库版本 2.11.14。
+
+### 已验证
+
+- 构建：`Kaleidoscope.UI`（net472）/ `RFIDPostPro.App` / `UiShot` 均 0 error；
+  `kx_ui_index.py --build`、`--check` 退出码 0（类 67｜样式键 172｜别名覆盖 67/67）；
+  `kx_ui_audit.py src --strict` PASS（0 命中，退出码 0）。
+- 真机逐帧目检（`00_ExeBuild\RFIDPostPro.exe`，2560×1440，BitBlt 92×66 小区域约 7ms/帧连续抓帧、放大 4× 抽帧）：
+  - 深→浅：太阳 R4 + 8 条光芒 → 光芒向外扩散并越来越短、太阳圆同步放大（同一 `SineEase InOut`）→
+    约 0.46s 圆到满月 R9、光芒在 r13 缩尽消失（不提前消失）→ 0.46~0.64s 满月变月牙，之后稳定；
+    全程线描无填充，静态太阳/月亮外观不变。
+  - 浅→深：0~0.18s 月牙→满月 → 0.18~0.64s 圆 R9→R4 + 光芒从 r13 由零长出并向内聚拢恢复 r9~r11
+    （严格时间倒放）；揭示覆盖层（560ms）结束后按钮继续完成剩余形变，衔接无跳变。
+  - `Ui.Theme` 回写：点击后 `00_ExeBuild\appsettings.json` 的 `Ui.Theme` 正确写为 `light`
+    （验收后保持 `light`，测试进程已关闭）。
+
 ## [1.0.9] — 2026-12-30 主题按钮太阳光芒动画加长：光芒段 0.18s → 0.46s + 中段外冲包络，收起/发散清晰可见
 
 ### 变更
