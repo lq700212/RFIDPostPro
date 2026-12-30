@@ -6,6 +6,38 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.11] — 2026-12-31 主题揭示过渡修浅→深收尾浅色圆盘 + 同步阻塞/收尾驻留优化
+
+### 变更
+
+- **升级子模块 `Kaleidoscope.UI` WPF 线 V2.11.17 → V2.11.18**（`KxThemeRevealTransition`；
+  宿主 `ThemeService.Apply` 调用链不变，仍走 `TryPlayForApplication(() => ApplyCore(dark), ResolveRevealAccentColor, converge: dark)`）：
+  - 修复浅→深（收缩）收尾按钮区残留一整块旧浅色圆盘：按钮投影改为新旧两套 stage
+    （旧：旧快照底色 + 旧前景色；新：新快照底色 + 新前景色），按揭示遮罩权重逐像素混合；
+    `BeginFinish` 与收尾驻留强制使用新主题 stage（`RenderButtonNewOnly`），不再按收缩终态半径重涂旧 stage；
+  - 收尾驻留 `FinishTailMs` 300ms → 120ms，仅在真实按钮形变 DP 仍在变化时才重渲镜像并局部提交
+    （形变走完即零工作）；`UpdateRingCore` 环带完全在窗口外时早退；
+  - 性能：`SampleButtonFill` 由 8 次单像素 `CopyPixels` 改为一次矩形 `CopyPixels`；
+    换肤后拍新快照前的 `UpdateLayout()` 保留（`DynamicResource` 延迟求值，删掉会让新快照仍为旧主题、
+    整段揭示只播旧图、结束才瞬间变色，实测修复后恢复过渡可见）；
+  - 降级路径 `WpfRevealSession` 按钮投影同步改为新旧双层 stage（旧层按半径线性淡出）。
+  - 揭示 560ms 与按钮形变 0.64s 的节奏、两方向互为倒放的口径不变。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q` 0 error（仅既有警告）；
+  `kx_ui_index.py --build/--check` PASS（类 67｜样式键 172｜别名覆盖 67/67）；
+  `kx_ui_audit.py src --strict` PASS（0 命中）。
+- 真机耗时（1800×1030 物理快照 @125% DPI，临时打点测量后已删除）：
+  - 浅→深同步阻塞约 `136ms`（含必要的 `UpdateLayout` ~23ms）；深→浅 `97.4ms`；
+  - 回归修复：曾试删 `UpdateLayout()` 导致新快照仍拍到旧主题（old/new 中心像素同为 `#12203A`），
+    真机抓帧全程旧色、结束瞬间直接变深色；恢复后新旧快照各异，真机抓帧可见收缩过渡帧；
+  - 动画期每帧合成 work 中位：环带 0.8ms / 按钮 stage 0.4ms / `Present` 0.8ms；帧间隔中位 16.0ms；
+  - 收尾驻留实测约 126~133ms，按钮形变走完后驻留期 work 恒 0.0ms。
+- 真机逐帧抓帧（浅→深，按钮区 32×32 每 16ms 抓帧）：浅色阶段按钮底色正常，进入深色后统一变为
+  `(10,10,19)` 并渐变至悬停深色 `(32,28,51)`，无旧浅色圆盘残留。
+- `tools\UiShot` 全页离屏渲染正常，`Docs/images/desktop/*.png` 已重生成。
+
 ## [1.0.10] — 2026-12-30 主题按钮深→浅改版：光芒向外扩散缩短 + 太阳圆同步放大成满月
 
 ### 变更
