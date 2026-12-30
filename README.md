@@ -9,11 +9,11 @@
 ![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.7.2-512BD4)
 ![WPF](https://img.shields.io/badge/UI-WPF-0C54C2)
 ![C%23](https://img.shields.io/badge/C%23-8.0-239120)
-![Version](https://img.shields.io/badge/version-1.0.5-A78BFA)
+![Version](https://img.shields.io/badge/version-1.0.9-A78BFA)
 
 面向 RFID 产线的数据采集上位机，运行在 Win10/11 工控机上。
 默认按 6 台读写器、48 个天线口、24 个产线工位（每站 2 个读点）配置：产线标识 `41` + 站号 = 工位号 `4101`~`4124`，
-同一站首读点（进站）`41XX`、次读点（出站）`41XX_1`，只有一个启用读点的站（7、10 号站）直接 `41XX`；支持深 / 浅双主题热切换（点击顶栏主题按钮时圆形揭示过渡：深→浅从按钮向外扩散，浅→深从四周向按钮圆心收缩且按钮全程保持旧外观，收完才变深）。
+同一站首读点（进站）`41XX`、次读点（出站）`41XX_1`，只有一个启用读点的站（7、10 号站）直接 `41XX`；支持深 / 浅双主题热切换（点击顶栏主题按钮时圆形揭示过渡：深→浅从按钮向外扩散，浅→深从四周向按钮圆心收缩，收缩时旧图上方叠旧按钮区底色 + 独立太阳/月亮图标镜像（旧前景色），按钮三段形变在旧背景上逐帧可见、收完才露出新主题；按钮太阳↔月亮三段连续形变全程线描无填充，圆/月相段各 0.18s、光芒段 0.46s（总 0.82s），光芒中段带外冲包络，深→浅 收光芒→圆放大成满月→变月牙，浅→深 月牙→满月→缩小→发散光芒）。
 **结构参数可配**：每台天线口数 1~32、工位号格式（正则）、设备台数与连接方式、天线→工位映射
 （「批量建线」一次生成）都在界面里改；换 42/43 产线只改批量建线起始工位号（`4201` / `4301`）或逐口工位号，不改代码；整套配置可用「项目档案」导出/导入 `.rfidproj` 搬到另一条线。
 
@@ -30,7 +30,7 @@
 | ![](Docs/images/desktop/01_overview.png)<br><sub>运行总览（含首屏实时日志）</sub> | ![](Docs/images/desktop/02_devices.png)<br><sub>设备与通讯</sub> |
 | ![](Docs/images/desktop/03_stations.png)<br><sub>工位映射</sub> | ![](Docs/images/desktop/04_records.png)<br><sub>数据查询</sub> |
 | ![](Docs/images/desktop/05_diagnostics.png)<br><sub>调试助手（通信体检 + 报文抓包，dev / admin）</sub> | ![](Docs/images/desktop/05b_diagnostics_mes.png)<br><sub>调试助手 › MES 上报分段：手动上报并显示 MES 回复原文</sub> |
-| ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> | 深 / 浅双主题切换：从顶栏主题按钮轮廓起跳的光波扩散揭示（深→浅）/ 四周向按钮收缩（浅→深，核心在库 `KxThemeRevealTransition`），弹窗与卡片同步换肤，无需重启 |
+| ![](Docs/images/desktop/07_overview_light.png)<br><sub>浅色主题（`Ctrl+D` 热切换）</sub> | 深 / 浅双主题切换：从顶栏主题按钮轮廓起跳的光波扩散揭示（深→浅）/ 四周向按钮收缩（浅→深，核心在库 `KxThemeRevealTransition`），按钮太阳↔月亮三段连续形变全程线描无填充（光芒段 0.46s 带中段外冲，总 0.82s），弹窗与卡片同步换肤，无需重启 |
 
 天线感应灯墙（现场测试，所有角色含未登录可用；不依赖抓包开关）：拿标签靠近天线，对应口亮灯并保持几秒；
 绿=有效载体（`有效 X0028`），橙=其他（非载体，不生成记录也不上报），灰=轮询正常但空读，红=轮询异常，暗=未启用/未映射，设备离线时整组标红。

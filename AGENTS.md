@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.9**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本。**v0.0.78 起库为 V2.11.8**：完整性校验按项目隔离（构建期注入清单 header 与验签公钥）、放行票据（主判定令牌化）+ 反调试补强、PLC 协议语义层下沉 native（序号 25~30，本项目未用）；宿主适配见「授权门禁与原生授权核」 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.11**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本。**v0.0.78 起库为 V2.11.8**：完整性校验按项目隔离（构建期注入清单 header 与验签公钥）、放行票据（主判定令牌化）+ 反调试补强、PLC 协议语义层下沉 native（序号 25~30，本项目未用）；宿主适配见「授权门禁与原生授权核」 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -396,7 +396,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 界面文案整片空白、不是中文原文 | 新增的 `{loc:Loc 'xxx'}` 键没进语言包（`_keys.json` 未重建 / 语言包缺条）。`DynamicResource` 找不到键时**变空值**，不会回落原文 | 加文案后必须 `python tools\i18n\build_keys.py` → 补 7 个语言包 → `verify_packs.py` 全 PASS |
 | 离屏截图里所有文案都是空白 | UiShot 没有走 `App.xaml.cs` 启动链，`Loc.Initialize` 没被调用，资源里没有语言键 | harness 里补 `Loc.Initialize(host.Settings.Ui.Language)`（`tools/UiShot/Program.cs`） |
 | `KxLiquidGlassBar` 整条看不见 | 它是 `Panel`，`MeasureOverride` 累加子项 `DesiredSize`；放在 `Width="Auto"` 的 Grid 列里且子项宽度未定时，会量出 0 | 放进 `Auto` 列前先确认子项内容能算出宽度；**不要**给整条或子项写死 `Width`（长文案会被裁成空白） |
-| 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画"满月"（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
+| 点主题按钮后页面要等一下才变色、像卡了一下 | ① `KxThemeSwitchButton` 浅→深原来等到动画中段（0.28s 后）才换字典；② `ApplyTheme` 里同步写 `appsettings.json` + 日志 flush（首次实测 ~50ms）；③ 还顺手刷了与主题无关的 `Settings.RefreshFromHost()`（读文件/验签） | 换肤点放在点击第一拍（动画继续播）；配置落盘一律 `Task.Run`；换肤路径只做换字典 + 顶栏文案，不做 IO / 不刷无关页 |
 | 登录后人物图标和账号名看不出权限 | 统一用品牌紫 `PrimaryBrush`，三档角色没有区分 | 顶栏按 `AccountRoleTone` 分支着色（`DynamicResource`，禁用 VM 画刷快照）：普通=灰 `Muted`、管理员=蓝 `Info`、最高权限=橙 `Warn`；修改密码弹窗/用户管理的角色胶囊同一口径 |
 | 权限不同、区块多少不同的弹窗底部总有一大块空白（如用户管理非 dev 看不到"添加用户"） | 窗口写死 `Height`，内容少了也照样占满 | 内容高度随权限/数据变化的弹窗用 `Width` 固定 + `SizeToContent="Height"`，不要靠 `VerticalAlignment=Center` 把空白摊到上下 |
 | 弹窗右上角 × 悬停是浅蓝、不是宿主配的红色 | 库 `TitleBar` 三钮只设了 `Background`，WPF 默认 Button 模板由系统主题画 hover chrome，红色被压在下面 | 通讯库 V2.6.4 起三钮自带最小 `ControlTemplate`（Border + ContentPresenter + TemplateBinding），**不要删这段模板**；自己写系统钮同理，必须给模板 |
@@ -464,7 +464,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `tools/UiShot` 一启动就抛「未找到字段 RecordsViewModel._all」 | v0.0.70 记录改为 SQLite 后 `DemoSeeder.SeedRecords` 仍在写已删除的内存 `_all` | `SeedRecords` 改走 `host.ReadRecords.EnqueueInsert` 写 harness 自己的 `data\read-records.db`（启动前删除旧库、写后等 `Query().TotalCount >= 280`）再调真实 `DoQuery`；不要再去反射旧字段（v0.0.71） |
 | 工位映射表保存后天线感应灯墙仍显示旧工位号 / 读点名 / 启用状态，离开重进也不变 | 灯墙只在 `_host.Settings` 对象引用变化时重建；映射 / 设备 / 通用配置保存都是原地改字段再 `SaveConfigOnly`，引用不变 | `AppHost.ConfigRevision`（`SaveConfigOnly` 与成功 `TryApplySettings` 递增）；`AntennaSenseViewModel.NeedsRebuild()` 同时比 `Settings` 引用与修订号，`OnNavigatedTo` / `OnTick` 共用该判据重建；以后"快照配置"的页面判变更不要只比引用（v0.0.72） |
 | 灯墙把非本线标签（ASCII `CUX…` 等）也亮成绿色并显示 EPC 短写，现场误以为该站有货 | `TagObserved` 在 `TagPipeline` 之前发出（只代表物理层读到）；灯格没按载体号口径区分，`CarrierText` 解析失败还回落到 EPC 短写 | `AntennaSenseViewModel.HandleObserved` 用 `CarrierParser.TryParse` 判定：成功且 `carrierId` 非空 = 有效载体（`Lit` 绿，`有效 X0028`）；失败/超限/空 = 其他（非载体）（`NonCarrier` 橙，「其他（非载体）」，不生成记录也不上报）；灯格正文不再显示 EPC 短写（原始 EPC 留在悬停与最近感应列表），汇总另计橙色「其他（非载体）N 口」；`Refresh` 中 `lit` 分支按 `_lastIsCarrier` 输出 `Lit`/`NonCarrier`，切语言由 `RefreshLanguage` 逐层重算（v1.0.1） |
-| 点顶栏主题按钮要"扩散/收缩"换色，且不能卡顿 / 闪帧 / 留残影 | 瞬间换字典生硬；自写揭示易拍错捕获源、用 `DropShadowEffect` 拖慢动画、连续点击叠层或旧回调误删新层、离屏截图拍到半截动画；**旧版从 0 半径 + EaseOut 起手掀半屏 + 快照盖住按钮 = "从右上角拉窗帘"且按钮自身动画看不见**；浅→深若也向外扩散，深底上旧浅色图会大面积白闪；**收缩若挖按钮透明孔（EvenOdd Clip）按钮会提前露出深色，实机反馈突兀** | 统一用库 `Kaleidoscope.UI.Views.KxThemeRevealTransition`（V2.11.9）：宿主传换肤回调与方向 `TryPlayForApplication(() => ApplyCore(dark), ResolveRevealAccentColor, converge: dark)`（库自动找可见 `KxThemeSwitchButton` 做圆心、不依赖 x:Name，库内不碰宿主键；光晕色宿主经可选参数传 `BtnPrimaryBrush`→`PrimaryBrush`→`#7C3AED`）；**深→浅正向扩散（`converge:false`，透明孔从按钮轮廓向外把旧图推开、按钮月相形变全程可见）**、**浅→深反向收缩（`converge:true`，不挖按钮孔、旧图完整覆盖整窗含按钮，按钮全程保持旧浅色外观，外圆收到按钮圆心 `ConvergeEndRadius=0.5` 后移除覆盖层才露出新深色太阳）**；捕获源拍 `Window.Content`（含底色 Border，不拍内部透明 Grid）；**扩散起始透明孔包住按钮轮廓（按钮半径 + 1px，反推遮罩半径），总 560ms 两段式（扩散前 140ms 贴按钮蓄力晕开 + 后 420ms `SineEase EaseInOut` 铺满柔收；收缩倒放：前 420ms 收近 + 最后 140ms `QuadraticEase EaseIn` 收束到按钮圆心），柔边 0.86、边界用同步移动的 `RadialGradientBrush` 主色柔光带（不要硬描边圆环，收缩时柔光从 0 渐入后淡出）**，**禁用 `DropShadowEffect`**（会全窗位图化）；连续点击自动先清上一轮 + 代际号防误删；`MainWindow.OnClosed` 与 `tools/UiShot` 离屏截图前调 `CancelCurrent()`；主窗未显示/最小化/捕获失败返回 false 直接换肤不播动画；`ApplyCore` 只换字典，配置落盘保持 `Task.Run` 异步（v1.0.5 / 库 V2.11.9） |
+| 点顶栏主题按钮要"扩散/收缩"换色，且不能卡顿 / 闪帧 / 留残影 | 瞬间换字典生硬；自写揭示易拍错捕获源、用 `DropShadowEffect` 拖慢动画、连续点击叠层或旧回调误删新层、离屏截图拍到半截动画；**旧版从 0 半径 + EaseOut 起手掀半屏 + 快照盖住按钮 = "从右上角拉窗帘"且按钮自身动画看不见**；浅→深若也向外扩散，深底上旧浅色图会大面积白闪；**收缩若挖按钮透明孔（EvenOdd Clip）按钮会提前露出深色，实机反馈突兀** | 统一用库 `Kaleidoscope.UI.Views.KxThemeRevealTransition`（V2.11.9）：宿主传换肤回调与方向 `TryPlayForApplication(() => ApplyCore(dark), ResolveRevealAccentColor, converge: dark)`（库自动找可见 `KxThemeSwitchButton` 做圆心、不依赖 x:Name，库内不碰宿主键；光晕色宿主经可选参数传 `BtnPrimaryBrush`→`PrimaryBrush`→`#7C3AED`）；**深→浅正向扩散（`converge:false`，透明孔从按钮轮廓向外把旧图推开、按钮太阳/月亮形变全程可见）**、**浅→深反向收缩（`converge:true`，不挖按钮孔、旧图完整覆盖整窗，V2.11.12 起在旧图上方叠「旧按钮区 22px 底色圆片 + 独立 `SunMoonGlyph` 图标镜像（旧前景色，Phase/Radius/RayProgress 绑定真实图标）」，按钮三段形变在旧背景上逐帧可见且不提前露新主题深色圆壳；外圆收到按钮圆心 `ConvergeEndRadius=0.5` 后移除覆盖层才露出新深色太阳；不要用 `VisualBrush(button)` 镜像整个按钮，换肤后 chrome 变新色会出现白底灰框，且 Absolute Viewbox 相对 Visual 根会取错空白）**；捕获源拍 `Window.Content`（含底色 Border，不拍内部透明 Grid）；**扩散起始透明孔包住按钮轮廓（按钮半径 + 1px，反推遮罩半径），总 560ms 两段式（扩散前 140ms 贴按钮蓄力晕开 + 后 420ms `SineEase EaseInOut` 铺满柔收；收缩倒放：前 420ms 收近 + 最后 140ms `QuadraticEase EaseIn` 收束到按钮圆心），柔边 0.86、边界用同步移动的 `RadialGradientBrush` 主色柔光带（不要硬描边圆环，收缩时柔光从 0 渐入后淡出）**，**禁用 `DropShadowEffect`**（会全窗位图化）；连续点击自动先清上一轮 + 代际号防误删；`MainWindow.OnClosed` 与 `tools/UiShot` 离屏截图前调 `CancelCurrent()`；主窗未显示/最小化/捕获失败返回 false 直接换肤不播动画；`ApplyCore` 只换字典，配置落盘保持 `Task.Run` 异步（v1.0.9 / 库 V2.11.13：按钮总形变 0.82s、光芒段 0.46s，揭示 560ms 先结束，按钮在揭示后继续完成剩余光芒/月相形变，镜像与真实图标同 DP 无缝衔接） |
+| 主题按钮太阳↔月亮形变生硬（交叉淡入淡出 / 月亮中途变成实心色块） | 旧版用太阳层 + 月亮层各自 FadeTo/ScaleTo 交叉过渡、月亮又用 `FillOpacity` / `StrokeOpacity` 做"注墨/抽墨"空心↔实心，观感跳变且中途出现实心月亮 | 统一用 `SunMoonGlyph`（太阳圆/满月/月牙/8 光芒同一个纯描边图形，无填充层、无图层交叉），`KxThemeSwitchButton` 按严格顺序三段链式形变、每段终点 = 下一段起点：深→浅 = 收光芒 RayProgress 1→0（0.46s `QuadraticEase EaseIn`，先外冲再收回）→ 太阳圆放大成满月 Radius 4→9（0.18s）→ 满月变月牙 Phase 0→1（0.18s）；浅→深 = 月牙→满月 Phase 1→0（0.18s）→ 满月缩成太阳圆 Radius 9→4（0.18s）→ 发散光芒 RayProgress 0→1（0.46s `QuadraticEase EaseOut`，先甩出再落位）；`OnRender` 光芒叠中段外冲包络 `RaySwell=4.4`（`outer = (4 + 7*rays + RaySwell*sin(π·rays)) * scale`，`rays=0` 不画、`rays=1` 严格 r9~r11 静态太阳/月亮外观不变，中段外端冲到约 r12.5）；总 0.82s（0.18×2 + 0.46），点击瞬间换肤起手；不要再给月亮加填充、恢复交叉淡入淡出或把光芒段缩回 0.18s（v1.0.9 / 库 V2.11.13） |
 
 ## 已知通讯坑位（血泪，改连接/重连/抓包之前先读）
 
@@ -585,7 +586,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 | 控件 | 用途 | 宿主需要给的东西 |
 | --- | --- | --- |
-| `<ui:KxThemeSwitchButton>` | 深/浅主题开关（月亮↔太阳形变，0.44s） | `IsDarkTheme` 双向绑定 + 配色五件套 |
+| `<ui:KxThemeSwitchButton>` | 深/浅主题开关（太阳↔月亮三段连续形变，全程线描无填充，圆/月相段各 0.18s、光芒段 0.46s 带中段外冲，共 0.82s） | `IsDarkTheme` 双向绑定 + 配色五件套 |
 | `<ui:KxRefreshButton>` | 刷新当前页（图标转一圈，不扫光弧） | `Command` + 配色五件套 |
 | `<ui:KxPairPhoneButton>` | 手机扫码配对（图标摇摆） | `Command` + 配色五件套 |
 | `<ui:KxSettingsButton>` | 设置菜单（字体齿轮字形 MDL2 E713：点击 Spin 从当前角转一圈 + 悬停预转一个齿距 45°） | `Click` + 配色五件套 |
@@ -597,7 +598,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 - **配色五件套**：`Foreground` / `HoverForeground` / `GlowBrush` / `RingBrush` / `RippleBrush`。
   库默认走 `Brush.Shell.*` 键板；本项目用自己的方案 E 键板（未合并库键板），所以每个按钮都要显式覆盖，
   否则 `DynamicResource` 找不到键会退成默认黑色。
-- `MoonPhaseGlyph` 是主题按钮的内部图形，不要单独实例化；需要月相图形时说明场景特殊，先看控件是否已覆盖。
+- `SunMoonGlyph` 是主题按钮的内部图形（太阳/满月/月牙/光芒同一个纯描边图形），不要单独实例化；需要太阳/月亮图形时说明场景特殊，先看控件是否已覆盖。
 - 顶栏在 `WindowChrome` 的拖动区内，**每个可点击控件**都要加
   `sh:WindowChrome.IsHitTestVisibleInChrome="True"`（本项目的主题/设置/三个窗口钮已加）。
 
@@ -609,7 +610,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `KxShellDefaults.UseContentClip` | `App.OnStartup` 设 `true`——**弹窗四角全圆的唯一开关**（Border 圆角不裁子元素，库给内容挂圆角 Clip）。新增弹窗自动继承，**不要自己写裁剪代码** |
 | `KxShellDefaults.ShadowMargin` | 保持库默认 14（投影留白，`Fx.WinShadow` 落在留白里才完整），**不要改成 0** |
 | `ChromeBorderlessWindow` | 主窗口（无边框 + 最大化工作区修正 + 库自带根框圆角 Clip） |
-| `KxThemeSwitchButton` | 顶栏深/浅主题开关 |
+| `KxThemeSwitchButton` | 顶栏深/浅主题开关（太阳↔月亮三段连续形变全程线描无填充，光芒段 0.46s + 中段外冲包络，`SunMoonGlyph` 只画描边） |
 | `KxSettingsButton` | 顶栏设置按钮（V0.0.30 起，V0.0.31 改字体齿轮字形）：32px 圆壳 + 字体齿轮字形（`Segoe MDL2 Assets` U+E713、16px）+ 点击 Spin（从当前角续转一圈）+ 悬停预转一齿距（45°）。宿主给配色五件套 + `Click`；菜单展开高亮用 `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger 只改 `Foreground`。字形与动效由库 V2.10.1 定稿，不要在宿主覆盖图标 |
 | `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
 | `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽。Popup 定位原点在**含留白的外框**，要恢复无留白时代可见卡片的位置必须把偏移减去留白（`SettingsPopup`: `-343/6` → `-379/-30`，各减 36）；沿用原值会让卡片右下偏 36px、离按钮太远。`SettingsPopup` 已接入，后续新 Popup/浮层一律用它 |
@@ -637,7 +638,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v1.0.5**（2026-12-30 起；主题切换双向揭示：浅→深反向收缩（四周向按钮圆心收拢、不挖按钮孔、按钮保持旧外观收完才变深）+ 深→浅正向扩散，库 WPF 线 V2.11.9）。
+- 当前版本 **v1.0.9**（2026-12-30 起；主题按钮太阳光芒动画加长：光芒段单独 0.46s + 中段外冲包络，圆/月相段各 0.18s，总 0.82s；揭示过渡保持 560ms 先结束、按钮在揭示后继续完成剩余光芒/月相，库 WPF 线 V2.11.13）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），

@@ -6,6 +6,143 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.9] — 2026-12-30 主题按钮太阳光芒动画加长：光芒段 0.18s → 0.46s + 中段外冲包络，收起/发散清晰可见
+
+### 变更
+
+- **优化主题按钮太阳光芒收起/发散动画**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.12 → V2.11.13，
+  `WPF/Views/SunMoonGlyph.cs` / `KxThemeSwitchButton.cs` / `KxThemeRevealTransition.cs`）：
+  - 根因：此前三段各 0.18s（总 0.54s），光芒段与圆/月相段同长，14px 图标上光芒从 0↔r11
+    的细线短行程几乎一闪而过，实机反馈收起/发散基本看不到。
+  - 光芒段单独加长到 0.46s（`RaySegmentSeconds`），圆/月相段保持 0.18s（`ShapeSegmentSeconds`），
+    总时长 0.82s（`SwitchDurationSeconds = 0.18 + 0.18 + 0.46`）：
+    - 浅→深（月亮→太阳）：月牙铺平 `Phase 1→0` 0.18s → 满月缩小 `Radius 9→4` 0.18s
+      → 发散光芒 `RayProgress 0→1` **0.46s `QuadraticEase EaseOut`**（先甩出再缓缓落位）；
+    - 深→浅（太阳→月亮）：收起光芒 `RayProgress 1→0` **0.46s `QuadraticEase EaseIn`**
+      （发散的时间倒放，先蓄势后加速收拢）→ 太阳圆放大 `Radius 4→9` 0.18s → 满月切月牙 `Phase 0→1` 0.18s。
+  - 光芒绘制（`OnRender`）叠中段外冲包络：`RaySwell = 4.4`，
+    `inner = (4 + 5*rays)*scale`，`outer = (4 + 7*rays + RaySwell*sin(π·rays))*scale`；
+    `rays=0` 不画、`rays=1` 严格 r9~r11，静态太阳/月亮外观不变；中段外端冲到约 r12.5、
+    线长拉长约 1 倍，先外冲再回落。绘制允许中段超出 14×14 图标框（`KxIconButton` 模板与控件
+    无 `ClipToBounds`/Clip，26px 按钮内峰值半径约 7.9px < 按钮半径 13px，不会被裁）。
+  - 揭示过渡保持 560ms（`DurationMs=560`/`LeadInMs=140` 未动），只负责整窗换色；按钮 0.82s
+    在揭示结束后继续完成剩余光芒/月相形变；浅→深收缩方向旧图上方镜像层与真实图标绑定同一组 DP，
+    移除覆盖层时形态一致无缝衔接。
+- 文档/索引同步：库 `CHANGELOG.md`（V2.11.13）、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、
+  `KxThemeSwitchButton.cs`/`KxThemeRevealTransition.cs` 注释、`agent-index` overrides + 重建索引；
+  宿主 `AGENTS.md`（版本号与主题坑位行）、`CHANGELOG.md`、`README.md`、`Docs/00_项目总纲.md`。
+
+### 验证
+
+- `dotnet build ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj -f net472`、
+  `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`、`dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 真机 `00_ExeBuild\RFIDPostPro.exe` 鼠标点击顶栏主题按钮抓帧（10~15ms 间隔，裁按钮区 92×66，8× 放大逐帧比对）：
+  - 浅→深（收缩）：月牙→满月→太阳圆缩小→光芒在 0.46s 内从圆壳逐条甩出、中段外冲伸展更长、
+    再回落到静态太阳（r9~r11），揭示结束后继续完成光芒落位；
+  - 深→浅（扩散）：静态太阳 8 条光芒先外冲再逐条收回圆壳→圆放大成满月→切出月牙，三段连续无跳变；
+  - 结束后 `00_ExeBuild\appsettings.json` 的 `Ui.Theme` 为 `light`。
+- `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check` PASS（67/67）；
+  `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_audit.py src --strict` 0 命中 PASS。
+
+## [1.0.8] — 2026-12-30 浅→深收缩揭示修复：旧图上方叠旧底色 + 独立 SunMoonGlyph 图标镜像，按钮三段形变全程可见
+
+### 变更
+
+- **修复浅→深（月亮→太阳）方向按钮三段形变被揭示过渡遮住看不见的问题**（子模块 `Kaleidoscope.UI` WPF 线
+  V2.11.11 → V2.11.12，`WPF/Views/KxThemeRevealTransition.cs`）：
+  - 根因：V2.11.9 起收缩方向（`converge:true`）旧主题快照完整覆盖整窗（含按钮），按钮形变在后台照常完成但
+    屏幕上被旧图整块遮挡，实机表现像“动画没生效”（exe / DLL 实际均为最新）。
+  - 修复：换肤成功后、在旧图上方叠一层 `Canvas _buttonStage`（`OverlayZIndex + 2`，高于旧图与柔光）：
+    - **底板**：只盖 22px 图标区圆片（`min(w,h) - 4`，即 `KxIconButton` 模板悬停柔光 `Glow` 尺寸），
+      保留外侧 26px 按钮描边环不被盖掉、点击瞬间按钮外壳不闪；底色从旧快照按钮内环（半径 `按钮半径 × 0.76`）
+      8 方向采样平均（只取 alpha=255 像素）——悬停态=旧浅紫柔光底、非悬停=旧顶栏底色。
+    - **图标镜像**：独立 `SunMoonGlyph`（尺寸/描边沿用真实图标，`Stroke` 用换肤前抓到的旧 `Foreground`），
+      `Phase` / `Radius` / `RayProgress` 三 DP 单向绑定真实图标，按钮三段形变逐帧同步投影到旧背景上；
+      不镜像按钮外壳（避免提前露出新主题深色圆壳）。
+  - 踩坑沉淀：① 首版用 `VisualBrush(button)` 镜像整个按钮——换肤后按钮 chrome 立即变新主题配色
+    （深色 `RingBrush` 粗边 + 新悬停底/前景），旧浅色背景上出现“白底灰框”，改独立 glyph 保留旧前景色；
+    ② `VisualBrush` 的 `ViewboxUnits=Absolute + (0,0,w,h)` 相对 `Visual` 根而非按钮局部，按钮在窗口右上角会取到
+    窗口左上空白（镜像全空白），必须用 `RelativeToBoundingBox`——最终方案不再用 VisualBrush。
+  - `TryPlayCore` 增 `KxThemeSwitchButton? button` / `Brush? oldForeground` 两参（`TryPlayForApplication` 传
+    `FindThemeSwitchButton(target)` 与换肤前 `button?.Foreground`；公开 `TryPlay` 传 `null`）；
+    `CleanupCurrent` 移除 `_buttonStage` 并清空引用；采样不到不透明像素 / 找不到 `SunMoonGlyph` / 旧前景色为空
+    时返回 `null` 退回仅旧图覆盖的原行为。
+- 文档/索引同步：库 `CHANGELOG.md`（V2.11.12）、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、
+  `KxThemeSwitchButton.cs` 与 `KxThemeRevealTransition.cs` 注释、`agent-index` overrides + 重建索引；
+  宿主 `AGENTS.md`（版本号 v1.0.8、坑位行）、`CHANGELOG.md`、`README.md`（徽章与主题说明）、`Docs/00_项目总纲.md`。
+
+### 验证
+
+- `dotnet build ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj -f net472`、
+  `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`、`dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 真机 `00_ExeBuild\RFIDPostPro.exe` 鼠标点击顶栏主题按钮抓帧（10~15ms 间隔，裁按钮区 92×66）：
+  - 浅→深（收缩）：全程旧浅色顶栏背景不变，按钮在旧背景上逐帧完成月牙→满月（R9）→太阳圆（R4）→光芒发散→太阳，
+    光晕收束结束后移除覆盖层露出深色新主题按钮；无白底灰框、无提前变深；
+  - 深→浅（扩散）：透明孔从按钮轮廓向外涨开，中心露出浅色悬停底 + 月牙，与静态终态一致；
+  - 结束后 `00_ExeBuild\appsettings.json` 的 `Ui.Theme` 为 `light`（验证前已切回）。
+- `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_index.py --check` PASS（67/67）；
+  `python ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\tools\kx_ui_audit.py src --strict` 0 命中 PASS。
+
+## [1.0.7] — 2026-12-30 主题按钮太阳↔月亮三段连续形变（SunMoonGlyph 统一图形，全程线描无填充）
+
+### 变更
+
+- **主题切换按钮太阳↔月亮改为三段链式形变**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.10 → V2.11.11，
+  `WPF/Views/SunMoonGlyph.cs` 新增 / `MoonPhaseGlyph.cs` 删除 / `WPF/Views/KxThemeSwitchButton.cs` 重写）：
+  - 月亮与太阳合一为 `SunMoonGlyph`（24 单位坐标系纯描边图形：`Radius` 4↔9、`Phase` 满月↔月牙、
+    `RayProgress` 8 条放射光芒 r9~r11），两个方向三段挂在同一条 0.54s 时间线上
+    （`BeginTime` 0 / 0.18 / 0.36s，每段 0.18s `SineEase EaseInOut`，段间无等待空档、无交叉淡入淡出）：
+    - 深 → 浅（太阳 → 月亮）：收起光芒 `RayProgress 1→0` → 太阳圆放大到满月 `Radius 4→9` → 满月变月牙 `Phase 0→1`；
+    - 浅 → 深（月亮 → 太阳）：月牙变满月 `Phase 1→0` → 满月缩小成太阳圆 `Radius 9→4` → 发散光芒 `RayProgress 0→1`。
+  - 月亮全程只描边、无填充（`SunMoonGlyph` 无填充层）；整圆改 4 段三次贝塞尔 `CreateCircle` 画
+    （`EllipseGeometry` 在 R4 小半径下略呈八边形），`Radius` 缩放段全程圆滑；静态浅色月牙 / 深色太阳外观不变
+    （画廊截图无需重跑）。
+  - `KxThemeSwitchButton` 删除旧太阳层 / 月亮层 / `FadeTo` / `ScaleTo`；`_switching` 防连点，
+    `finally` 收敛静态图标，外部改 `IsDarkTheme` 不播动画。
+- 文档/索引同步：库 `CHANGELOG.md`（V2.11.11）、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、`KxThemeRevealTransition.cs` 注释、
+  `agent-index`（`MoonPhaseGlyph` 删卡片 → `SunMoonGlyph` 卡片 + overrides 重建 67/67）；
+  宿主 `AGENTS.md`（版本号 v1.0.7、复用矩阵、坑位行、`SunMoonGlyph` 说明）、`CHANGELOG.md`、`README.md`（徽章与主题说明）、
+  `Docs/00_项目总纲.md`。
+
+### 验证
+
+- `dotnet build ThirdParty\Kaleidoscope\Kaleidoscope.UI\WPF\Kaleidoscope.UI.csproj -f net472`、`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`、`dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 4× 放大逐帧抓图（月亮→太阳 46 帧 / 太阳→月亮 47 帧、约 15ms 间隔、`RenderTargetBitmap` 384 DPI，渲染后读 DP 与帧同步）：
+  - 月亮→太阳：`Phase 1→0`（0~180ms）→ `Radius 9→4`（180~360ms）→ `RayProgress 0→1`（360~540ms），三段零重叠，终态 `P0 R4 Y1`；
+  - 太阳→月亮：`RayProgress 1→0`（0~180ms）→ `Radius 4→9`（180~360ms）→ `Phase 0→1`（360~540ms），三段零重叠，终态 `P1 R9 Y0`；
+  - 目检：静态太阳/月牙正确、月亮全程线描无实心填充、R4 圆环贝塞尔圆滑无棱角、三段首尾相接无空档。
+- 实机 `tools\UiShot.exe --live`（v1.0.7）点击顶栏主题按钮两次（浅→深→浅）：深色整窗 + 太阳、浅色整窗 + 线描月牙、无覆盖层残留；
+  `00_ExeBuild\appsettings.json` 的 `Ui.Theme` 为 `light`。
+- `kx_ui_index.py --check` PASS（67 类｜172 样式键｜67/67）；`kx_ui_audit.py src --strict` 命中 0 PASS；
+  版本号 1.0.6 → 1.0.7（csproj / `MainViewModel` 兜底 / README 徽章 / AGENTS / Docs）。
+
+## [1.0.6] — 2026-12-30 主题按钮月相全程线描：去除月亮注墨填充动画
+
+### 变更
+
+- **主题切换按钮月亮去掉填充动画，全程保持线描月牙**（子模块 `Kaleidoscope.UI` WPF 线 V2.11.9 → V2.11.10，
+  `WPF/Views/MoonPhaseGlyph.cs` / `WPF/Views/KxThemeSwitchButton.cs`）：
+  - `MoonPhaseGlyph` 删除 `Fill` / `FillOpacity` / `StrokeOpacity` 与 `PlayInkAsync`，只保留描边
+    （`Stroke` / `StrokeThickness`）与月相 `Phase`（`PlayPhaseAsync`），`OnRender` 只画描边轮廓；
+    月亮不再出现"空心↔实心"的中间态。
+  - `KxThemeSwitchButton` 删除 `InkSeconds` 与两处注墨/收墨段，两方向改为两段各 0.22s（共 0.44s，
+    与揭示过渡 560ms 同拍）：
+    - 浅 → 深：点击瞬间换肤 → 月牙 Phase 1→0（边缘线张成线描圆环）→ 圆环缩小淡出 + 太阳放大淡入；
+    - 深 → 浅：点击瞬间换肤 → 太阳缩小淡出 + 线描圆环（Phase=0）放大淡入 → 圆环 Phase 0→1（边缘线收缺成月牙）。
+  - 两个方向全程只有描边轮廓变化、无填充；静态浅色月亮与深色太阳外观不变（画廊截图无需重跑）。
+- 文档/索引同步：库 `CHANGELOG.md`（V2.11.11 条目）、`WPF/README.md`、`WPF/AGENT_UI_GUIDE.md`、
+  `KxThemeSwitchButton.cs` / `KxThemeRevealTransition.cs` 注释、库 `agent-index`（overrides + 重建索引）；
+  宿主 `AGENTS.md`（版本号、复用矩阵、坑位行）、`CHANGELOG.md`、`README.md`（徽章与主题说明）、
+  `Docs/00_项目总纲.md`。
+
+### 验证
+
+- `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 与 `dotnet build tools\UiShot\UiShot.csproj` 0 error。
+- 4× 放大逐帧抓图（月亮→太阳、太阳→月亮各 29 帧）：全程仅前景色描边线，月牙↔圆环轮廓随 Phase 变化、
+  中心与内部始终透底（无填充；点击瞬间的圆环为 `KxIconButton` 既有涟漪），两方向均无实心色块。
+- 实机 `tools\UiShot --live` 点击顶栏主题按钮（浅→深→浅）切换正常、静态外观正确、无覆盖层残留。
+- `kx_ui_index.py --check` 通过；版本号 1.0.5 → 1.0.6（csproj / `MainViewModel` 兜底 / README 徽章 / AGENTS / Docs）。
+
 ## [1.0.5] — 2026-12-30 主题收缩不挖按钮孔：按钮保持旧浅色外观，收缩完才变深
 
 ### 修复
