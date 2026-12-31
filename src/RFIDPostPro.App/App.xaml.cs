@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Kaleidoscope.Security;
 using Kaleidoscope.UI.Views;
@@ -51,6 +52,14 @@ namespace RFIDPostPro.App
             DispatcherUnhandledException += OnDispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             System.Threading.Tasks.TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
+            // ⓪ 按 Alt 不弹键盘焦点框：WPF 把单独的 Alt 当作「显示键盘线索」的切换信号
+            //    （系统默认的黑色虚线框/访问键下划线），会让当前焦点元素/窗口挂上虚线框
+            //    且一直不消失（本程序没有菜单栏，Alt 没有导航用途，反而干扰现场）。
+            //    在输入管道最前端的 PreProcessInput 直接吞掉单独的 LeftAlt/RightAlt 输入；
+            //    Tab 键盘导航的紫色焦点框（AppFocusVisual）保留原样。
+            //    组合键（Alt+F4 / Alt+Tab 等）的 SystemKey 是目标键码，不受影响。
+            InputManager.Current.PreProcessInput += OnGlobalPreProcessInput;
 
             // ⓪ 进程配置守卫（P0）在 Program.Main 里已先执行（早于 App 构造与 App.xaml 加载）。
 
@@ -219,6 +228,26 @@ namespace RFIDPostPro.App
         }
 
         // ================= 异常兜底 =================
+
+        /// <summary>
+        /// 输入管道入口拦截：吞掉单独的 Alt 键输入，避免 WPF 进入「显示键盘线索」状态
+        /// 后给当前焦点元素/窗口画系统虚线焦点框且一直不消失（本程序没有菜单栏，
+        /// Alt 没有导航用途）。Tab 键导航不受影响（拿到的是 Key.Tab，不是 LeftAlt/RightAlt）。
+        /// </summary>
+        private static void OnGlobalPreProcessInput(object sender, PreProcessInputEventArgs e)
+        {
+            KeyEventArgs ke = e.StagingItem.Input as KeyEventArgs;
+            if (ke == null) return;
+
+            if (ke.Key == Key.System
+                && (ke.SystemKey == Key.LeftAlt || ke.SystemKey == Key.RightAlt))
+            {
+                // 只把路由事件标记已处理，不 e.Cancel()：
+                // 取消整条输入会让 WPF 内部的 Alt 修饰键状态收不到抬起、残留成「仍按下」，
+                // 紧接着的第一次 Tab 就会被当成 Alt+Tab 而不生效。
+                ke.Handled = true;
+            }
+        }
 
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {

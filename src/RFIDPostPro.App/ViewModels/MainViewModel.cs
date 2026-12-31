@@ -49,7 +49,6 @@ namespace RFIDPostPro.App.ViewModels
 
         // ---------- 顶栏状态 ----------
         private string _appTitle = Loc.T("RFID 数据采集");
-        private string _lineNameText = "";
         private string _companyName = Loc.T("华际光电");
         private string _collectingText = Loc.T("已停止");
         private string _collectingTone = "Plain";
@@ -77,7 +76,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v1.0.16";
+        private string _footVersionText = "v1.0.17";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -164,12 +163,10 @@ namespace RFIDPostPro.App.ViewModels
             OpenUserManagerCommand = new RelayCommand(OpenUserManager);
             LogoutCommand = new RelayCommand(Logout);
 
-            // 标题取配置里的公司名/产线名（按客户交付只改配置）
+            // 标题取配置里的公司名（按客户交付只改配置）
             if (host.Settings != null && host.Settings.Ui != null)
             {
-                string line = host.Settings.Ui.LineName;
                 CompanyName = host.Settings.Ui.CompanyName;
-                LineNameText = line;
                 AppTitle = Loc.T("RFID 数据采集");
             }
 
@@ -517,13 +514,6 @@ namespace RFIDPostPro.App.ViewModels
             private set { Set(ref _appTitle, value); }
         }
 
-        /// <summary>顶栏标题右侧的产线名（如 "2# 总装线"）。</summary>
-        public string LineNameText
-        {
-            get { return _lineNameText; }
-            private set { Set(ref _lineNameText, value); }
-        }
-
         /// <summary>公司名（关于弹窗）。</summary>
         public string CompanyName
         {
@@ -544,51 +534,8 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v1.0.16";
+                    return "v1.0.17";
                 }
-            }
-        }
-
-        /// <summary>设备规模摘要（关于弹窗）。</summary>
-        public string DeviceSummaryText
-        {
-            get
-            {
-                int devices = 0, antennas = 0;
-                if (_host.Settings != null && _host.Settings.Reader != null)
-                {
-                    for (int i = 0; i < _host.Settings.Reader.Devices.Count; i++)
-                    {
-                        ReaderConfig cfg = _host.Settings.Reader.Devices[i];
-                        if (cfg == null || !cfg.Enabled) continue;
-                        devices++;
-                        antennas += cfg.Antennas == null ? 0 : cfg.Antennas.Count;
-                    }
-                }
-                return Loc.F("{0} 台读写器 · {1} 个天线口", devices, antennas);
-            }
-        }
-
-        /// <summary>工位摘要（关于弹窗）。</summary>
-        public string StationSummaryText
-        {
-            get
-            {
-                int count = 0;
-                string first = null, last = null;
-                if (_host.Settings != null && _host.Settings.Stations != null)
-                {
-                    for (int i = 0; i < _host.Settings.Stations.Count; i++)
-                    {
-                        Station st = _host.Settings.Stations[i];
-                        if (st == null || !st.Enabled) continue;
-                        if (first == null) first = st.StationId;
-                        last = st.StationId;
-                        count++;
-                    }
-                }
-                if (count == 0) return Loc.T("未配置");
-                return Loc.F("{0} 个（{1}~{2}）", count, first, last);
             }
         }
 
@@ -879,7 +826,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v1.0.16";
+                FootVersionText = "v1.0.17";
             }
         }
 
@@ -1096,7 +1043,7 @@ namespace RFIDPostPro.App.ViewModels
         }
 
         /// <summary>
-        /// 设置保存后刷新顶栏品牌信息（公司名 / 产线名 / 关于弹窗摘要）。
+        /// 设置保存后刷新顶栏品牌信息（公司名 / 品牌标题）。
         /// </summary>
         public void RefreshBranding()
         {
@@ -1105,14 +1052,12 @@ namespace RFIDPostPro.App.ViewModels
                 CompanyName = string.IsNullOrWhiteSpace(_host.Settings.Ui.CompanyName)
                     ? Loc.T("华际光电")
                     : _host.Settings.Ui.CompanyName;
-                LineNameText = _host.Settings.Ui.LineName ?? "";
             }
 
             // 品牌标题是硬编码键"RFID 数据采集"，切语言/改品牌后必须跟着变（否则英文下永远是中文）
             AppTitle = Loc.T("RFID 数据采集");
 
-            RaiseAll(nameof(AppTitle), nameof(CompanyName), nameof(LineNameText),
-                     nameof(DeviceSummaryText), nameof(StationSummaryText));
+            RaiseAll(nameof(AppTitle), nameof(CompanyName));
 
             // 品牌刷新与设置保存同一条路径：顺手把顶栏 MES 状态按热更后的配置重算
             RefreshMesState();

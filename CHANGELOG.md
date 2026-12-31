@@ -6,6 +6,28 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.17] — 2026-12-31 「关于软件」精简 + 按 Alt 不再出现系统虚线焦点框
+
+### 变更
+
+- **「关于软件」删除四行摘要**：移除研发厂商 / 应用产线 / 接入设备 / 接入工位四行及其上方分隔线；
+  同步删掉 `MainViewModel` 的 `LineNameText` / `DeviceSummaryText` / `StationSummaryText` 属性与
+  `RefreshBranding` 赋值（保留版权行用的 `CompanyName` 与 `AppTitle`）。弹窗由写死 `Height="456"` 改为
+  `Width="560" SizeToContent="Height" MinHeight="300" MaxHeight="620"`，实机约 329px 高，无滚动条。
+- **按 Alt 不再出现系统黑色虚线焦点框**：根因是 WPF 把单独的 Alt 当「显示键盘线索」切换信号——即使
+  本程序没有菜单栏，焦点落在窗口/空白时也会画一圈系统虚线焦点框且一直不消失；在 `HwndSource` 钩子里
+  吞 `WM_SYSKEYDOWN/WM_SYSKEYUP(VK_MENU)` 无效（WPF 键盘输入走 `InputManager`）。改为 `App.OnStartup`
+  订阅 `InputManager.Current.PreProcessInput`：`Key == Key.System` 且 `SystemKey` 为 `LeftAlt/RightAlt`
+  时设 `ke.Handled = true`（**只设 Handled，不 `e.Cancel()`**——取消整条输入会让 WPF 内部 Alt 修饰键
+  状态收不到抬起而残留，紧接着第一次 Tab 被当成 Alt+Tab 不生效）。Tab 键盘导航的 `AppFocusVisual`
+  紫色圆角焦点框保留；Alt+F4 / Alt+Tab 等组合键的 `SystemKey` 是目标键码，不受影响。
+- 版本号 1.0.16 → 1.0.17（`csproj`、`MainViewModel` 三处兜底、`README.md` 徽章、`AGENTS.md`、`Docs/00_项目总纲.md`）。
+- `_keys.json` 1829 → 1822 键（删 7 个过期键），7 个语言包同步 prune，并清理 `tools/i18n/{ug,bo}_part*.py`
+  词库里的旧键；设计稿 `Docs/ui_design_mockups_v2.html` 关于弹窗同步删四行。
+- **验证**：`RFIDPostPro.App` 构建 0 error（仅既有 `System.IO.Ports` 警告）；`tests\RFIDPostPro.Tests` 全通过；
+  `verify_packs.py` 七包全 PASS；真机截图目检关于弹窗新布局（560×329，版本 v1.0.17）、主窗/弹窗按 Alt
+  无黑虚线、按 Tab 显示紫色圆角焦点框、Alt+F4 可关弹窗。
+
 ## [1.0.16] — 2026-12-31 登录弹窗历史账号下拉圆角修复（改用库 KxShadowPopup + KxShadowCard）；库 WPF 线 V2.11.20
 
 ### 变更

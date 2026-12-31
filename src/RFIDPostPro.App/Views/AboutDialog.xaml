@@ -11,7 +11,7 @@
         Title="{loc:Loc '关于软件'}"
         Subtitle="{loc:Loc 'RFID 产线数据采集系统'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="560" Height="456"
+        Width="560" SizeToContent="Height" MinHeight="300" MaxHeight="620"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
@@ -44,43 +44,6 @@
         </StackPanel>
 
         <Border Style="{StaticResource AppSeparator}" Margin="0,0,0,16" />
-
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-
-          <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,16,10">
-            <TextBlock Text="{loc:Loc '研发厂商'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
-            <TextBlock Text="{Binding CompanyName}" FontSize="13.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
-          </StackPanel>
-
-          <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,10">
-            <TextBlock Text="{loc:Loc '应用产线'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
-            <TextBlock Text="{Binding LineNameText}" FontSize="13.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
-          </StackPanel>
-
-          <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,16,0">
-            <TextBlock Text="{loc:Loc '接入设备'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
-            <TextBlock Text="{Binding DeviceSummaryText}" FontSize="13.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
-          </StackPanel>
-
-          <StackPanel Grid.Row="1" Grid.Column="1">
-            <TextBlock Text="{loc:Loc '接入工位'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
-            <TextBlock Text="{Binding StationSummaryText}" FontSize="13.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource FgBrush}" Margin="0,2,0,0" />
-          </StackPanel>
-        </Grid>
-
-        <Border Style="{StaticResource AppSeparator}" Margin="0,16,0,12" />
 
         <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" LineHeight="21">

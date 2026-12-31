@@ -59,7 +59,7 @@
           <Image Grid.Column="0" Width="30" Height="30" VerticalAlignment="Center"
                  Source="/Assets/app-64.png" RenderOptions.BitmapScalingMode="HighQuality" />
 
-          <!-- 品牌标题；产线名（LineName）不占顶栏位置（在「关于软件」里看） -->
+          <!-- 品牌标题；产线名（LineName）不占顶栏位置 -->
           <TextBlock x:Name="BrandTitle" Grid.Column="1" Text="{Binding AppTitle}"
                      FontSize="19" FontWeight="Bold" Margin="11,0,0,0"
                      Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"
