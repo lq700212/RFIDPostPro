@@ -979,8 +979,15 @@ namespace RFIDPostPro.Business
         private static void RaiseRecordEvent(EventHandler<ReadRecord> handler, ReadRecord record)
         {
             if (handler == null) return;
-            try { handler(null, record); }
-            catch { }
+
+            // 逐个订阅者隔离：一个订阅者抛异常不能阻断后面的订阅者
+            //（否则会出现某块界面漏刷、其它界面正常，现场误判成"读不到"）。
+            Delegate[] list = handler.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
+            {
+                try { ((EventHandler<ReadRecord>)list[i])(null, record); }
+                catch { }
+            }
         }
 
         private void RaiseReaderState(ConnectionStateEventArgs e)

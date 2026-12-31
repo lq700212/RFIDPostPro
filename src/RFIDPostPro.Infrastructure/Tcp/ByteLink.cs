@@ -125,6 +125,10 @@ namespace RFIDPostPro.Infrastructure.Tcp
                 // 短间隔 KeepAlive：拔网线 / 对端断电这类静默断连靠它才能在秒级被发现
                 TcpKeepAlive.Configure(tcp);
 
+                // 禁 Nagle：读写器是「发一帧命令 → 等一帧应答」的小包往返，
+                // 开 Nagle 时小包要等对端延迟 ACK 才发出去，每笔事务能凭空多出几十毫秒
+                tcp.NoDelay = true;
+
                 _tcp = tcp;
                 _stream = tcp.GetStream();
                 return true;
@@ -433,6 +437,7 @@ namespace RFIDPostPro.Infrastructure.Tcp
                     try
                     {
                         TcpKeepAlive.Configure(client);
+                        client.NoDelay = true;   // 同 TcpClientLink：小包命令/应答往返禁 Nagle
                         _stream = client.GetStream();
                     }
                     catch

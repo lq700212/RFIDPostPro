@@ -51,6 +51,14 @@ namespace RFIDPostPro.Domain.Entities
         /// <summary>读取时刻（本地时间，含毫秒）。</summary>
         public DateTime ReadAt { get; set; }
 
+        /// <summary>
+        /// 天线感应时刻（本地时间，含毫秒）：标签应答帧被接收并分帧的时刻
+        /// （<see cref="Protocols.ReaderFrame.ReceivedAt"/>）。
+        /// 只在内存里用于排查「感应 → 生成记录」的延时（运行日志附在读到标签行），
+        /// 不落 SQLite、不进 CSV 导出；离开记录与合成记录为 null。
+        /// </summary>
+        public DateTime? ObservedAt { get; set; }
+
         /// <summary>过账方向：进入（默认）或离开（进出事件模式）。</summary>
         public ReadDirection Direction { get; set; }
 

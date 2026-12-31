@@ -103,6 +103,19 @@ namespace RFIDPostPro.Business
         /// <summary>当前使用的采集方式（界面显示用）。</summary>
         public InventoryMode Mode { get { return _settings.InventoryModeValue; } }
 
+        /// <summary>
+        /// 应答解析规则能否从帧里取到天线号（<c>AntennaByte &gt;= 0</c>）。
+        /// 能取到时标签归属以帧内天线号为准，设天线无应答也允许继续盘存（见 <see cref="PollOneAntenna"/>）。
+        /// </summary>
+        private bool CanTrustFrameAntenna
+        {
+            get
+            {
+                TagReplyFormat tag = _settings.TagReply;
+                return tag == null || tag.AntennaByte >= 0;
+            }
+        }
+
         /// <summary>命令模板无效的原因（null = 正常）。界面要让工程师看见它。</summary>
         public string BuildError { get { return _buildError; } }
 
@@ -268,6 +281,8 @@ namespace RFIDPostPro.Business
         {
             while (_running && !_disposed)
             {
+                int roundStart = Environment.TickCount;
+
                 try
                 {
                     if (!_cfg.Enabled)
@@ -312,10 +327,13 @@ namespace RFIDPostPro.Business
                         PollAllAntennas(active, antennaCount);
                     }
 
-                    // 轮询间隔 = 两轮之间的停顿（整圈轮完才歇）：
-                    // 旧实现每口都 Sleep，8 口一圈平白多等 7×pollIntervalMs（默认 1400ms），
-                    // 标签进感应区后要等轮询转到该口才被读到，这就是现场体感的「识别延时」。
-                    Thread.Sleep(_pollIntervalMs);
+                    // 轮询间隔 = 最小轮询周期（两轮开始之间至少隔 _pollIntervalMs）：
+                    // 旧实现每轮结束无条件 Sleep(200ms)，一圈本身 1.3s+ 还要再等 200ms，
+                    // 白白拉长周期（载体停留时间短时更容易漏读）。现在只有整圈跑得比
+                    // _pollIntervalMs 还快（如大部分口停用）时才补足余量，防空转。
+                    int elapsed = unchecked(Environment.TickCount - roundStart);
+                    if (elapsed >= 0 && elapsed < _pollIntervalMs)
+                        Thread.Sleep(_pollIntervalMs - elapsed);
                 }
                 catch (ThreadAbortException)
                 {
@@ -348,15 +366,24 @@ namespace RFIDPostPro.Business
             int start = ((_nextAntenna % antennaCount) + antennaCount) % antennaCount;
             try
             {
-                for (int step = 1; step <= antennaCount && _running && !_disposed; step++)
+                // step 从 0 起：本轮起点就是 _nextAntenna 本身；每轮完一口把起点推进到下一口，
+                // 中途停止 / 启用集合变化后下次接着没轮到的口开始（旧实现的 step 从 1 起，
+                // 且 _nextAntenna 被设成本轮起点，起点永远不变，环形轮转实际退化成固定顺序）。
+                for (int step = 0; step < antennaCount && _running && !_disposed; step++)
                 {
                     int antenna = (start + step) % antennaCount;
                     if (!active.Contains(antenna)) continue;
 
                     _currentAntenna = antenna;
                     PollOneAntenna(antenna, active, antennaCount);
-                    _nextAntenna = antenna;
+                    _nextAntenna = (antenna + 1) % antennaCount;
                 }
+
+                // 整轮跑完再把下一轮起点推进一格（每轮仍是每口恰好一次）：
+                // 每口在不同轮里落在顺序的不同位置，流水线固定节拍下不至于让
+                // 某个口永远停在"刚好错过"的相位（固定顺序 + 固定节拍会共振漏读）。
+                if (_running && !_disposed)
+                    _nextAntenna = (start + 1) % antennaCount;
             }
             finally
             {
@@ -369,6 +396,8 @@ namespace RFIDPostPro.Business
         /// </summary>
         private void PollOneAntenna(int antenna, HashSet<int> active, int antennaCount)
         {
+            bool selectUnanswered = false;
+
             // ① 设天线（命令模板留空 = 跳过，单口读写器或快速轮询都用不着）
             if (_setAntennaCommand >= 0)
             {
@@ -391,22 +420,35 @@ namespace RFIDPostPro.Business
                 if (selectReply == null)
                 {
                     string reason = LocCore.F("设天线无应答：{0}", SafeLastError());
-                    RaiseAntennaPolled(antenna, false, reason);
-                    Fail(reason);
-                    return;
+
+                    // 设天线无应答（不是被设备拒绝）：命令可能已生效、只是回包丢了。
+                    // 应答帧自带天线号（AntennaByte >= 0）时归属以帧内天线号为准，
+                    // 继续盘存不会归错口，避免偶发一次应答丢失就整口漏读一轮；
+                    // 没有帧内天线号的解析规则无法校正归属，仍按原逻辑跳过本口。
+                    if (!CanTrustFrameAntenna)
+                    {
+                        RaiseAntennaPolled(antenna, false, reason);
+                        Fail(reason);
+                        return;
+                    }
+
+                    RaiseAttempt(false, null, reason, true);
+                    selectUnanswered = true;
                 }
-
-                bool ok = selectReply.IsSuccess(_format);
-                RaiseAttempt(false, selectReply.Raw, ok
-                    ? LocCore.T("设天线应答：成功")
-                    : LocCore.F("设天线应答：{0}", ReaderErrorCode.Describe(selectReply.StatusCode)), !ok);
-
-                if (!ok)
+                else
                 {
-                    string reason = LocCore.F("设天线被拒绝：{0}", ReaderErrorCode.Describe(selectReply.StatusCode));
-                    RaiseAntennaPolled(antenna, false, reason);
-                    Fail(reason);
-                    return;
+                    bool ok = selectReply.IsSuccess(_format);
+                    RaiseAttempt(false, selectReply.Raw, ok
+                        ? LocCore.T("设天线应答：成功")
+                        : LocCore.F("设天线应答：{0}", ReaderErrorCode.Describe(selectReply.StatusCode)), !ok);
+
+                    if (!ok)
+                    {
+                        string reason = LocCore.F("设天线被拒绝：{0}", ReaderErrorCode.Describe(selectReply.StatusCode));
+                        RaiseAntennaPolled(antenna, false, reason);
+                        Fail(reason);
+                        return;
+                    }
                 }
             }
 
@@ -432,7 +474,9 @@ namespace RFIDPostPro.Business
 
             if (frames.Count == 0)
             {
-                string reason = LocCore.F("盘存无应答：{0}", SafeLastError());
+                string reason = selectUnanswered
+                    ? LocCore.F("设天线无应答且盘存无应答：{0}", SafeLastError())
+                    : LocCore.F("盘存无应答：{0}", SafeLastError());
                 RaiseAntennaPolled(antenna, false, reason);
                 Fail(reason);
                 return;

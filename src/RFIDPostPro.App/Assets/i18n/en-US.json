@@ -1824,6 +1824,9 @@
     "拿标签靠近天线，对应口会亮灯；绿色=有效载体，橙色=其他（非载体），不依赖抓包": "Hold a tag near an antenna and its port lights up; green = valid carrier, orange = other (non-carrier), no capture needed",
     "拿标签靠近天线；绿色=有效载体，橙色=其他（非载体）": "Hold a tag near an antenna; green = valid carrier, orange = other (non-carrier)",
     "标签：{0}": "Tag: {0}",
-    "设备[{0}] 重建轮询帧失败：{1}": "Failed to rebuild polling frames for device [{0}]: {1}"
+    "设备[{0}] 重建轮询帧失败：{1}": "Failed to rebuild polling frames for device [{0}]: {1}",
+    "【{0}】：X{1} @ {2}（{3}）｜天线感应 {4}，耗时 {5} ms": "{0}: X{1} @ {2} ({3}) | antenna sensed {4}, took {5} ms",
+    "处理上传帧异常：{0}": "Error processing uploaded frame: {0}",
+    "设天线无应答且盘存无应答：{0}": "No set-antenna reply and no inventory response: {0}"
   }
 }

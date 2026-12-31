@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Localization;
@@ -21,14 +23,24 @@ namespace RFIDPostPro.Business
     /// </para>
     ///
     /// <para>
-    /// 日志量：只在「去重后生成了新记录」时写一行「读到标签」，加上发送/回复各一行，
+    /// 【日志量】只在「去重后生成了新记录」时写一行「读到标签」，加上发送/回复各一行，
     /// 轮询反复读到的同一标签不会刷屏。
+    /// </para>
+    ///
+    /// <para>
+    /// 【感应 → 记录耗时（v1.0.13）】读到标签行在记录带有 <see cref="ReadRecord.ObservedAt"/> 时，
+    /// 附上天线感应时刻（<c>HH:mm:ss.fff</c>）与「感应到生成记录」的耗时（毫秒）。
+    /// 行首时间戳就是生成记录的时刻，两者一比即可核对：行首时间 − 感应时刻 ≈ 耗时。
+    /// 只在生成记录的这一行输出——被去重/过滤/解析失败丢弃的重复读标签不写日志，避免刷屏。
+    /// 离开记录与没有帧的合成记录没有感应时刻，保持不含耗时的格式。
     /// </para>
     /// </summary>
     public static class OperationLog
     {
         /// <summary>
         /// 读到标签并生成一条记录：<c>【读到标签】：X0028 @ 4106_1（设备一/天线3）</c>。
+        /// 有天线感应时刻（<see cref="ReadRecord.ObservedAt"/>）时追加
+        /// <c>｜天线感应 14:03:22.118，耗时 27 ms</c>；
         /// 闸门关闭时追加「未上报：上报闸门关闭」；进出事件模式的离开记录写「离开记录」。
         /// </summary>
         public static string FormatTagRead(ReadRecord record, bool reportEnabled)
@@ -40,8 +52,24 @@ namespace RFIDPostPro.Business
                 ? LocCore.T("离开记录")
                 : LocCore.T("读到标签");
 
-            string line = LocCore.F("【{0}】：X{1} @ {2}（{3}）",
-                action, record.CarrierId, record.StationId, record.SourceText);
+            string line;
+            if (record.ObservedAt.HasValue)
+            {
+                // 感应时刻用墙钟（HH:mm:ss.fff）给人对照行首时间戳；耗时取两者差，时钟回拨时夹到 0
+                DateTime observed = record.ObservedAt.Value;
+                double elapsedMs = (record.ReadAt - observed).TotalMilliseconds;
+                if (elapsedMs < 0) elapsedMs = 0;
+
+                line = LocCore.F("【{0}】：X{1} @ {2}（{3}）｜天线感应 {4}，耗时 {5} ms",
+                    action, record.CarrierId, record.StationId, record.SourceText,
+                    observed.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture),
+                    ((long)Math.Round(elapsedMs)).ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                line = LocCore.F("【{0}】：X{1} @ {2}（{3}）",
+                    action, record.CarrierId, record.StationId, record.SourceText);
+            }
 
             if (!reportEnabled) line += LocCore.T("（未上报：上报闸门关闭）");
             return line;

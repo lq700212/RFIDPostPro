@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace RFIDPostPro.Infrastructure.Logging
 {
@@ -46,10 +48,13 @@ namespace RFIDPostPro.Infrastructure.Logging
     ///
     /// <para>
     /// 【线程模型】<br/>
-    /// 所有写入走 <c>lock</c> + 常驻 <c>StreamWriter</c>（AutoFlush），
-    /// 多个后台线程（读码/上报/重连）同时写不会打架。
-    /// 用常驻流而不是每次 Open/Close，是因为高频场景下那会成为明显 IO 开销
-    /// （这是 Kaleidoscope LogHelper 已经踩过的坑，直接沿用结论）。
+    /// 调用线程只做「构造 LogEntry → 入队 → 触发 EntryWritten（界面实时日志）」，
+    /// 落盘交给常驻后台写线程按入队顺序逐行写（<c>AutoFlush</c> 只在后台线程等磁盘）。
+    /// 旧版在调用线程同步 <c>WriteLine</c> + AutoFlush：而「读到标签」写日志发生在
+    /// <c>TransactMulti</c> 的 <c>lock(_io)</c> 里、又排在推界面之前，磁盘慢或杀软扫描
+    /// 会直接加到「感应 → 显示」延时上，也拖慢同一台设备的后续收发。
+    /// 入队是 O(1) 内存操作，不碰磁盘；<see cref="Dispose"/> 会排干队列再关流，
+    /// 正常退出不丢日志。
     /// </para>
     ///
     /// <para>
@@ -65,12 +70,17 @@ namespace RFIDPostPro.Infrastructure.Logging
         private readonly string _dir;
         private readonly int _retainDays;
 
+        /// <summary>待落盘队列（无界；写线程单消费者按序写入）。</summary>
+        private readonly BlockingCollection<LogEntry> _queue = new BlockingCollection<LogEntry>();
+        private readonly Thread _writerThread;
+
         private StreamWriter _runWriter;
         private string _writerDate;
+        private volatile bool _disposed;
 
         /// <summary>
         /// 每条日志产生时触发（界面日志页订阅它做实时追加）。
-        /// <b>在调用写入的线程触发</b>，订阅方自己封送到 UI 线程。
+        /// <b>在调用写入的线程触发</b>（入队后立即触发，不等落盘），订阅方自己封送到 UI 线程。
         /// </summary>
         public event EventHandler<LogEntry> EntryWritten;
 
@@ -92,6 +102,11 @@ namespace RFIDPostPro.Infrastructure.Logging
             _dir = Path.GetFullPath(_dir);
 
             _retainDays = Math.Max(1, retainDays);
+
+            _writerThread = new Thread(WriteLoop);
+            _writerThread.IsBackground = true;
+            _writerThread.Name = "DailyFileLogger.Write";
+            _writerThread.Start();
         }
 
         /// <summary>启动时清理过期日志（只动本类命名的文件）。</summary>
@@ -139,18 +154,10 @@ namespace RFIDPostPro.Infrastructure.Logging
             entry.Time = DateTime.Now;
             entry.Message = message ?? string.Empty;
 
-            try
+            if (!_disposed)
             {
-                lock (_lock)
-                {
-                    EnsureWriterNoLock(entry.Time);
-                    if (_runWriter != null)
-                        _runWriter.WriteLine(entry.FileLine);
-                }
-            }
-            catch
-            {
-                // 日志失败绝不影响业务（口径同 Kaleidoscope LogHelper）
+                try { _queue.Add(entry); }
+                catch { /* 队列已关闭（正在退出）：丢这一行，不能影响业务 */ }
             }
 
             EventHandler<LogEntry> handler = EntryWritten;
@@ -159,6 +166,28 @@ namespace RFIDPostPro.Infrastructure.Logging
                 try { handler(this, entry); }
                 catch { }
             }
+        }
+
+        /// <summary>后台写线程：按入队顺序逐行落盘（跨天自动换文件）。</summary>
+        private void WriteLoop()
+        {
+            try
+            {
+                foreach (LogEntry entry in _queue.GetConsumingEnumerable())
+                {
+                    try
+                    {
+                        lock (_lock)
+                        {
+                            EnsureWriterNoLock(entry.Time);
+                            if (_runWriter != null)
+                                _runWriter.WriteLine(entry.FileLine);
+                        }
+                    }
+                    catch { /* 单行写失败不影响后续 */ }
+                }
+            }
+            catch { /* 线程绝不能因异常死掉 */ }
         }
 
         /// <summary>确保写入流已打开且是当天的（跨天滚动）。调用方必须持锁。</summary>
@@ -187,6 +216,13 @@ namespace RFIDPostPro.Infrastructure.Logging
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+
+            // 先让写线程把已入队的行写完（最多等 5 秒，避免磁盘异常卡死退出）
+            try { _queue.CompleteAdding(); } catch { }
+            try { if (_writerThread.IsAlive) _writerThread.Join(5000); } catch { }
+
             lock (_lock)
             {
                 CloseWriterNoLock();

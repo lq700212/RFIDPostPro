@@ -11,6 +11,7 @@ using RFIDPostPro.Domain.Abstractions;
 using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
+using RFIDPostPro.Infrastructure.Logging;
 using RFIDPostPro.Infrastructure.Storage;
 using RFIDPostPro.Infrastructure.Tcp;
 
@@ -1205,6 +1206,22 @@ namespace RFIDPostPro.Tests
                 OperationLog.FormatTagRead(r, true));
             r.Direction = ReadDirection.In;
 
+            // 带天线感应时刻：读到标签行附上感应时间与「感应 → 生成记录」耗时
+            r.ObservedAt = new DateTime(2026, 12, 31, 14, 3, 22, 118);
+            r.ReadAt = new DateTime(2026, 12, 31, 14, 3, 22, 145);
+            Equal("读到标签日志（含天线感应与耗时）",
+                "【读到标签】：X0028 @ 4106_1（设备一/天线3）｜天线感应 14:03:22.118，耗时 27 ms",
+                OperationLog.FormatTagRead(r, true));
+            Equal("闸门关闭时读到标签日志（含天线感应与耗时）",
+                "【读到标签】：X0028 @ 4106_1（设备一/天线3）｜天线感应 14:03:22.118，耗时 27 ms（未上报：上报闸门关闭）",
+                OperationLog.FormatTagRead(r, false));
+            r.ReadAt = new DateTime(2026, 12, 31, 14, 3, 22, 100);
+            Equal("时钟回拨时耗时夹到 0 ms",
+                "【读到标签】：X0028 @ 4106_1（设备一/天线3）｜天线感应 14:03:22.118，耗时 0 ms",
+                OperationLog.FormatTagRead(r, true));
+            r.ObservedAt = null;
+            r.ReadAt = default(DateTime);
+
             Equal("上传 MES 成功日志", "【上传MES成功】：@X0028&4106_1:OK",
                 OperationLog.FormatUpload("@X0028&4106_1:OK", false));
             Equal("重发 MES 成功日志", "【重发MES成功】：@X0028&4106_1:OK",
@@ -1213,6 +1230,28 @@ namespace RFIDPostPro.Tests
                 OperationLog.FormatMesReply("REC@X0028&4106_1:OK", true));
             Equal("MES 回复失败日志", "【MES回复失败】：ERR@X0028&4106_1:OK",
                 OperationLog.FormatMesReply("ERR@X0028&4106_1:OK", false));
+
+            // 日志器异步落盘：Write 只入队（不阻塞调用线程），Dispose 排干后行数与顺序完整
+            string logDir = Path.Combine(Path.GetTempPath(), "rfidpostpro-log-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using (DailyFileLogger logger = new DailyFileLogger(logDir, 1))
+                {
+                    for (int i = 0; i < 200; i++) logger.Write("行" + i);
+                }
+
+                string[] files = Directory.GetFiles(logDir, "*RunLog.txt");
+                True("异步日志落盘文件存在", files.Length == 1);
+                string[] lines = files.Length == 1 ? File.ReadAllLines(files[0], Encoding.UTF8) : new string[0];
+                True("异步日志 Dispose 后行数与顺序完整",
+                    lines.Length == 200
+                    && lines[0].EndsWith(" 行0", StringComparison.Ordinal)
+                    && lines[199].EndsWith(" 行199", StringComparison.Ordinal));
+            }
+            finally
+            {
+                try { Directory.Delete(logDir, true); } catch { }
+            }
         }
 
         // ==================== 配置 ====================
@@ -1461,8 +1500,11 @@ namespace RFIDPostPro.Tests
             antOut.Epc = epc28;
             antOut.Antenna = 1;
             antOut.RssiDbm = TagReply.RssiUnknown;
+            antOut.Frame = new ReaderFrame();
+            antOut.Frame.ReceivedAt = new DateTime(2026, 12, 31, 14, 3, 22, 118);
             ReadRecord outRec = pipeline.Process(antOut, d1);
             True("1号站出站读点生成记录", outRec != null);
+            True("进站记录带上帧的天线感应时刻", outRec.ObservedAt == antOut.Frame.ReceivedAt);
             Equal("出站记录工位号 4101_1", "4101_1", outRec.StationId);
             Equal("出站上报报文", "@X0028&4101_1:OK",
                 MesMessageCodec.BuildUpText(outRec, new MesSettings(), 1));
@@ -1473,6 +1515,7 @@ namespace RFIDPostPro.Tests
             antCache.RssiDbm = TagReply.RssiUnknown;
             ReadRecord cacheRec = pipeline.Process(antCache, d1);
             True("1号站进站缓存位也上报（生成记录）", cacheRec != null);
+            True("没有帧的标签记录感应时刻为 null", cacheRec.ObservedAt == null);
             Equal("缓存位记录工位号 4101", "4101", cacheRec.StationId);
             Equal("缓存位上报报文", "@X0028&4101:OK",
                 MesMessageCodec.BuildUpText(cacheRec, new MesSettings(), 1));
@@ -1482,8 +1525,10 @@ namespace RFIDPostPro.Tests
             ant7.Epc = epc28;
             ant7.Antenna = 4;
             ant7.RssiDbm = TagReply.RssiUnknown;
+            ant7.Frame = new ReaderFrame();   // ReceivedAt 为默认值：没打到达时刻，不算感应时刻
             ReadRecord rec7 = pipeline.Process(ant7, d2);
             True("7号站口子胶生成记录", rec7 != null);
+            True("帧没打到达时刻时感应时刻为 null", rec7.ObservedAt == null);
             Equal("7号站工位号 4107（无 _1）", "4107", rec7.StationId);
             Equal("7号站上报报文", "@X0028&4107:OK",
                 MesMessageCodec.BuildUpText(rec7, new MesSettings(), 1));
@@ -2055,6 +2100,36 @@ namespace RFIDPostPro.Tests
                         && lastFrame.Data[0] == 0 && lastFrame.Data[2] == 1 && lastFrame.Data[4] == 2);
                 }
             }
+
+            // 3) 设天线无应答（回包丢失）：帧内带天线号时仍继续盘存，标签不因一次回包丢失而整口漏读
+            ReaderSettings tolerant = new ReaderSettings();
+            tolerant.PollIntervalMs = 20;
+            tolerant.InventoryTimeoutMs = 200;
+            tolerant.ReadTimeoutMs = 100;
+
+            ReaderConfig tolerantCfg = new ReaderConfig();
+            tolerantCfg.Id = "R9";
+            tolerantCfg.Name = "测试设备";
+            tolerantCfg.AntennaCount = 8;
+            tolerantCfg.AntennaMask = 0xFF;
+            for (int i = 0; i < 8; i++)
+                tolerantCfg.Antennas.Add(new AntennaMapping("R9", i, "410" + (i + 1), i == 0 || i == 1));
+
+            using (FakeReaderClient client = new FakeReaderClient(tolerantCfg, tolerant.Frame))
+            {
+                client.FailSetAntenna = true;
+                client.TagOnInventory = true;
+
+                using (ReaderPoller poller = new ReaderPoller(client, tolerant, null))
+                {
+                    poller.Start();
+                    bool delivered = WaitFor(() => client.InventoryCount >= 1 && poller.HitCount >= 1, 3000);
+                    poller.Stop();
+
+                    True("设天线无应答仍继续盘存", client.InventoryCount >= 1);
+                    True("设天线无应答时标签仍交付（帧内天线号校正）", delivered);
+                }
+            }
         }
 
         private static bool WaitFor(Func<bool> condition, int timeoutMs)
@@ -2075,8 +2150,10 @@ namespace RFIDPostPro.Tests
             private readonly FrameFormatSettings _format;
             private readonly ReaderFrame _ack;
             private readonly ReaderFrame _end;
+            private readonly ReaderFrame _tagFrame;
             private readonly object _gate = new object();
             private readonly List<int> _antennas = new List<int>();
+            private int _inventoryCalls;
 
             public FakeReaderClient(ReaderConfig config, FrameFormatSettings format)
             {
@@ -2084,7 +2161,18 @@ namespace RFIDPostPro.Tests
                 _format = format;
                 _ack = ReaderFrame.Parse(Hex("A0 04 01 74 10 D7"), format);
                 _end = ReaderFrame.Parse(Hex("A0 0A 01 8B 00 00 00 00 00 00 00 CA"), format);
+                // 合法标签帧：FreqAnt=01（天线 1）PC=3000 EPC=E20034120133FE0001533435 RSSI=-50dBm
+                _tagFrame = ReaderFrame.Parse(
+                    Hex("A0 13 01 8B 01 30 00 E2 00 34 12 01 33 FE 00 01 53 34 35 4F 2A"), format);
             }
+
+            /// <summary>true = 设天线命令一律无应答（模拟回包丢失）。</summary>
+            public bool FailSetAntenna { get; set; }
+
+            /// <summary>true = 盘存返回一条标签帧（天线 1）并回调 onFrame。</summary>
+            public bool TagOnInventory { get; set; }
+
+            public int InventoryCount { get { lock (_gate) return _inventoryCalls; } }
 
             public ReaderConfig Config { get { return _config; } }
             public bool IsConnected { get { return true; } }
@@ -2101,6 +2189,7 @@ namespace RFIDPostPro.Tests
                 if (parsed != null && parsed.Command == 0x74 && parsed.Data != null && parsed.Data.Length > 0)
                 {
                     lock (_gate) _antennas.Add(parsed.Data[0]);
+                    if (FailSetAntenna) return null;
                 }
                 return _ack;
             }
@@ -2108,6 +2197,12 @@ namespace RFIDPostPro.Tests
             public List<ReaderFrame> TransactMulti(byte[] frame, byte command, int timeoutMs,
                 Func<ReaderFrame, bool> endPredicate, Action<ReaderFrame> onFrame = null)
             {
+                lock (_gate) _inventoryCalls++;
+                if (TagOnInventory && _tagFrame != null)
+                {
+                    if (onFrame != null) onFrame(_tagFrame);
+                    return new List<ReaderFrame> { _tagFrame, _end };
+                }
                 return new List<ReaderFrame> { _end };
             }
 

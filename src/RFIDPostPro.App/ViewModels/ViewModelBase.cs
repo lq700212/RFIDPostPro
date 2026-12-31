@@ -138,7 +138,10 @@ namespace RFIDPostPro.App.ViewModels
                 if (d.CheckAccess())
                     action();
                 else
-                    d.BeginInvoke(action, DispatcherPriority.Background);
+                    // DataBind 高于 Render：后台事件（读到标签 / MES 回包）封送到 UI 后
+                    // 赶在下一帧渲染前更新绑定。Background 会排在渲染、输入之后，
+                    // 界面繁忙时会把「显示载体号」往后拖（v1.0.14 调整）。
+                    d.BeginInvoke(action, DispatcherPriority.DataBind);
             }
             catch { }
         }

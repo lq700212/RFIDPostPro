@@ -6,6 +6,78 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.14] — 2026-12-31 轮询与显示链路提速：环形轮转修相位、轮间停顿按最小周期、设天线无应答容错、异步日志、UI 封送提优先级
+
+### 变更
+
+- **轮询提速与漏读修复（`ReaderPoller.cs`）**：
+  - **环形轮转起点真正推进**：`PollAllAntennas` 的 `step` 改为从 0 起（本轮从 `_nextAntenna` 开始），
+    整轮跑完把下一轮起点推进一格（`(start + 1) % count`），每轮仍是每口恰好一次。旧实现
+    `step` 从 1 起、`_nextAntenna` 每次被设成本轮起点，起点永远不变（固定顺序 `1..7,0`）；
+    固定顺序 + 流水线固定节拍会共振，让某些工位总落在「刚错过」的相位上。现在各口在不同轮里
+    落在顺序的不同位置，等待分布更均匀。
+  - **轮询间隔改为「最小轮询周期」**：一轮耗时已超过 `PollIntervalMs` 时不再额外 `Thread.Sleep`：
+    旧实现每轮无条件睡 200ms，8 口一圈 1.3s+ 还要再等 200ms（约 13% 周期浪费，直接拉长
+    「放下标签→读到」的等待）。只有整圈比配置间隔还快（如多口停用）才补足余量。
+  - **设天线无应答容错**：设天线命令无应答（非被设备拒绝）时，若应答解析规则带帧内天线号
+    （`TagReplyFormat.AntennaByte >= 0`，默认 `0`），继续发盘存命令——标签归属以帧内天线号为准，
+    不会归错口；避免偶发丢一次设天线回包就整口漏读一轮。设天线被明确拒绝 / 解析规则无天线号
+    仍按原逻辑跳过本口；设天线和盘存都无应答时原因合并为「设天线无应答且盘存无应答」。
+- **盘存流式回调异常不再静默（`ReaderClient.cs`）**：`TransactMulti` 的 `onFrame` 回调（跑管道 + 记录 +
+  写日志 + 推界面）异常原来被 `catch { }` 吞掉，标签静默丢失且无任何日志；现写一条通知
+  「处理上传帧异常：{0}」，`校验失败/结构不合法` 之外任何回调异常都有迹可查。
+- **日志异步落盘（`DailyFileLogger.cs`）**：调用线程只构造 `LogEntry` → 入队（`BlockingCollection`）
+  → 同步触发 `EntryWritten`（实时日志界面照旧）；落盘与 `AutoFlush` 交给后台写线程按入队顺序处理，
+  `Dispose` 排干队列（最多等 5 秒）再关流。旧版在调用线程同步 `WriteLine + AutoFlush`，而「读到标签」
+  写日志在 `TransactMulti` 的 `lock(_io)` 内、又排在推界面之前，磁盘慢或杀软扫描会直接加到
+  「感应 → 显示」延时上并拖慢同一台设备的后续收发。
+- **UI 封送提优先级（`ViewModelBase.UiInvoke`）**：后台线程事件封送从 `DispatcherPriority.Background`
+  提到 `DataBind`（高于 Render、低于 Normal）：后台记录/回包在下一帧渲染前更新绑定，界面繁忙时不再被
+  渲染/输入反复插队；正常空闲时仍在同一拍执行。
+- **记录事件逐个订阅者隔离（`AppHost.RaiseRecordEvent`）**：多播委托逐项 try/catch，某个界面订阅者
+  抛异常不再阻断其它订阅者（否则会出现某块界面漏刷、其它界面正常，误判成「读不到」）。
+- **国际化**：新增 2 键 `处理上传帧异常：{0}`、`设天线无应答且盘存无应答：{0}`，补齐 7 个语言包；
+  `_keys.json` 同步补收 v1.0.13 的感应/耗时模板键，共 1826 键。
+- **版本号** 1.0.13 → 1.0.14（`RFIDPostPro.App.csproj`、`MainViewModel` 页脚兜底字符串、`README.md` 徽章同步）。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q` 0 error（仅既有警告）。
+- golden：`tests\RFIDPostPro.Tests` 通过 393 / 失败 0（新增：异步日志 Dispose 后行数与顺序完整、
+  设天线无应答仍继续盘存并交付标签）。
+- 国际化：`build_keys.py` 1826 键 → `verify_packs.py` 七包全 PASS → `build_keys.py --check` 一致。
+- 说明：现场「某些工位读不到」除轮询周期/相位外，还可能是载体在工位停留短于一圈（1.3s+）、单口盘存
+  等处延迟；可用诊断页报文流看每口「设天线 → 标签帧/结束帧」耗时，并评估把 `InventoryMode` 改
+  `FastRoundRobin`（需设备支持）。同一载体同一工位 120 秒内重复经过按去重窗不生成新记录（正常业务）。
+
+## [1.0.13] — 2026-12-31 排查「识别载体号有延时」：读到标签日志附带天线感应时刻与耗时 + TCP 禁 Nagle
+
+### 变更
+
+- **「读到标签」运行日志附带天线感应时刻与耗时**（`OperationLog.cs` / `TagPipeline.cs` / `ReadRecord.cs`）：
+  - `ReadRecord` 新增仅内存字段 `ObservedAt`（`DateTime?`）：进站记录取应答帧被接收并分帧的时刻
+    `ReaderFrame.ReceivedAt`（`ReaderClient.HandleFrame` 打的 `DateTime.Now`）；离开记录（超时扫描补出）
+    与没有帧的合成记录保持 `null`。不落 SQLite、不进 CSV 导出、不进待上报队列。
+  - `OperationLog.FormatTagRead` 在 `ObservedAt` 有值时输出
+    `【读到标签】：X0028 @ 4106_1（设备一/天线3）｜天线感应 14:03:22.118，耗时 27 ms`
+    （耗时 = `ReadAt − ObservedAt`，时钟回拨夹到 0；行首时间戳就是生成记录时刻，两者一减即可核对）；闸门关闭时
+    仍在末尾追加「未上报：上报闸门关闭」。无感应时刻时走原模板不附加信息。
+  - 只在去重通过、生成记录时写这一行，重复读到的同一标签不写日志，避免刷屏；丢弃/去重/未映射路径不写。
+  - 新模板已入 `_keys.json`（1824 键）并补齐 7 个语言包（en-US / zh-TW / ja-JP / ru-RU / th-TH / ug-CN / bo-CN）。
+- **TCP 链路禁 Nagle**（`ByteLink.cs`：`TcpClientLink.Open` 与 `TcpServerLink.AcceptLoop` 补 `NoDelay = true`）：
+  读写器是「发一帧命令 → 等一帧应答」的小包往返，Nagle + 延迟 ACK 可能让每笔事务凭空多出几十毫秒；
+  与 `MesProbeRunner` 及库内 TCP 服务保持一致。
+- **版本号** 1.0.12 → 1.0.13（`RFIDPostPro.App.csproj`、`MainViewModel` 页脚兜底字符串、`README.md` 徽章同步）。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q` 0 error（仅既有警告）。
+- golden：`tests\RFIDPostPro.Tests` 通过 389 / 失败 0（新增读到标签含感应时刻+耗时、闸门关闭组合、时钟回拨夹 0、
+  进站记录注入 `ReceivedAt`、无帧/无时刻为 null 等断言）。
+- 国际化：`build_keys.py` 1824 键 → `verify_packs.py` 七包全 PASS → `build_keys.py --check` 一致。
+- 说明：现场「延时」口径（感应→界面显示还是记录→MES 回复）与根因尚未由真实标签日志确证，
+  本轮先补齐可观测性并把明确的 TCP NoDelay 疑点修掉；日志行里「感应时刻 + 耗时 + 行首时间戳」可直接定位延时落在哪一段。
+
 ## [1.0.12] — 2026-12-31 主题切换揭示过渡再优化：旧图 PrintWindow 捕获 + 快照缓冲复用 + 主题字典缓存
 
 ### 变更

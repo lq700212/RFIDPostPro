@@ -346,6 +346,11 @@ namespace RFIDPostPro.Business
             record.ReaderName = reader.Name;
             record.Antenna = tag.Antenna;
             record.ReadAt = readAt;
+            // 天线感应时刻取应答帧到达/分帧的时刻（ReaderClient.HandleFrame 打的 ReceivedAt）。
+            // 只给进站记录记：离开记录是超时扫描时补出的，与标签感应时刻差着整个在场超时，算出来不是延时。
+            // 没有帧（合成记录/单测）时留 null，日志回落到不带感应信息的格式。
+            if (direction == ReadDirection.In && tag.Frame != null && tag.Frame.ReceivedAt != default(DateTime))
+                record.ObservedAt = tag.Frame.ReceivedAt;
             record.Direction = direction;
             record.RawEpc = tag.Epc;
             record.RssiDbm = tag.RssiDbm == TagReply.RssiUnknown ? (int?)null : tag.RssiDbm;

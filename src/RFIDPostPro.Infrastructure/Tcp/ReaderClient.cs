@@ -405,10 +405,15 @@ namespace RFIDPostPro.Infrastructure.Tcp
                             list.Add(f);
 
                             // 流式交付：盘存标签帧一到就回调（上层立即交管道/上报），不等结束帧或超时。
-                            // 回调异常就地吞掉：业务侧出错不能把收发事务搞成"发送失败"。
+                            // 回调异常不能拖垮收发事务（不当作"发送失败"），但也不能静默丢标签：
+                            // 写一条通知日志，否则「某工位读不到」查无实据。
                             if (onFrame != null)
                             {
-                                try { onFrame(f); } catch { }
+                                try { onFrame(f); }
+                                catch (Exception ex)
+                                {
+                                    RaiseNotice(LocCore.F("处理上传帧异常：{0}", ex.Message));
+                                }
                             }
 
                             if (endPredicate != null && endPredicate(f)) return list;
