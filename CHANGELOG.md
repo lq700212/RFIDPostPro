@@ -6,6 +6,42 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.12] — 2026-12-31 主题切换揭示过渡再优化：旧图 PrintWindow 捕获 + 快照缓冲复用 + 主题字典缓存
+
+### 变更
+
+- **升级子模块 `Kaleidoscope.UI` WPF 线 V2.11.18 → V2.11.19**（`KxThemeRevealTransition`）：
+  - 快照捕获拆出 `KxThemeRevealTransition.Capture.cs`，统一 `SnapshotData`（`Pixels/PixelWidth/PixelHeight/DpiX/DpiY`）；
+  - 旧主题快照优先 `PrintWindow(PW_RENDERFULLCONTENT=2)` 直抓窗口合成表面（1800×1030@125% 实测
+    12.9~25ms，原 RTB 40~54ms，点击启动延迟省 20~30ms）；窗口矩形与 host 物理尺寸/位置一致且根圆角
+    可确定（`source.Clip` 的 `RectangleGeometry` 或 `Border.CornerRadius`）才采用，四角按圆角几何
+    4×4 超采样重建 alpha（alpha=0 清 RGB），不满足/失败/异常一律回退 RTB；新图换肤后窗口表面未重呈递，
+    继续走同步 RTB；
+  - 旧/新快照各复用一块静态像素缓冲（尺寸不变零分配，避免每次换肤分配 2×~7.4MB 大对象堆数组），
+    `StartReveal` 直接复用 `SnapshotData.Pixels`；
+  - 删除临时计时 trace（`_RevealTrace.cs` 与所有打点）；揭示 560ms / 按钮形变 0.64s / 双 stage 权重混合 /
+    收尾驻留 120ms / 原生失败降级路径均不变。
+- **宿主 `ThemeService` 缓存深浅主题/外壳字典**（`Services/ThemeService.cs`）：
+  `_darkDict` / `_lightDict` / `_shellDarkDict` / `_shellLightDict` 按需加载一次后复用（`GetCachedDictionary`），
+  消除每次换肤在同步关键路径上重新 `new ResourceDictionary` + 解析 XAML 的开销（实测约 0.9~4.5ms）；
+  字典替换语义（`MergedDictionaries[0]` 与 `DialogShell` 的替换位置）不变。
+- **版本号** 1.0.11 → 1.0.12（`RFIDPostPro.App.csproj`、`MainViewModel` 页脚兜底字符串同步）。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q` 0 error（仅既有警告）；
+  00_ExeBuild\RFIDPostPro.exe 为 1.0.12。
+- 临时探针（`tools\_RevealProbe`，已删除）7 轮浅↔深（1800×1030 @125% DPI，1920×1080@60Hz）：
+  - 同步链耗时 85~125ms：旧图 PrintWindow 16~25ms / `applyCore` 5~7ms / `UpdateLayout` 16~18ms /
+    新图 RTB 40~42ms / `StartReveal` 7~8ms；
+  - 动画阶段（t < 780ms）帧间隔中位 16.1~16.3ms、p90 17.6~18.5ms（V2.11.18 p90 21~31ms），
+    绝大多数帧 15~18ms；t≈790~830ms 的一次 31~46ms 尖刺为收尾恢复主窗可见后 WPF 首次整窗呈递
+    （此画面已是覆盖窗新主题终态，无视觉变化）；
+  - 已排除方案：ScreenBitBlt（受前台遮挡）、VisualBrush RTB（83~88ms）、PrintWindow(0/1) 内容不正确、
+    换肤后 PrintWindow 拿不到新图。
+- 真机双向切换目检（浅→深、深→浅）通过：四角圆角正确、按钮太阳/月亮态正常、收尾无旧浅色圆盘/残影。
+- `kx_ui_index.py --build/--check` PASS、`kx_ui_audit.py src --strict` PASS（0 命中）。
+
 ## [1.0.11] — 2026-12-31 主题揭示过渡修浅→深收尾浅色圆盘 + 同步阻塞/收尾驻留优化
 
 ### 变更

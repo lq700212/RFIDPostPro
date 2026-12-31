@@ -37,6 +37,15 @@ namespace RFIDPostPro.App.Services
         private const string ShellDarkUri = "pack://application:,,,/RFIDPostPro;component/Themes/DialogShell.xaml";
         private const string ShellLightUri = "pack://application:,,,/RFIDPostPro;component/Themes/DialogShellLight.xaml";
 
+        // V1.0.12：主题/外壳字典按需加载一次后缓存复用（首次用到哪套才加载哪套）。
+        // 换肤发生在 KxThemeRevealTransition 的同步关键路径上（拍旧图 → 换肤 → 拍新图），
+        // 每次 new ResourceDictionary + 重新解析 XAML 实测要 0.9~4.5ms；缓存后只做只读字典替换。
+        // 字典内容来自固定 pack URI、运行期不改，单 UI 线程访问，无需加锁。
+        private static ResourceDictionary _darkDict;
+        private static ResourceDictionary _lightDict;
+        private static ResourceDictionary _shellDarkDict;
+        private static ResourceDictionary _shellLightDict;
+
         /// <summary>当前是否深色（默认浅色，与 UiSettings 的默认值保持一致）。</summary>
         public static bool IsDark { get; private set; } = false;
 
@@ -91,11 +100,10 @@ namespace RFIDPostPro.App.Services
         /// </summary>
         private static void ApplyCore(bool dark)
         {
-            ResourceDictionary dict = new ResourceDictionary();
-            dict.Source = new Uri(dark ? DarkUri : LightUri);
-
-            ResourceDictionary shell = new ResourceDictionary();
-            shell.Source = new Uri(dark ? ShellDarkUri : ShellLightUri);
+            ResourceDictionary dict = GetCachedDictionary(
+                dark, ref _darkDict, ref _lightDict, DarkUri, LightUri);
+            ResourceDictionary shell = GetCachedDictionary(
+                dark, ref _shellDarkDict, ref _shellLightDict, ShellDarkUri, ShellLightUri);
 
             System.Collections.ObjectModel.Collection<ResourceDictionary> merged =
                 Application.Current.Resources.MergedDictionaries;
@@ -150,6 +158,36 @@ namespace RFIDPostPro.App.Services
                 try { handler(null, EventArgs.Empty); }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// 取（或首次加载并缓存）深浅某一套资源字典。传 ref 字段是为了让静态字段在
+        /// 首次真正用到时才 new ResourceDictionary + 加载 XAML，启动时只解析默认主题。
+        /// </summary>
+        private static ResourceDictionary GetCachedDictionary(
+            bool dark,
+            ref ResourceDictionary darkCache,
+            ref ResourceDictionary lightCache,
+            string darkUri,
+            string lightUri)
+        {
+            if (dark)
+            {
+                if (darkCache == null)
+                {
+                    ResourceDictionary d = new ResourceDictionary();
+                    d.Source = new Uri(darkUri);
+                    darkCache = d;
+                }
+                return darkCache;
+            }
+            if (lightCache == null)
+            {
+                ResourceDictionary d = new ResourceDictionary();
+                d.Source = new Uri(lightUri);
+                lightCache = d;
+            }
+            return lightCache;
         }
 
         /// <summary>
