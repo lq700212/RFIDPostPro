@@ -26,21 +26,28 @@ namespace RFIDPostPro.App.ViewModels
     /// 【谁能删】dev 是内置最高权限，<see cref="UserRowViewModel.CanDelete"/> 恒 false；
     /// 其余账号可删。删除前由 View 弹二次确认（VM 不做确认框——VM 不碰 UI）。
     /// </para>
+    ///
+    /// <para>
+    /// 【与记住密码/登录历史联动】重置密码后该账号记住的密码作废（清掉）；
+    /// 删除账号后同时清掉它的记住密码与登录历史，登录下拉里不留死账号。
+    /// </para>
     /// </summary>
     public class UserManagerViewModel : ViewModelBase
     {
         private readonly UserAccountStore _store;
+        private readonly LoginHistoryStore _history;
 
         private UserRowViewModel _selectedRow;
         private string _newUserName = "";
         private string _statusText = "";
         private bool _isError;
 
-        public UserManagerViewModel(UserAccountStore store)
+        public UserManagerViewModel(UserAccountStore store, LoginHistoryStore history)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
 
             _store = store;
+            _history = history;
             Rows = new ObservableCollection<UserRowViewModel>();
             // 角色选项：显示文本本地化，比较仍用固定中文常量（见下方 RoleAdminText）
             RoleOptions = new List<string> { Loc.T("普通账号"), Loc.T("管理员") };
@@ -193,6 +200,9 @@ namespace RFIDPostPro.App.ViewModels
                 return false;
             }
 
+            // 重置后旧密码对应的「记住密码」失效，立即清掉
+            if (_history != null) _history.ClearPassword(_selectedRow.Name);
+
             SetStatus(Loc.F("已重置「{0}」的密码，立即生效。", _selectedRow.Name), false);
             return true;
         }
@@ -212,6 +222,13 @@ namespace RFIDPostPro.App.ViewModels
             {
                 SetStatus(error, true);
                 return;
+            }
+
+            // 删除账号：清掉它的记住密码与登录历史，登录下拉里不留死账号
+            if (_history != null)
+            {
+                _history.ClearPassword(name);
+                _history.Forget(name);
             }
 
             SetStatus(Loc.F("已删除账号「{0}」。", name), false);

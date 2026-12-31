@@ -44,6 +44,9 @@ namespace RFIDPostPro.App.ViewModels
         private readonly AppHost _host;
         private readonly DateTime _startedAt = DateTime.Now;
 
+        /// <summary>登录会话固定有效期（10 分钟，与 HJVision AppState.SessionMinutes 同口径；非滑动窗口）。</summary>
+        private static readonly TimeSpan LoginSessionTimeout = TimeSpan.FromMinutes(10);
+
         // ---------- 顶栏状态 ----------
         private string _appTitle = Loc.T("RFID 数据采集");
         private string _lineNameText = "";
@@ -57,6 +60,8 @@ namespace RFIDPostPro.App.ViewModels
         private string _mesStateTone = "Ng";
         private string _mesStateToolTip = "";
         private UserAccount _currentUser;
+        /// <summary>登录会话起点（UTC）。仅登录/切换账号成功时重置，固定 10 分钟过期（非滑动窗口）。</summary>
+        private DateTime _loginAtUtc;
 
         // ---------- 授权门禁（顶栏胶囊 + 巡检 + 激活后恢复采集） ----------
         /// <summary>授权状态定期重算间隔（库口径：巡检每小时 Refresh 一次，禁止每秒调）。</summary>
@@ -72,7 +77,7 @@ namespace RFIDPostPro.App.ViewModels
         // ---------- 页脚 ----------
         private string _footRunText = "";
         private string _footQueueText = Loc.T("队列 0");
-        private string _footVersionText = "v1.0.14";
+        private string _footVersionText = "v1.0.16";
 
         // ---------- 子页 VM ----------
         public MainOverviewViewModel Overview { get; private set; }
@@ -465,14 +470,14 @@ namespace RFIDPostPro.App.ViewModels
         private void OpenChangePassword()
         {
             if (_host.Accounts == null || _currentUser == null) return;
-            DialogService.ShowChangePassword(_host.Accounts, _currentUser);
+            DialogService.ShowChangePassword(_host.Accounts, _currentUser, _host.LoginHistory);
         }
 
         /// <summary>用户管理（仅 dev；顶栏账号菜单里的入口）。</summary>
         private void OpenUserManager()
         {
             if (_host.Accounts == null || !IsDeveloper) return;
-            DialogService.ShowUserManager(_host.Accounts);
+            DialogService.ShowUserManager(_host.Accounts, _host.LoginHistory);
         }
 
         /// <summary>退出登录：清登录态并写一条日志（顶栏账号菜单 → 退出登录）。</summary>
@@ -489,6 +494,8 @@ namespace RFIDPostPro.App.ViewModels
         private void SetCurrentUser(UserAccount user)
         {
             _currentUser = user;
+            // 登录/切换账号成功重置会话起点（固定 10 分钟过期）；退出登录清空
+            _loginAtUtc = user == null ? default(DateTime) : DateTime.UtcNow;
 
             // 退出登录 / 切到低权限账号时，若正停在无权限页面，退回总览：
             // 否则页面还开着、权限却没了，等于绕过入口控制。
@@ -537,7 +544,7 @@ namespace RFIDPostPro.App.ViewModels
                 catch
                 {
                     // 兜底值必须与 csproj <Version> 一致，否则程序集读取异常的路径上会显示旧号
-                    return "v1.0.14";
+                    return "v1.0.16";
                 }
             }
         }
@@ -872,7 +879,7 @@ namespace RFIDPostPro.App.ViewModels
             }
             catch
             {
-                FootVersionText = "v1.0.14";
+                FootVersionText = "v1.0.16";
             }
         }
 
@@ -887,6 +894,9 @@ namespace RFIDPostPro.App.ViewModels
         private void OnSecondTick()
         {
             RefreshFoot();
+
+            // 登录会话固定 10 分钟过期检查：必须放在授权巡检的 return 之前，避免被早退跳过
+            CheckLoginSessionExpiry();
 
             // 运行中授权失效（状态翻转 / 试用跨过到期日）→ 立即停止采集。
             // 轻量检查只读缓存态（零 IO）；试用跨日瞬间刷一次 Refresh 把状态落成 Expired，
@@ -908,6 +918,26 @@ namespace RFIDPostPro.App.ViewModels
                 StopCollectingByLicense();
             else
                 RefreshTopBar();   // 重算授权胶囊（试用剩余天数跨天、状态变化）
+        }
+
+        /// <summary>
+        /// 登录会话固定 10 分钟过期检查（每秒一拍）：过期即回收登录态、退无权限页面并写运行日志。
+        /// <para>
+        /// 与 HJVision <c>AppState.SessionMinutes = 10</c> 同口径：固定窗口
+        /// （<c>UtcNow - LoginAtUtc &lt; 10min</c>，不随操作滑动顺延），计时起点只在登录/切换账号成功时刷新。
+        /// 日志走 Logger 一条路（落盘 + 推实时日志），不另 AppendNotice 以免重复一行。
+        /// </para>
+        /// </summary>
+        private void CheckLoginSessionExpiry()
+        {
+            if (_currentUser == null) return;
+            if (DateTime.UtcNow - _loginAtUtc < LoginSessionTimeout) return;
+
+            string name = AccountNameText;
+            SetCurrentUser(null);
+
+            string message = Loc.F("登录会话已超时（10 分钟），已自动退出登录：{0}", name);
+            try { _host.Logger?.Write(message); } catch { }
         }
 
         /// <summary>试用缓存态是否已跨过到期日（true 表示按口径已失效，只差 Refresh 落状态）。</summary>

@@ -14,6 +14,7 @@ using RFIDPostPro.App.ViewModels;
 using RFIDPostPro.App.Views;
 using RFIDPostPro.Business;
 using RFIDPostPro.Domain.Configuration;
+using RFIDPostPro.Infrastructure.Security;
 
 namespace UiShot
 {
@@ -43,7 +44,14 @@ namespace UiShot
             // --selftest-dialog：离屏渲染「MES 自测」弹窗（初始态 + 回环跑完态 + 深色态），
             // 用于目检本弹窗深浅色与结果行样式；输出到临时目录，不写仓库文档图片。
             bool selftestDialog = args != null && Array.IndexOf(args, "--selftest-dialog") >= 0;
-            live = live || liveDiag;
+            // --login-dialog：离屏渲染登录弹窗（浅色 / 深色）并校验记住密码回填、切换账号联动、dev 不记住；
+            // 输出到临时目录，用 UiShot 自己 bin 下的 data（不碰 00_ExeBuild）。
+            // --login-live：同 --login-dialog，但把弹窗停在前台并展开历史下拉 12 秒，供真机目检（Popups 需整屏截图）；
+            // --login-live-dark：同上，但用深色主题（夜间现场目检）。
+            bool loginLiveDark = args != null && Array.IndexOf(args, "--login-live-dark") >= 0;
+            bool loginLive = loginLiveDark || (args != null && Array.IndexOf(args, "--login-live") >= 0);
+            bool loginDialog = loginLive || (args != null && Array.IndexOf(args, "--login-dialog") >= 0);
+            live = live || liveDiag || loginLive;
 
             string root = FindRepoRoot();
             string errorPath = Path.Combine(root, "tools", "UiShot", "uishot_error.txt");
@@ -100,6 +108,131 @@ namespace UiShot
                 Loc.Initialize(host.Settings != null && host.Settings.Ui != null
                     ? host.Settings.Ui.Language
                     : "zh-CN");
+
+                if (loginDialog)
+                {
+                    string shotDir = Path.Combine(Path.GetTempPath(), "rfidpostpro-uishot-login");
+                    Directory.CreateDirectory(shotDir);
+
+                    // 清掉 harness 旧的登录历史与记住密码，播种典型现场状态：
+                    // 历史有 operator1 / admin，admin 勾了记住密码（DPAPI 加密）
+                    string dataDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+                    Directory.CreateDirectory(dataDir);
+                    string histPath = Path.Combine(dataDir, "login-history.json");
+                    try
+                    {
+                        if (File.Exists(histPath)) File.Delete(histPath);
+                        foreach (string f in Directory.GetFiles(dataDir, LoginHistoryStore.RememberedFilePrefix + "*.dat"))
+                            File.Delete(f);
+                    }
+                    catch { }
+
+                    // 让 harness 的 admin 密码确定下来（只改 UiShot 自己 bin 下的 users.json）
+                    string pwdError;
+                    host.Accounts.SetPassword("admin", "admin123", out pwdError);
+
+                    LoginHistoryStore seed = new LoginHistoryStore(histPath);
+                    seed.Remember("operator1");
+                    seed.Remember("admin");
+                    seed.SavePassword("admin", "admin123");
+                    seed.SavePassword("dev", "stale");
+                    if (File.Exists(Path.Combine(dataDir, "remembered_dev.dat")))
+                        Console.WriteLine("FAIL: dev 不应生成记住密码文件");
+
+                    LoginViewModel loginVm = new LoginViewModel(host.Accounts, seed);
+                    if (loginLive) ThemeService.Apply(loginLiveDark);
+                    LoginDialog dialog = new LoginDialog
+                    {
+                        DataContext = loginVm,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        ShowActivated = loginLive,
+                        ShowInTaskbar = loginLive,
+                        Left = loginLive ? 160 : -20000,
+                        Top = loginLive ? 120 : -20000
+                    };
+                    dialog.Show();
+                    Pump(dialog);
+
+                    if (loginLive)
+                    {
+                        // 真机目检：展开历史下拉（Popup 是独立 HWND，离屏 RenderTargetBitmap 拍不到），停留 12 秒
+                        System.Windows.Controls.Primitives.Popup historyPopup =
+                            dialog.FindName("HistoryPopup") as System.Windows.Controls.Primitives.Popup;
+                        if (historyPopup != null)
+                        {
+                            // 目检期间屏蔽失焦自动收起：截图切换窗口会让弹窗失活，
+                            // StaysOpen=False 的 Popup 会被系统立刻收掉，深色目检就拍不到下拉。
+                            historyPopup.StaysOpen = true;
+                            historyPopup.IsOpen = true;
+                        }
+                        DateTime liveEnd = DateTime.UtcNow.AddSeconds(12);
+                        while (DateTime.UtcNow < liveEnd)
+                        {
+                            DoEvents(dialog, 2);
+                            System.Threading.Thread.Sleep(30);
+                        }
+                        dialog.Close();
+                        host.Dispose();
+                        Environment.Exit(0);
+                        return 0;
+                    }
+
+                    PasswordBox pwdInput = dialog.FindName("PasswordInput") as PasswordBox;
+                    Console.WriteLine("登录弹窗：初始账号=" + loginVm.UserName
+                        + " 勾选=" + loginVm.RememberPassword
+                        + " 回填=" + (pwdInput != null && pwdInput.Password == "admin123" ? "OK" : "FAIL"));
+                    if (pwdInput == null || pwdInput.Password != "admin123" || !loginVm.RememberPassword)
+                        Console.WriteLine("FAIL: 初始账号记住密码回填或勾选不对");
+
+                    ThemeService.Apply(false);
+                    Pump(dialog);
+                    ShotWindow(dialog, shotDir, "login_light.png");
+                    ThemeService.Apply(true);
+                    Pump(dialog);
+                    ShotWindow(dialog, shotDir, "login_dark.png");
+
+                    // 切换账号：无记住密码 → 清空 + 取消勾选；切回 → 回填 + 勾选
+                    loginVm.UserName = "operator1";
+                    Pump(dialog);
+                    Console.WriteLine("切 operator1：勾选=" + loginVm.RememberPassword
+                        + " 密码空=" + (pwdInput != null && pwdInput.Password.Length == 0));
+                    if (loginVm.RememberPassword || pwdInput == null || pwdInput.Password.Length != 0)
+                        Console.WriteLine("FAIL: 切到无记住密码账号未清空/取消勾选");
+
+                    loginVm.UserName = "admin";
+                    Pump(dialog);
+                    Console.WriteLine("切回 admin：勾选=" + loginVm.RememberPassword
+                        + " 回填=" + (pwdInput != null && pwdInput.Password == "admin123" ? "OK" : "FAIL"));
+                    if (!loginVm.RememberPassword || pwdInput == null || pwdInput.Password != "admin123")
+                        Console.WriteLine("FAIL: 切回 admin 未回填记住密码");
+
+                    // 勾选登录 → 保留记住密码；取消勾选登录 → 清掉记住密码
+                    Console.WriteLine("勾选登录=" + loginVm.TryLogin("admin123"));
+                    string loaded;
+                    Console.WriteLine("登录后仍记住密码=" + seed.TryLoadPassword("admin", out loaded));
+
+                    LoginViewModel vm2 = new LoginViewModel(host.Accounts, seed);
+                    vm2.RememberPassword = false;
+                    bool ok2 = vm2.TryLogin("admin123");
+                    Console.WriteLine("取消勾选登录=" + ok2
+                        + " 已清掉记住密码=" + !seed.TryLoadPassword("admin", out loaded));
+
+                    // dev：不进历史、不写上次账号、不保存密码
+                    seed.SavePassword("dev", "stale");
+                    LoginViewModel vm3 = new LoginViewModel(host.Accounts, seed);
+                    vm3.UserName = "dev";
+                    bool devOk = vm3.TryLogin("dev123");
+                    string dummy;
+                    Console.WriteLine("dev 登录=" + devOk
+                        + " 历史不含 dev=" + !ContainsIgnoreCase(seed.UserNames, "dev")
+                        + " 上次账号非 dev=" + !LoginHistoryStore.IsDevUser(seed.LastUserName)
+                        + " 无 dev 密码=" + !seed.TryLoadPassword("dev", out dummy));
+
+                    dialog.Close();
+                    host.Dispose();
+                    Environment.Exit(0);
+                    return 0;
+                }
 
                 if (selftestDialog)
                 {
@@ -542,11 +675,25 @@ namespace UiShot
 
             FrameworkElement root = win.Content as FrameworkElement;
             if (root == null) throw new InvalidOperationException("主窗没有内容根");
+            RenderAndSave(root, dir, fileName);
+        }
 
+        /// <summary>离屏渲染弹窗内容区（ChromeDialogWindow 的模板根在离屏 RenderTargetBitmap 下不出图，标题栏另用真机截图目检）。</summary>
+        private static void ShotWindow(Window win, string dir, string fileName)
+        {
+            CancelThemeReveal();
+            win.UpdateLayout();
+            FrameworkElement root = win.Content as FrameworkElement;
+            if (root == null) throw new InvalidOperationException("窗口没有可渲染的内容根");
+            RenderAndSave(root, dir, fileName);
+        }
+
+        private static void RenderAndSave(FrameworkElement root, string dir, string fileName)
+        {
             int w = (int)Math.Round(root.ActualWidth);
             int h = (int)Math.Round(root.ActualHeight);
             if (w <= 0 || h <= 0)
-                throw new InvalidOperationException("主窗尚未完成布局：" + w + "x" + h);
+                throw new InvalidOperationException("界面尚未完成布局：" + w + "x" + h);
 
             DpiScale dpi = VisualTreeHelper.GetDpi(root);
 
@@ -566,6 +713,15 @@ namespace UiShot
                 encoder.Save(fs);
 
             Console.WriteLine("shot " + fileName + " " + w + "x" + h);
+        }
+
+        private static bool ContainsIgnoreCase(System.Collections.Generic.IReadOnlyList<string> list, string name)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i], name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         /// <summary>

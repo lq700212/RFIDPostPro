@@ -42,6 +42,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 记住密码用 Windows DPAPI（ProtectedData，当前用户加密）：net472 需显式引用 System.Security -->
+    <Reference Include="System.Security" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\RFIDPostPro.Domain\RFIDPostPro.Domain.csproj" />
     <!-- 通讯库 submodule：只取 Utils 层能力（TcpKeepAlive / LogHelper）+ Stores 落库引擎（KxSqliteStore） -->
     <ProjectReference Include="..\..\ThirdParty\Kaleidoscope\Kaleidoscope\Kaleidoscope.csproj" />

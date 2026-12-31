@@ -301,14 +301,16 @@ namespace RFIDPostPro.App.Services
 
         /// <summary>
         /// 修改密码弹窗（顶栏账号菜单 → 修改密码）。
+        /// <paramref name="history"/> 为登录历史/记住密码仓储：改密成功后清掉该账号记住的密码。
         /// 返回 true = 本次打开期间改密成功过。
         /// </summary>
         public static bool? ShowChangePassword(Infrastructure.Security.UserAccountStore store,
-                                               Domain.Entities.UserAccount user)
+                                               Domain.Entities.UserAccount user,
+                                               Infrastructure.Security.LoginHistoryStore history)
         {
             if (store == null || user == null) return false;
 
-            ChangePasswordViewModel vm = new ChangePasswordViewModel(store, user);
+            ChangePasswordViewModel vm = new ChangePasswordViewModel(store, user, history);
             ChangePasswordDialog dialog = new ChangePasswordDialog();
             dialog.DataContext = vm;
 
@@ -320,14 +322,16 @@ namespace RFIDPostPro.App.Services
 
         /// <summary>
         /// 用户管理弹窗（仅 dev 可进；入口在顶栏账号下拉菜单）。
+        /// <paramref name="history"/> 为登录历史/记住密码仓储：重置密码清该账号记住的密码，删账号清其记住密码与历史。
         /// <paramref name="ownerDialog"/> 为调用方指定的宿主窗，保证弹窗叠在它上面而不是主窗。
         /// </summary>
         public static bool? ShowUserManager(Infrastructure.Security.UserAccountStore store,
+                                            Infrastructure.Security.LoginHistoryStore history,
                                             Window ownerDialog = null)
         {
             if (store == null) return false;
 
-            UserManagerViewModel vm = new UserManagerViewModel(store);
+            UserManagerViewModel vm = new UserManagerViewModel(store, history);
             UserManagerDialog dialog = new UserManagerDialog();
             dialog.DataContext = vm;
 

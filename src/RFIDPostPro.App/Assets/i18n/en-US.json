@@ -1215,8 +1215,8 @@
     "界面主题": "Interface theme",
     "留空（不追加换行）": "Empty (no line break appended)",
     "登录": "Sign In",
-    "登录历史已就绪：{0}（已记住 {1} 个账号）": "Login history is ready: {0} ({1} account(s) remembered)",
-    "登录历史已就绪：{0}（已记住 {1} 个账号，上次登录 {2}）": "Login history is ready: {0} ({1} account(s) remembered, last login {2})",
+    "登录历史已就绪：{0}（已记住 {1} 个账号，已保存密码 {2} 个）": "Login history is ready: {0} ({1} account(s) remembered, {2} password(s) saved)",
+    "登录历史已就绪：{0}（已记住 {1} 个账号，上次登录 {2}，已保存密码 {3} 个）": "Login history is ready: {0} ({1} account(s) remembered, last login {2}, {3} password(s) saved)",
     "登录历史文件路径不能为空。": "Login history file path cannot be empty.",
     "登录成功后会自动记住账号，下次可直接选择。": "The account is remembered after a successful sign-in, so you can pick it next time.",
     "登录错误提示": "Sign-in error",
@@ -1827,6 +1827,9 @@
     "设备[{0}] 重建轮询帧失败：{1}": "Failed to rebuild polling frames for device [{0}]: {1}",
     "【{0}】：X{1} @ {2}（{3}）｜天线感应 {4}，耗时 {5} ms": "{0}: X{1} @ {2} ({3}) | antenna sensed {4}, took {5} ms",
     "处理上传帧异常：{0}": "Error processing uploaded frame: {0}",
-    "设天线无应答且盘存无应答：{0}": "No set-antenna reply and no inventory response: {0}"
+    "设天线无应答且盘存无应答：{0}": "No set-antenna reply and no inventory response: {0}",
+    "记住密码": "Remember password",
+    "勾选后在本机记住当前账号的密码，下次登录自动回填（仅当前 Windows 用户有效）": "When checked, remembers the current account's password on this computer and fills it in next time (only for the current Windows user).",
+    "登录会话已超时（10 分钟），已自动退出登录：{0}": "The sign-in session timed out (10 minutes); signed out automatically: {0}"
   }
 }

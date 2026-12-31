@@ -11,8 +11,10 @@ namespace RFIDPostPro.App.Views
     ///
     /// <para>
     /// 【密码只在这里读一次】PasswordBox 的 Password 不是依赖属性、不能绑定，
-    /// 所以密码全程只存在于这个 code-behind → UserAccountStore.Verify 的调用链里，
+    /// 所以密码只存在于这个 code-behind → UserAccountStore.Verify 的调用链里，
     /// 不进 VM 字段、不进日志（LoginViewModel 注释有同样的说明）。
+    /// 勾选「记住密码」时由 VM 交给仓储用 DPAPI 加密落盘，回填时经
+    /// <see cref="LoginViewModel.PasswordPrefillRequested"/> 事件写入密码框。
     /// </para>
     ///
     /// <para>
@@ -23,11 +25,14 @@ namespace RFIDPostPro.App.Views
     /// <para>
     /// 【账号历史下拉】账号框右侧 ▾ 展开历史账号（data/login-history.json），
     /// 选中即回填账号、焦点直接交到密码框；也可继续手输新账号。
-    /// 历史只存账号名，不存密码。
+    /// 历史只记非 dev 账号名；记住的密码按账号用 DPAPI 加密存本机（dev 完全不记住）。
     /// </para>
     /// </summary>
     public partial class LoginDialog : Kaleidoscope.UI.Views.ChromeDialogWindow
     {
+        /// <summary>程序性设置密码框期间为 true：PasswordChanged 不触发 ClearError（避免刚设的错误提示被抹掉）。</summary>
+        private bool _filling;
+
         public LoginDialog()
         {
             InitializeComponent();
@@ -38,9 +43,17 @@ namespace RFIDPostPro.App.Views
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            LoginViewModel vm = ViewModel;
+            if (vm != null)
+            {
+                vm.PasswordPrefillRequested -= OnPasswordPrefillRequested;
+                vm.PasswordPrefillRequested += OnPasswordPrefillRequested;
+                // 初始账号已由 VM 从登录历史回填：有记住密码则填入密码框并同步勾选
+                vm.ApplyPrefill();
+            }
+
             // 默认账号已由 VM 从登录历史回填：有账号就直接进密码框（回车即登录），
             // 没有历史（首次使用）才让用户先输账号。
-            LoginViewModel vm = ViewModel;
             if (vm != null && string.IsNullOrEmpty(vm.UserName))
             {
                 UserNameBox.Focus();
@@ -49,8 +62,36 @@ namespace RFIDPostPro.App.Views
             PasswordInput.Focus();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            LoginViewModel vm = ViewModel;
+            if (vm != null) vm.PasswordPrefillRequested -= OnPasswordPrefillRequested;
+            base.OnClosed(e);
+        }
+
+        /// <summary>VM 切换账号 / 初始回填：把记住的密码（空串 = 清空）写入密码框。</summary>
+        private void OnPasswordPrefillRequested(string password)
+        {
+            SetPasswordSilently(password ?? "");
+        }
+
+        /// <summary>程序性写密码框（不触发错误清理，避免刚设的登录失败提示被立刻抹掉）。</summary>
+        private void SetPasswordSilently(string password)
+        {
+            _filling = true;
+            try
+            {
+                PasswordInput.Password = password;
+            }
+            finally
+            {
+                _filling = false;
+            }
+        }
+
         private void OnPasswordChanged(object sender, RoutedEventArgs e)
         {
+            if (_filling) return;
             LoginViewModel vm = ViewModel;
             if (vm != null) vm.ClearError();
         }
@@ -77,7 +118,7 @@ namespace RFIDPostPro.App.Views
             e.Handled = true;
         }
 
-        /// <summary>点历史账号：回填账号、收起下拉、焦点交给密码框。</summary>
+        /// <summary>点历史账号：回填账号（VM 同步回填记住的密码与勾选）、收起下拉、焦点交给密码框。</summary>
         private void OnHistoryUserClick(object sender, RoutedEventArgs e)
         {
             Button button = sender as Button;
@@ -107,8 +148,8 @@ namespace RFIDPostPro.App.Views
                 return;
             }
 
-            // 失败：密码清空重输，焦点回到密码框
-            PasswordInput.Clear();
+            // 失败：密码清空重输，焦点回到密码框（静默清空，保留错误提示）
+            SetPasswordSilently("");
             PasswordInput.Focus();
         }
 

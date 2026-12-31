@@ -12,6 +12,7 @@ using RFIDPostPro.Domain.Configuration;
 using RFIDPostPro.Domain.Entities;
 using RFIDPostPro.Domain.Protocols;
 using RFIDPostPro.Infrastructure.Logging;
+using RFIDPostPro.Infrastructure.Security;
 using RFIDPostPro.Infrastructure.Storage;
 using RFIDPostPro.Infrastructure.Tcp;
 
@@ -46,6 +47,7 @@ namespace RFIDPostPro.Tests
             Section("新口径工位号（41 前缀 / 出站 _1）", StationIdSchemeTests);
             Section("读取记录持久化（SQLite）", ReadRecordStoreTests);
             Section("读写器轮询（启用天线动态生效 / 环形不重复）", ReaderPollerTests);
+            Section("登录历史与记住密码（dev 不记住）", LoginHistoryTests);
 
             Console.WriteLine();
             Console.WriteLine("通过 " + _passed + "，失败 " + _failed);
@@ -2141,6 +2143,115 @@ namespace RFIDPostPro.Tests
                 Thread.Sleep(5);
             }
             return condition();
+        }
+
+        // ==================== 登录历史与记住密码 ====================
+
+        private static void LoginHistoryTests()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "rfidpostpro-login-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string historyPath = Path.Combine(dir, "login-history.json");
+
+                // ① dev 完全不进历史、不写上次登录
+                LoginHistoryStore store = new LoginHistoryStore(historyPath);
+                store.Remember("dev");
+                store.Remember(" DEV ");
+                store.Remember("Dev");
+                True("dev 不进登录历史", store.UserNames.Count == 0);
+                Equal("dev 不写上次登录账号", "", store.LastUserName);
+
+                // ② 非 dev：去重忽略大小写、最近置顶
+                store.Remember("admin");
+                store.Remember("operator1");
+                store.Remember("Admin");
+                Equal("历史第一条为最近登录", "Admin", store.UserNames[0]);
+                Equal("历史去重忽略大小写（只剩 2 个）", "2", store.UserNames.Count.ToString());
+                Equal("上次登录为最近账号", "Admin", store.LastUserName);
+
+                // ③ 最多 MaxEntries 个
+                for (int i = 0; i < 12; i++) store.Remember("user" + i);
+                True("历史最多 8 个", store.UserNames.Count == LoginHistoryStore.MaxEntries);
+                Equal("最近登录置顶", "user11", store.UserNames[0]);
+                True("更早的账号被挤掉", !ListContains(store.UserNames, "admin"));
+
+                // ④ 非法账号名被忽略
+                int before = store.UserNames.Count;
+                store.Remember("");
+                store.Remember("bad name");
+                store.Remember("含中文");
+                True("非法账号名不进历史", store.UserNames.Count == before);
+
+                // ⑤ 落盘后可重新加载（保留顺序与上次登录）
+                LoginHistoryStore reload = new LoginHistoryStore(historyPath);
+                Equal("重载后上次登录一致", "user11", reload.LastUserName);
+                True("重载后条数一致", reload.UserNames.Count == LoginHistoryStore.MaxEntries);
+                Equal("重载后第一条一致", "user11", reload.UserNames[0]);
+
+                // ⑥ 记住密码：DPAPI 加密落盘、按账号大小写不敏感读取
+                reload.Remember("admin");
+                reload.SavePassword("admin", "s3cret-密码");
+                string pwdFile = Path.Combine(dir, LoginHistoryStore.RememberedFilePrefix + "admin.dat");
+                True("记住密码文件已生成（remembered_admin.dat）", File.Exists(pwdFile));
+                True("记住密码文件不是明文",
+                    !Encoding.UTF8.GetString(File.ReadAllBytes(pwdFile)).Contains("s3cret"));
+                string pwd;
+                True("读取记住密码成功（账号忽略大小写）", reload.TryLoadPassword("Admin", out pwd));
+                Equal("记住密码内容一致", "s3cret-密码", pwd);
+
+                // ⑦ dev 不保存密码；dev 残留文件被清掉
+                reload.SavePassword("dev", "dev-pwd");
+                string devFile = Path.Combine(dir, LoginHistoryStore.RememberedFilePrefix + "dev.dat");
+                True("dev 不生成记住密码文件", !File.Exists(devFile));
+                True("dev 读取记住密码恒失败", !reload.TryLoadPassword("dev", out pwd));
+                File.WriteAllText(devFile, "stale");
+                reload.ClearDevResidue();
+                True("ClearDevResidue 清掉 dev 残留文件", !File.Exists(devFile));
+
+                // ⑧ 文件内账号不匹配 / 文件损坏 → 当没记住
+                string bobFile = Path.Combine(dir, LoginHistoryStore.RememberedFilePrefix + "bob.dat");
+                File.Copy(pwdFile, bobFile);
+                True("被改名的记住密码文件不匹配（bob）", !reload.TryLoadPassword("bob", out pwd));
+                File.WriteAllBytes(bobFile, new byte[] { 1, 2, 3 });
+                True("损坏的记住密码文件按未记住处理", !reload.TryLoadPassword("bob", out pwd));
+
+                // ⑨ 统计 / 清密码 / 删除历史
+                True("CountRememberedPasswords 只数历史中的账号", reload.CountRememberedPasswords() == 1);
+                reload.ClearPassword("admin");
+                True("ClearPassword 删除文件", !File.Exists(pwdFile));
+                True("删除后读取失败", !reload.TryLoadPassword("admin", out pwd));
+                reload.Forget("admin");
+                True("Forget 移除账号", !ListContains(reload.UserNames, "admin"));
+
+                // ⑩ 旧历史文件含 dev：加载时自动过滤，上次登录回落到合法账号
+                string dirtyPath = Path.Combine(dir, "dirty.json");
+                File.WriteAllText(dirtyPath,
+                    "{\"LastUserName\":\"dev\",\"UserNames\":[\"dev\",\"admin\",\"DEV\",\"operator1\"]}",
+                    new UTF8Encoding(false));
+                LoginHistoryStore dirty = new LoginHistoryStore(dirtyPath);
+                Equal("脏历史过滤 dev 后上次登录回落", "admin", dirty.LastUserName);
+                Equal("脏历史过滤 dev 后只剩合法账号", "2", dirty.UserNames.Count.ToString());
+
+                // ⑪ 非法账号名不保存密码
+                dirty.SavePassword("bad name", "x");
+                string badFile = Path.Combine(dir, LoginHistoryStore.RememberedFilePrefix + "bad name.dat");
+                True("非法账号名不写密码文件", !File.Exists(badFile));
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static bool ListContains(IReadOnlyList<string> list, string name)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i], name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         /// <summary>测试用假读写器客户端：设天线一律成功应答，盘存返回结束帧，记录每次设的天线号。</summary>

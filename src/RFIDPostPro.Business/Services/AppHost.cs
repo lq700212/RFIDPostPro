@@ -295,15 +295,17 @@ namespace RFIDPostPro.Business
                 _logger.Write(LocCore.F("账号仓储已就绪：{0}（账号 {1} 个）", usersPath,
                     _accounts.LoadAll().Count));
 
-                // 登录历史：data\login-history.json（只记账号名，不记密码；缺失时按空历史）
+                // 登录历史：data\login-history.json（只记非 dev 账号名）+ 记住密码
+                // data\remembered_<账号小写>.dat（Windows DPAPI 当前用户加密，可逆回填；dev 完全不记住；缺失时按空历史）
                 string loginHistoryPath = System.IO.Path.Combine(
                     AppDomain.CurrentDomain.BaseDirectory, "data", "login-history.json");
                 _loginHistory = new LoginHistoryStore(loginHistoryPath);
+                int rememberedPasswords = _loginHistory.CountRememberedPasswords();
                 _logger.Write(_loginHistory.LastUserName.Length > 0
-                    ? LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号，上次登录 {2}）",
-                        loginHistoryPath, _loginHistory.UserNames.Count, _loginHistory.LastUserName)
-                    : LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号）",
-                        loginHistoryPath, _loginHistory.UserNames.Count));
+                    ? LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号，上次登录 {2}，已保存密码 {3} 个）",
+                        loginHistoryPath, _loginHistory.UserNames.Count, _loginHistory.LastUserName, rememberedPasswords)
+                    : LocCore.F("登录历史已就绪：{0}（已记住 {1} 个账号，已保存密码 {2} 个）",
+                        loginHistoryPath, _loginHistory.UserNames.Count, rememberedPasswords));
 
                 // 读取记录仓储：data\read-records.db（SQLite，单写线程队列 + 独立短连接读）。
                 // 落盘后数据查询页可按日期范围跨天查历史，程序重启不丢；保留天数跟随 Logging.RetainDays。

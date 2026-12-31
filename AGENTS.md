@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 运行时 | **.NET Framework 4.7.2**（不是 .NET 8） | 原 Docs/02（已并入总纲）写的是 .NET 8，但 `ThirdParty/Kaleidoscope` 主库是 net472 老式 csproj（`TargetFrameworkVersion v4.7.2` + `libs/` HintPath），net8 无法 ProjectReference 它；且库依赖 System.Drawing / System.Data.SQLite / 海康 SDK wrapper 全是 netfx 口径。Win10/11 自带 net472，绿色部署反而省事。 |
 | UI | WPF + MVVM，C# **8.0** | 见 `Directory.Build.props`（`LangVersion 8.0`）。net472 上可用 switch 表达式 / using 声明 / `??=` / 插值字符串；**不要用 C# 9+**（record / init 访问器在 net472 上需要 `IsExternalInit` 垫片）。`Kaleidoscope` 主库自己是 7.3，`Kaleidoscope.UI` 是 12，各自独立，别混。 |
-| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.19**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本。**v0.0.78 起库为 V2.11.8**：完整性校验按项目隔离（构建期注入清单 header 与验签公钥）、放行票据（主判定令牌化）+ 反调试补强、PLC 协议语义层下沉 native（序号 25~30，本项目未用）；宿主适配见「授权门禁与原生授权核」 |
+| 通讯库 | `ThirdParty/Kaleidoscope`（git submodule；库 WinForms 线 **V1.14.5** / WPF 线 **V2.11.20**，以 submodule 指针为准） | 提供 PLC/TCP 队列、TcpChannel、设备服务基类、MockBridge；UI 侧提供 `ChromeDialogWindow` 弹窗基类、`KxIconButton`/`KxToolGroup`/`KxNavButton` 与三个语义按钮控件（主题/刷新/手机配对）。**v0.0.23 起统一升级到上游正式版**：先前本地 cherry-pick 的 `KxIconButton` 跨栈动效内核（`Kaleidoscope.UI/Shared/KxIconButtonCore.cs`）已随上游发版合入；以后升级直接 `git submodule update`，不再本地维护副本。**v0.0.78 起库为 V2.11.8**：完整性校验按项目隔离（构建期注入清单 header 与验签公钥）、放行票据（主判定令牌化）+ 反调试补强、PLC 协议语义层下沉 native（序号 25~30，本项目未用）；宿主适配见「授权门禁与原生授权核」。**v1.0.16 起库为 V2.11.20**：新增 `KxShadowPopup`（自动补偿 `KxShadowCard` 阴影留白的 Popup，`KxSelectBox` 模板同步改用）+ `KxShadowCard` 模板自动内缘圆角裁剪 |
 | 构建 | `dotnet build RFIDPostPro.sln` | 或只构建主程序 `dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj`（会级联三层）；VS 直接双击根目录 `RFIDPostPro.sln` |
 
 ## 工程结构（四层，依赖只能往下）
@@ -427,7 +427,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 载体号 24 字节（以 `000000000000000000000752` 开头、后接 Impinj TID），怀疑 EPC 偏移错位 | 标签应答 PC = `0x6400`，高 5 位 = 12 字 = 24 字节，解析器按 PC 取 24 字节是自洽的；后 12 字节 `E280...` 是 Impinj TID，属于标签/读写器输出内容，不是解析器把 PC/RSSI 拼进 EPC | 先用 `(PC >> 11) * 2` 复算长度，再核对抓包里的 PC 两字节；确属"只想要 12 字节 EPC"时改用 `CarrierLastN` 或正则提取，不要按固定 12 字节改 `TagReplyParser` |
 | 报文流只能截图，研发要原始字节时无法复现 | 抓包缓冲只在内存/界面，没有落盘出口 | 「导出报文」导 `_all` 全量缓冲（不是筛选视图），UTF-8 带 BOM，文件头带统计与筛选；新增导出类功能一律复用 `DialogService.ShowSaveFile`，不要在 VM 里 new 系统对话框 |
 | 自动化点击下拉箭头后 Popup 闪一下就关，人工点却正常（登录框历史账号下拉即此现象） | UIA `InvokePattern` 不移动真实焦点，且会触发按钮的 Click 同时产生一次"外部点击"判定，`StaysOpen="False"` 的 Popup 打开后立刻被自己收掉；另外 ToggleButton 与 `Popup.IsOpen` 双向绑定时多一层状态，行为更难预测 | Popup 开关一律 code-behind 直接控 `IsOpen`（与主窗账号/设置菜单同一做法），按钮用普通 `Button` 不绑状态；**验证 Popup 类交互必须用真实鼠标事件**（agent-desktop 的 UIA click 或 `mouse_event` 真点），UIA 点开只能证明"Popup 能打开"，不能证明"能停留" |
-| 登录每次要手敲账号，输错还容易锁 | 登录框只有输入框，没有历史 | 新增 `LoginHistoryStore`（`data/login-history.json`，只存账号名与上次账号，不存密码）；登录框默认回填上次账号 + 右侧 ▾ 下拉可选历史；**只有登录成功才写历史**，输错的账号不污染列表；独立文件存放，不塞进 `appsettings.json`（配置整份重写会冲掉历史） |
+| 登录每次要手敲账号，输错还容易锁 | 登录框只有输入框，没有历史 | 新增 `LoginHistoryStore`（`data/login-history.json`，只存账号名与上次账号，不存密码）；登录框默认回填上次账号 + 右侧 ▾ 下拉可选历史；**只有登录成功才写历史**，输错的账号不污染列表；独立文件存放，不塞进 `appsettings.json`（配置整份重写会冲掉历史）。**v1.0.15 起加「记住密码」**：按账号用 DPAPI（`ProtectedData` 当前用户）加密存 `data\remembered_<账号小写>.dat`（明文 `user\npassword`，UTF-8），缺失/损坏/解密失败/账号不一致按未记住（`TryLoadPassword` 返回 false）；登录成功才按勾选保存或清除；**dev 完全不记住**（不进历史、不写 `LastUserName`、不存密码；构造与登录成功走 `ClearDevResidue` 清历史/密码残留）；改密/重置密码/删除账号联动清对应记住密码（删账号另清历史）；密码走 `PasswordPrefillRequested` 事件交 code-behind 填 `PasswordBox`，**不要存进 VM 字段**（v1.0.15） |
+| 登录后离岗不自动退出 / 登录会话永不过期 | 登录态只存在内存且没有超时 | 登录会话固定 10 分钟过期（非滑动，仅 `SetCurrentUser` 登录/切换账号成功重置 `_loginAtUtc`，`Logout` 清除）：`MainViewModel.OnSecondTick` 每秒调 `CheckLoginSessionExpiry()`，**必须放在 `RefreshFoot()` 之后、授权巡检 `if (DateTime.UtcNow < _nextLicenseRefreshAt) return;` 之前**（放后面会被早退跳过）；过期 `SetCurrentUser(null)` 并写日志 `Loc.F("登录会话已超时（10 分钟），已自动退出登录：{0}", name)`，走 `_host.Logger?.Write` 一条路（不要再 `Logs.AppendNotice` 重复一行）；不要在每秒巡检里调 `LicenseGate.Refresh`（v1.0.15） |
 | 升级通讯库后顶栏图标突然变大/变小 | 库 V1.11.2 把 `KxIconButton.IconSize` 默认值从 14 调到 20，未显式设 `IconSize` 的实例（以及继承它的刷新/配对按钮）全部跟随；主题开关按钮用的是库内独立常量，不跟随 | 已目检定稿的按钮显式锁 `IconSize`（顶栏账号=16）；升级 submodule 后必须真机截顶栏与升级前做像素对比，不要只看代码里"没改" |
 | 库里的 WPF 自绘控件在无障碍树里搜不到，自动化工具报"控件不存在" | `FrameworkElement` 自绘控件默认没有 AutomationPeer，UIA 只能看到一个无名画布 | 自绘控件重写 `OnCreateAutomationPeer` 返回一个带 `IInvokeProvider` / 名字的 Peer（`KxDateTimePicker` 已实现），并显式设置 `AutomationProperties.Name`；验证时用 UIA 按名查 role |
 | WPF 下拉卡片的左缘随输入框宽度漂移 8~17px，怎么调 Margin 都对不齐 | `PlacementMode.Bottom` 的水平语义是"按 screen 对齐"，输入框宽度一变定位点就跟着变 | 用 `PlacementMode.Custom` + `CustomPopupPlacementCallback` 显式给 `Point(dx, dy)`，dx 固定为 `-CardPad` 保证卡片左缘与输入框左缘齐平；Popup 的阴影留白靠子元素 `Margin=CardPad`，定位点同时减 CardPad 抵消 |
@@ -437,7 +438,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | 拖动时针时宿主值被反复重置、拖动状态丢失 | `PushToHost` 用越界 `Hour`（24+）合成 `DateTime`，`DateTime` 自动进位到次日，与界面日期不一致被当成"宿主夹紧了值" | 合成 `DateTime` 与一致性比较都用 `Mod(Hour,24)`；判定夹紧前不要拿越界值与归一化后的值比 |
 | 表盘上想拖时针却拖成了分针 | 两针在 12 点附近重合，只看角度差无法区分 | `PickHand` 先用角度差（明显更小者优先），重合/接近时按半径：内圈（< 0.55R）时针、外圈分针；按下本身不改值 |
 | 日期卡片「上午/下午」标签、底部预览文字比同行按钮/大字高几像素（不居中） | 这两个是**显式设了 `Height` 的 `TextBlock`**：文字从内容区顶部排，`VerticalAlignment=Center` 只决定元素在父容器里怎么摆，管不到文字在自身高度内居中 | 套一层同尺寸 `Grid`（`Background=Transparent` 才有整格命中热区），`TextBlock` 不设 `Height`、靠 `VerticalAlignment=Center` 真正居中（库内 `KxDateTimePicker.PlaceCenteredText`）；WinForms 用 `Label`+`MiddleCenter` 无此坑 |
-| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给 |
+| Popup 菜单卡片四角出现直角灰边 / 圆角像没裁好 | Popup 内的 `Border` 直接挂 `Fx.DialogShadow`（Blur 36/44、Depth 12/14），而弹出窗口尺寸 = 卡片本体、没有阴影留白 → DropShadow 被 HWND 矩形硬裁；同时 Effect 会把整棵内容位图化、文字发虚 | 直接用库控件 `ui:KxShadowCard`（V2.10.6，圆角 + 独立投影层 + 自动阴影留白），不要再手写三层结构；`CardWidth`/`CardHeight` 是卡片本体尺寸（不含留白），`ShadowMargin` 默认自动按投影 Blur/Depth 算，需要像素锁定再显式给。V2.11.20 起模板 `PART_Card` 自动挂 `KxRoundedClip.ContentClip` 裁内缘圆角，子元素方角背景不会盖卡片圆角 |
+| 登录弹窗历史下拉 / 自定义 Popup 放 `KxShadowCard` 后可见卡片右下偏出阴影留白、切主题偏移漂移（浅 36 ↔ 深 44） | Popup 定位原点是 Child 外框（含留白）左上角，`EffectiveShadowMargin` 随 `Fx.DialogShadow` 主题变化；宿主手写 `-36/-44` 常量或干脆不补偿都会偏 | 用库控件 `ui:KxShadowPopup`（V2.11.20）包 `ui:KxShadowCard`：自动监听 `EffectiveShadowMargin` 设 `HorizontalOffset=-margin.Left` / `VerticalOffset=Gap-margin.Top`（默认 `Placement=Bottom` 左对齐、`Gap=4`），**偏移归控件管，宿主不要再手算 −margin**；`KxSelectBox` 模板已改用它。`SettingsPopup`（`MainWindow.xaml`）是定稿宿主偏移（`-379/-30`）暂按旧写法保留 |
 | 弹窗离按钮太远（设置菜单从贴钮变成下方一大截） | `KxShadowCard` 把阴影留白算进 Popup 外框，`Popup` 的 `HorizontalOffset`/`VerticalOffset` 原点变成外框（含留白）左上角；沿用无留白时代的 -343 / 6 会让可见卡片向右、向下各偏 36px。**留白必须补偿**：以 0.0.33 无留白卡片位置 `-343 / 6` 为准，各减去 `ShadowMargin=36` → `-379 / -30`（见 `MainWindow.xaml` 的 `SettingsPopup`），不可直接抄原偏移 |
 | 切到「工位映射 / 通用配置 / 调试助手」等不在顶栏的页面后，三个导航 tab 文字已恢复灰色，但选中胶囊仍停在上一 tab | 库 `KxLiquidGlassBar.OnIsActiveChanged` 原先只在 `IsActive` 变 `true` 时发 `ActiveElementChanged`；无导航页会把三个 tab 的 `IsActive` 依次置 `false`，导航条收不到通知不会重新扫描（`OnAnyActiveElementChanged` 从未被触发），胶囊停在旧项 | 库 V2.11.2 起 true/false 都发信号，`UpdateActiveTarget` 扫到无激活项时把目标宽置 0 立即收起胶囊；宿主不需要再加占位 `IsActive` 绑定。新增任何 `KxLiquidGlassBar` 场景若出现"无选中态"，先查库是否更新到含此修复的版本 |
 | 设备编辑弹窗把口数从 8 改到 16，新增的 8~15 口显示灰色「未启用」且点不动 | 勾选暂存表被 `AntennaMask` 填满了 32 位（新建设备掩码只有低 8 位是 1，高 24 位是 0），"新增口默认启用"的分支永远走不到 | 只把**当前口数范围内**的掩码位读进暂存表，其余口不在字典里，重建时才会走 `on = true`。改口数逻辑集中在 `DeviceEditorViewModel.RebuildAntennas`，不要在别处另存一份 |
@@ -616,7 +618,8 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `KxThemeSwitchButton` | 顶栏深/浅主题开关（太阳↔月亮连续形变全程线描无填充：深→浅光芒外扩变短 + 圆放大成满月并行 0.46s → 月相 0.18s，共 0.64s；`SunMoonGlyph` 只画描边） |
 | `KxSettingsButton` | 顶栏设置按钮（V0.0.30 起，V0.0.31 改字体齿轮字形）：32px 圆壳 + 字体齿轮字形（`Segoe MDL2 Assets` U+E713、16px）+ 点击 Spin（从当前角续转一圈）+ 悬停预转一齿距（45°）。宿主给配色五件套 + `Click`；菜单展开高亮用 `Style BasedOn="{StaticResource {x:Type ui:KxSettingsButton}}"` 的 DataTrigger 只改 `Foreground`。字形与动效由库 V2.10.1 定稿，不要在宿主覆盖图标 |
 | `KxCapsuleBorder` | 顶栏采集状态、断线提示、菜单角标、未映射提示等两级半圆胶囊 |
-| `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽。Popup 定位原点在**含留白的外框**，要恢复无留白时代可见卡片的位置必须把偏移减去留白（`SettingsPopup`: `-343/6` → `-379/-30`，各减 36）；沿用原值会让卡片右下偏 36px、离按钮太远。`SettingsPopup` 已接入，后续新 Popup/浮层一律用它 |
+| `KxShadowCard` | Popup / 浮层圆角阴影卡片（V0.0.36 起）：内部自动处理阴影留白 + 独立投影层，正文不挂 Effect；宿主显式传 `Background` / `BorderBrush` / `Shadow="{DynamicResource Fx.DialogShadow}"`（方案 E 键板），`CardWidth` 固定卡片本体宽。V2.11.20 起模板 `PART_Card` 自动挂 `KxRoundedClip.ContentClip` 裁内缘圆角。Popup 定位原点在**含留白的外框**：新弹层与 `KxShadowPopup` 搭配（偏移自动补偿，见下行）；`SettingsPopup` 仍为直接放原生 Popup + 手工偏移（`-343/6` → `-379/-30`，各减 36），沿用原值会让卡片右下偏 36px、离按钮太远。`SettingsPopup` 已接入，后续新 Popup/浮层一律用 `KxShadowPopup` + `KxShadowCard` |
+| `KxShadowPopup` | 自动补偿 `KxShadowCard` 阴影留白的 Popup（库 V2.11.20 新增，宿主已用于登录弹窗历史下拉 `HistoryPopup`）：`Child` 为 `KxShadowCard` 时监听 `EffectiveShadowMargin` 自动设 `HorizontalOffset=-margin.Left`、`VerticalOffset=Gap-margin.Top`（默认 `Placement=Bottom`、`Gap=4`），浅 36 / 深 44 随主题自动跟；`Child` 非 `KxShadowCard` 时不碰自设偏移。**偏移由控件管，宿主不要同时手设 HorizontalOffset/VerticalOffset，也不要再写一份 −margin 补偿**；卡片宽度 / 最小宽仍由宿主按需绑定（参考 `KxSelectBox` 的 `ScrollViewer.MinWidth` 或 `CardWidth`） |
 | `CapsuleRadiusConverter` | `StatusChip` 样式、`AppSwitch` 轨道等无法换标签的模板内部 |
 | `InverseBoolConverter` | `App.xaml` 的 `InverseBool` 资源（不再自写同款类） |
 | `TrueToVisibilityConverter` | `App.xaml` 的 `BoolToVis` 资源（13 处页面显隐，不再自写同款类） |
@@ -627,7 +630,7 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 | `FormField` / `KxTextBox` / `KxComboBox` / `KxSwitch` / `KxCard` / `KpiCard` / `KxStatusDot` / `KxInfoBox` / `KxSlimScrollBar` / 按钮族 | 未用：这些是绑 `Brush.Shell.*` 的 keyed 样式，本项目走方案 E 键板（见 `Themes/Controls.xaml`），合并整套库键板会串色 |
 | `KxRoundedClip` | 卡片内缘圆角裁剪（库 V2.10.8 起走 `ContentClip`：挂在带 `CornerRadius` 的 `Border` 上自动裁 `Child`，半径按 外圆角 − 边框 − 内边距 算、主题/圆角/边框/内边距/Child 变化自动同步）。v0.0.52 起由 `Themes/Controls.xaml` 的 `AppCard` / `AppCardPad0` 样式 Setter 统一开启，14 处卡片已统一套 `AppCardPad0` 并删掉逐子元素 `Radius="12"`。单元素手动裁剪才用 `Radius`；不要挂在卡片 Border 自身（会裁掉边框圆弧）；整窗弹窗四角仍走 `KxShellDefaults.UseContentClip` |
 | `KxDonutChart` / `KxToolGroup` / `KxWaterRippleLayer` / `KxImageStage` / `KxFrameSurface` / `NumericUpDownLite` / `PasswordInput` | 未用：当前页面无对应场景（无环形图、工具组、相机舞台、密码框） |
-| `KxSelectBox` / `KxSelectItem` | 全部 WPF 下拉框（V0.0.54 起，12 处：数据查询、设备与通讯、调试助手、通用配置、日志与数据、用户管理、外观、设备编辑）。库 V2.10.9 新增，保留原生 ComboBox API，零主题键；宿主统一走 `Themes/Controls.xaml` 的 `AppComboBox`（`TargetType="{x:Type ui:KxSelectBox}"`）注入方案 E 配色：`AccentBrush=PrimaryBrush` / `ArrowBrush=MutedBrush` / `PanelBrush=PanelBrush` / `PopupShadow=Fx.DialogShadow` / `RowHoverBrush=RowHoverBrush` / `SelectedBrush=PrimaryDimBrush` / `SelectedForegroundBrush=CodeFgBrush`；不再写模板、不再用 `AppComboBoxItem`（已删）。下拉层是 `KxShadowCard`（独立投影留白），Popup 偏移由控件按 `EffectiveShadowMargin` 补偿，**不要再手写 Popup Offset** |
+| `KxSelectBox` / `KxSelectItem` | 全部 WPF 下拉框（V0.0.54 起，12 处：数据查询、设备与通讯、调试助手、通用配置、日志与数据、用户管理、外观、设备编辑）。库 V2.10.9 新增，保留原生 ComboBox API，零主题键；宿主统一走 `Themes/Controls.xaml` 的 `AppComboBox`（`TargetType="{x:Type ui:KxSelectBox}"`）注入方案 E 配色：`AccentBrush=PrimaryBrush` / `ArrowBrush=MutedBrush` / `PanelBrush=PanelBrush` / `PopupShadow=Fx.DialogShadow` / `RowHoverBrush=RowHoverBrush` / `SelectedBrush=PrimaryDimBrush` / `SelectedForegroundBrush=CodeFgBrush`；不再写模板、不再用 `AppComboBoxItem`（已删）。下拉层用 `KxShadowPopup` + `KxShadowCard`（独立投影留白），留白偏移由 `KxShadowPopup` 自动补偿（V2.11.20 起，控件内不再手算 Offset），**不要再手写 Popup Offset** |
 
 ### tab / 页签切换动效（硬性，不要等用户提醒）
 
@@ -641,8 +644,9 @@ tools\LocShot\bin\Debug\net472\LocShot.exe
 
 ## 版本号规则（硬性，不要等用户提醒）
 
-- 当前版本 **v1.0.14**（2026-12-31 起；轮询与显示链路提速：`ReaderPoller.PollAllAntennas` 环形起点真正推进 `(start+1)%count`（`step=0` 起、每轮每口一次，打破固定顺序与流水线节拍共振）+ 轮询间隔改「最小轮询周期」（整圈耗时长于 `PollIntervalMs` 不再额外睡 200ms）+ 设天线无应答且解析规则带帧内天线号时继续盘存（不因偶发丢回包漏整口）+ `ReaderClient.TransactMulti` 的 `onFrame` 异常写 `处理上传帧异常：{0}` 通知（不再静默丢标签）+ `DailyFileLogger` 后台写线程异步落盘（调用线程只入队+同步触发 `EntryWritten`，`Dispose` 排干）+ `ViewModelBase.UiInvoke` 优先级 `Background → DataBind` + `AppHost.RaiseRecordEvent` 逐订阅者隔离；`_keys.json` 1826 键并补齐 7 包）。
-- 上一版 **v1.0.13**（排查「识别载体号有延时」：`ReadRecord.ObservedAt` 仅内存 + `OperationLog.FormatTagRead` 读到标签行追加「｜天线感应 HH:mm:ss.fff，耗时 N ms」+ `ByteLink` 两处 TCP 连接补 `NoDelay = true`）。
+- 当前版本 **v1.0.16**（2026-12-31 起；登录弹窗历史账号下拉圆角修复：改用库 `KxShadowPopup` + `KxShadowCard`（库 WPF 线升 **V2.11.20**：新增 `KxShadowPopup` 自动补偿阴影留白偏移、`KxShadowCard` 模板自动内缘圆角裁剪、`KxSelectBox` 模板同步改用）+ 宿主删手算偏移代码；`_keys.json` 1829 键并补齐 7 包）。
+- 上一版 **v1.0.15**（登录弹窗「记住密码」（DPAPI 当前用户加密存 `data\remembered_<账号小写>.dat`，明文 `user\npassword`，dev 完全不记住）+ 登录会话固定 10 分钟过期自动登出（`MainViewModel.CheckLoginSessionExpiry` 每秒检查、在授权巡检早退之前，过期 `SetCurrentUser(null)` + 运行日志）+ 改密/重置密码/删账号联动清理记住密码与登录历史；`_keys.json` 1829 键并补齐 7 包）。
+- 上一版 **v1.0.14**（轮询与显示链路提速：`ReaderPoller.PollAllAntennas` 环形起点真正推进 `(start+1)%count`（`step=0` 起、每轮每口一次，打破固定顺序与流水线节拍共振）+ 轮询间隔改「最小轮询周期」（整圈耗时长于 `PollIntervalMs` 不再额外睡 200ms）+ 设天线无应答且解析规则带帧内天线号时继续盘存（不因偶发丢回包漏整口）+ `ReaderClient.TransactMulti` 的 `onFrame` 异常写 `处理上传帧异常：{0}` 通知（不再静默丢标签）+ `DailyFileLogger` 后台写线程异步落盘（调用线程只入队+同步触发 `EntryWritten`，`Dispose` 排干）+ `ViewModelBase.UiInvoke` 优先级 `Background → DataBind` + `AppHost.RaiseRecordEvent` 逐订阅者隔离；`_keys.json` 1826 键并补齐 7 包）。
 - **默认只递增补丁位**：`0.0.2 → 0.0.3`，即只改最后一位 `x`。
   **minor（`0.x.0`）与 major（`x.0.0`）必须由用户明确指示**，不要自作主张跳号。
 - **库版本与宿主版本各自独立**：改库时只升库的版本（WPF 线 patch，写库 `CHANGELOG.md`），
@@ -805,6 +809,10 @@ python tools\make_icon.py
 # 重新生成 README 截图（离屏渲染，不抢焦点、不进任务栏）
 dotnet build tools\UiShot\UiShot.csproj
 tools\UiShot\bin\Debug\net472\UiShot.exe
+
+# 登录弹窗离屏断言 + 浅/深截图，或前台真机目检历史下拉（12 秒后自动退出）
+tools\UiShot\bin\Debug\net472\UiShot.exe --login-dialog
+tools\UiShot\bin\Debug\net472\UiShot.exe --login-live
 
 # 交互演示（浅色 + 演示数据，窗口停在屏幕上，退出时关闭窗口即可）
 # 用于验证"静态截图看不出来"的交互，如 DataGrid 列宽拖动、报文流导出

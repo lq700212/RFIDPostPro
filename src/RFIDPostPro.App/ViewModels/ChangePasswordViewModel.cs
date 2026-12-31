@@ -17,24 +17,27 @@ namespace RFIDPostPro.App.ViewModels
     /// <para>
     /// 【为什么改密要验原密码】登录态在内存里，谁都能走到这台工控机前点开改密；
     /// 不验原密码等于给了"任何人改掉当前登录账号密码"的机会。
-    /// 改密成功后本 VM 不保存新密码（PasswordBox 读完即弃）。
+    /// 改密成功后本 VM 不保存新密码（PasswordBox 读完即弃），并清掉该账号「记住密码」
+    /// （旧密码已失效，留着下次回填会登录失败）。
     /// </para>
     /// </summary>
     public class ChangePasswordViewModel : ViewModelBase
     {
         private readonly UserAccountStore _store;
         private readonly UserAccount _user;
+        private readonly LoginHistoryStore _history;
 
         private string _statusText = "";
         private bool _isError;
 
-        public ChangePasswordViewModel(UserAccountStore store, UserAccount user)
+        public ChangePasswordViewModel(UserAccountStore store, UserAccount user, LoginHistoryStore history)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (user == null) throw new ArgumentNullException(nameof(user));
 
             _store = store;
             _user = user;
+            _history = history;
         }
 
         public string UserName { get { return (_user.Name ?? "").Trim(); } }
@@ -105,6 +108,9 @@ namespace RFIDPostPro.App.ViewModels
                 SetStatus(error, true);
                 return false;
             }
+
+            // 密码已变：旧密码对应的「记住密码」立即作废，清掉该账号记住的密码
+            if (_history != null) _history.ClearPassword(UserName);
 
             SetStatus(Loc.T("密码已修改，下次登录请使用新密码。"), false);
             return true;

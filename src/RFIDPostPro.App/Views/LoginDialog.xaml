@@ -10,7 +10,7 @@
         d:DataContext="{d:DesignInstance Type=vm:LoginViewModel}"
         Title="{loc:Loc '登录'}"
         TitleBackground="{DynamicResource Brush.HeaderGrad}"
-        Width="440" Height="330"
+        Width="440" Height="364"
         WindowStartupLocation="CenterOwner"
         CaptionHeight="46"
         ShowInTaskbar="False"
@@ -79,17 +79,23 @@
         <!--
           历史账号下拉：StaysOpen=False 点外部自动收起；
           点某一项后由 code-behind 回填账号并把焦点交给密码框。
+          用库控件 KxShadowPopup + KxShadowCard：圆角 + 独立投影层 + 自动阴影留白，
+          可见卡片本体左对齐账号框、顶边距 4px，留白补偿（浅色 36 / 深色 44 随主题变）
+          由 KxShadowPopup 自动处理，宿主不手算偏移。
+          不要再把 DropShadowEffect 直接挂在无留白的 Border 上，Popup 是独立 HWND，
+          模糊会被窗口矩形硬裁，底部两角会被切成直角（旧写法就踩过这个坑）。
         -->
-        <Popup x:Name="HistoryPopup"
-               PlacementTarget="{Binding ElementName=UserNameBox}" Placement="Bottom"
-               VerticalOffset="4"
-               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-          <Border Padding="6"
-                  Background="{DynamicResource PanelBrush}"
-                  BorderBrush="{DynamicResource CardLineBrush}" BorderThickness="1"
-                  CornerRadius="13"
-                  MinWidth="{Binding ActualWidth, ElementName=UserNameBox}"
-                  Effect="{DynamicResource Fx.DialogShadow}">
+        <ui:KxShadowPopup x:Name="HistoryPopup"
+                          PlacementTarget="{Binding ElementName=UserNameBox}" Placement="Bottom"
+                          StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+                          Gap="4">
+          <ui:KxShadowCard x:Name="HistoryCard"
+                           CardWidth="{Binding ActualWidth, ElementName=UserNameBox}"
+                           CornerRadius="13" Padding="6"
+                           Background="{DynamicResource PanelBrush}"
+                           BorderBrush="{DynamicResource CardLineBrush}"
+                           BorderThickness="1"
+                           Shadow="{DynamicResource Fx.DialogShadow}">
             <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
               <StackPanel>
                 <ItemsControl ItemsSource="{Binding KnownUserNames}">
@@ -134,8 +140,8 @@
                 </TextBlock>
               </StackPanel>
             </ScrollViewer>
-          </Border>
-        </Popup>
+          </ui:KxShadowCard>
+        </ui:KxShadowPopup>
       </Grid>
 
       <!-- 密码 -->
@@ -145,10 +151,30 @@
                    AutomationProperties.Name="{loc:Loc '密码'}"
                    PasswordChanged="OnPasswordChanged" />
 
+      <!--
+        记住密码：按账号用 Windows DPAPI（当前用户）加密存本机，切换账号时自动回填并同步勾选；
+        dev（最高权限）完全不记住。登录成功才保存勾选状态，未勾选则清掉当前账号记住的密码。
+      -->
+      <Grid Margin="0,10,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <CheckBox Grid.Column="0" Style="{StaticResource AppSwitch}"
+                  IsChecked="{Binding RememberPassword, Mode=TwoWay}"
+                  VerticalAlignment="Center"
+                  ToolTip="{loc:Loc '勾选后在本机记住当前账号的密码，下次登录自动回填（仅当前 Windows 用户有效）'}"
+                  AutomationProperties.Name="{loc:Loc '记住密码'}" />
+        <TextBlock Grid.Column="1" Text="{loc:Loc '记住密码'}"
+                   FontSize="13.5" Foreground="{DynamicResource FgBrush}"
+                   VerticalAlignment="Center" Margin="9,0,0,0"
+                   ToolTip="{loc:Loc '勾选后在本机记住当前账号的密码，下次登录自动回填（仅当前 Windows 用户有效）'}" />
+      </Grid>
+
       <!-- 错误提示固定占位，避免出现红字时整个表单跳动 -->
       <TextBlock Text="{Binding ErrorText}" FontSize="12.5"
                  Foreground="{DynamicResource NgBrush}"
-                 Height="20" Margin="0,8,0,0"
+                 Height="20" Margin="0,6,0,0"
                  VerticalAlignment="Center"
                  TextTrimming="CharacterEllipsis"
                  AutomationProperties.Name="{loc:Loc '登录错误提示'}" />

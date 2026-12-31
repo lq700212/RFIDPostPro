@@ -6,6 +6,81 @@
 > 版本号规则见 `AGENTS.md`「版本号规则」：默认只递增补丁位 `0.0.x`，
 > 只有用户明确指示才动 minor / major。
 
+## [1.0.16] — 2026-12-31 登录弹窗历史账号下拉圆角修复（改用库 KxShadowPopup + KxShadowCard）；库 WPF 线 V2.11.20
+
+### 变更
+
+- **背景（现场反馈）**：登录弹窗历史账号下拉卡片四角被切成直角、下沿露灰边，换深浅主题后还出现偏移。
+- **根因**：`LoginDialog.xaml` 旧 `HistoryPopup` 手写 `Popup` + `Border`（`CornerRadius=13` 直接挂
+  `Effect="{DynamicResource Fx.DialogShadow}"`）。Popup 是独立 HWND，窗口矩形只包住卡片本体、
+  没有给投影留白，`DropShadowEffect`（浅 Blur 36/Depth 12、深 44/14）被矩形硬裁；Effect 还会把正文位图化。
+  这是"没有复用库控件"的问题，不是 `DropShadowEffect` 参数本身。
+- **库优化（`ThirdParty/Kaleidoscope` WPF 线 `2.11.19 → 2.11.20`）**：
+  - 新增 `KxShadowPopup : Popup`（`WPF/Views/KxShadowPopup.cs`）：Child 为 `KxShadowCard` 时自动按
+    `EffectiveShadowMargin` 补偿 `HorizontalOffset=-margin.Left`、`VerticalOffset=Gap-margin.Top`
+    （默认 `Placement=Bottom` 左对齐、`Gap=4`），监听 `Child` 变化与留白 DP 变化、`Opened` 时重算；
+    Child 非 `KxShadowCard` 时不碰宿主自设偏移。留白随主题 36↔44 自动跟随，宿主不再手算 `-margin`。
+  - `KxShadowCard` 模板 `PART_Card` 挂 `views:KxRoundedClip.ContentClip="True"`：自动给内容挂内缘圆角裁剪，
+    子元素的方角背景不再盖掉卡片圆角。
+  - `KxSelectBox` 模板 `PART_Popup` 改用 `KxShadowPopup`（`Gap=4`），删除控件内手抄的留白偏移补偿字段/方法
+    （`PopupGap` / `_popup` / 留白监听等），只保留下拉最小宽同步。
+  - 库文档/索引同步：`overrides.json` 补 `KxShadowPopup` 条目并更新 `KxShadowCard` 意图；
+    `AGENT_UI_GUIDE.md`、`WPF/README.md` 示例改用 `KxShadowPopup`。
+- **宿主（`LoginDialog.xaml(.cs)`）**：`HistoryPopup` 改用 `ui:KxShadowPopup`（`Gap=4`）+ `ui:KxShadowCard`；
+  删除 `HistoryPopupGap` / `UpdateHistoryPopupOffset` / `OnHistoryPopupOpened` 等手算偏移代码（偏移归控件管）。
+- **harness（`tools/UiShot/Program.cs`）**：`--login-live` / `--login-live-dark` 目检期间临时 `StaysOpen=true`，
+  避免截图切换窗口使弹窗失活、Popup 立刻收起导致深色目检拍不到下拉。
+- **版本号** 1.0.15 → 1.0.16（`RFIDPostPro.App.csproj`、`MainViewModel` 兜底字符串、`README.md` 徽章同步）；库版本 2.11.19 → 2.11.20。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj` 与 `tools\UiShot\UiShot.csproj` 均 0 error（仅既有警告）。
+- 真机目检：`tools\UiShot --login-live`（浅色）/ `--login-live-dark`（深色）整屏截图：下拉卡片四角圆润、投影完整、
+  左缘对齐账号框、顶边 4px 间距；`--live-diag` 展开调试助手设备筛选下拉（`KxSelectBox` 模板改 `KxShadowPopup` 后）：
+  偏移 / 宽度 / 圆角正常。
+- golden：`tests\RFIDPostPro.Tests` 通过 421 / 失败 0；`verify_packs.py` 七包全 PASS（1829 键）；
+  `kx_ui_audit.py src --strict` PASS（库 2.11.20，0 命中）；`kx_ui_index.py --build` / `--check` 通过（类 68，别名覆盖 68/68）。
+
+## [1.0.15] — 2026-12-31 登录弹窗记住密码（DPAPI）+ 登录会话 10 分钟过期自动登出 + 账号变更联动清理
+
+### 变更
+
+- **记住密码（`LoginHistoryStore.cs` / `LoginDialog.xaml(.cs)` / `LoginViewModel.cs`）**：
+  - 登录弹窗新增「记住密码」开关（复用 `AppSwitch` 样式）；登录成功时若勾选，按账号用 Windows DPAPI
+    （`ProtectedData.Protect` + `DataProtectionScope.CurrentUser`）加密存到 `data\remembered_<账号小写>.dat`
+    （明文内容 `user + "\n" + password`，UTF-8）；写盘/加密失败静默处理，不阻断登录。
+  - 下次打开弹窗：默认回填上次账号；该账号有记住密码则回填密码框并勾选；切换账号（手输/下拉）同步
+    回填或清空密码并同步勾选（`LoginViewModel.PasswordPrefillRequested` 事件把密码交给 code-behind，不进 VM 字段）。
+    文件缺失/损坏/解密失败/文件内账号不一致一律按未记住处理。
+  - 登录成功才保存或清除：勾选→保存当前非 dev 账号密码；未勾选→清除该账号记住密码。
+- **dev 完全不记住**：账号名忽略大小写等于 `dev` 或角色为 `UserRole.Developer` 的账号不进登录历史、
+  不写 `LastUserName`、不保存密码；构造时 `ClearDevResidue()` 清历史/密码残留，非 dev 登录成功也会再清一次；
+  `SavePassword("dev", …)` 拒绝保存并顺手删残留文件。
+- **登录会话固定 10 分钟过期（`MainViewModel.cs`）**：`LoginSessionTimeout = TimeSpan.FromMinutes(10)`，
+  非滑动窗口；仅在登录/切换账号成功（`SetCurrentUser`）时重置 `_loginAtUtc`，`Logout` 时清除。
+  `OnSecondTick()` 每秒调用 `CheckLoginSessionExpiry()`，位置在 `RefreshFoot()` 之后、授权巡检
+  `if (DateTime.UtcNow < _nextLicenseRefreshAt) return;` 之前（避免被早退跳过）；过期调用
+  `SetCurrentUser(null)` 并写运行日志 `Loc.F("登录会话已超时（10 分钟），已自动退出登录：{0}", name)`
+  （走 `_host.Logger?.Write`，落盘与实时日志同一通道）。
+- **改密 / 重置密码 / 删除账号联动**：`ChangePasswordViewModel` 改密成功清当前账号记住密码；
+  `UserManagerViewModel` 重置密码清目标账号记住密码、删除账号清目标账号记住密码与登录历史；
+  `DialogService` / `MainViewModel` 传入 `LoginHistoryStore`。
+- **启动日志**：`AppHost` 登录历史就绪日志新增「已保存密码 N 个」（`CountRememberedPasswords()`）。
+- **国际化**：新增 5 键（`记住密码`、开关 ToolTip、会话超时日志、2 条登录历史日志新格式），删除旧 2 键，
+  `_keys.json` 共 1829 键，补齐 7 个语言包。
+- **版本号** 1.0.14 → 1.0.15（`RFIDPostPro.App.csproj`、`MainViewModel` 兜底字符串、`README.md` 徽章同步）。
+
+### 已验证
+
+- 构建：`dotnet build src\RFIDPostPro.App\RFIDPostPro.App.csproj --nologo -v q` 0 error（仅既有警告）。
+- golden：`tests\RFIDPostPro.Tests` 通过 421 / 失败 0（新增「登录历史与记住密码」28 条断言：
+  dev 过滤、去重忽略大小写/最近置顶、`MaxEntries=8`、非法账号名过滤、DPAPI 落盘非明文与回读、
+  账号不一致/损坏文件按未记住、`ClearDevResidue`、`CountRememberedPasswords`、`Forget`/`ClearPassword`）。
+- 国际化：`build_keys.py` 1829 键 → `verify_packs.py` 七包全 PASS。
+- 界面：`tools\UiShot\bin\Debug\net472\UiShot.exe --login-dialog` 离屏校验浅/深两套登录弹窗截图与自动断言
+  （初始回填/勾选、切账号清空与回填、勾选/取消勾选登录、dev 不记住）；`--login-live` 真机目检历史下拉
+  （admin 在前、operator1 在后）与窗体圆角/阴影正常。
+
 ## [1.0.14] — 2026-12-31 轮询与显示链路提速：环形轮转修相位、轮间停顿按最小周期、设天线无应答容错、异步日志、UI 封送提优先级
 
 ### 变更
